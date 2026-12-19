@@ -3,9 +3,11 @@ FROM eclipse-temurin:25-jdk AS build
 WORKDIR /workspace
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
+COPY settle-messages/pom.xml settle-messages/pom.xml
 COPY settle-core/pom.xml settle-core/pom.xml
 COPY participant-simulator/pom.xml participant-simulator/pom.xml
-RUN ./mvnw -B -pl settle-core -am dependency:go-offline
+RUN ./mvnw -B -pl settle-core -am dependency:go-offline -DexcludeGroupIds=dev.settle
+COPY settle-messages/src settle-messages/src
 COPY settle-core/src settle-core/src
 RUN ./mvnw -B -pl settle-core -am package -DskipTests
 
