@@ -47,6 +47,15 @@ public class InvariantChecker {
                              ON p.account_id = b.account_id
                      WHERE b.balance <> coalesce(p.total, 0)
                     """),
+            new Check("L6", "balance derived from postings is below the account's floor", """
+                    SELECT 'account ' || b.account_id || ': holder balance ' || coalesce(p.total, 0) * b.normal_sign
+                           || ', floor ' || b.holder_floor
+                      FROM account_balance b
+                      LEFT JOIN (SELECT account_id, sum(amount) AS total FROM posting GROUP BY account_id) p
+                             ON p.account_id = b.account_id
+                     WHERE b.holder_floor IS NOT NULL
+                       AND coalesce(p.total, 0) * b.normal_sign < b.holder_floor
+                    """),
             new Check("L5", "balances do not sum to zero for a currency", """
                     SELECT a.currency || ': sum ' || sum(b.balance)
                       FROM account_balance b

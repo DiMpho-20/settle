@@ -16,7 +16,8 @@ class ArchitectureTest {
     static final ArchRule ledgerDependsOnNoOtherSettleModule = classes()
             .that().resideInAPackage("dev.settle.core.ledger..")
             .should().onlyDependOnClassesThat()
-            .resideInAnyPackage("dev.settle.core.ledger..", "java..", "org.springframework..", "org.jspecify..");
+            .resideInAnyPackage(
+                    "dev.settle.core.ledger..", "java..", "javax.sql..", "org.springframework..", "org.jspecify..");
 
     @ArchTest
     static final ArchRule invariantCheckerIsIndependentOfModuleCode = classes()

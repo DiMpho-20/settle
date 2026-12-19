@@ -20,7 +20,11 @@ class LedgerRepository {
             Currency.getInstance(rs.getString("currency")));
 
     private static final RowMapper<LockedBalance> LOCKED = (rs, row) -> new LockedBalance(
-            ACCOUNT.mapRow(rs, row), rs.getLong("balance"), rs.getLong("version"));
+            ACCOUNT.mapRow(rs, row),
+            rs.getLong("balance"),
+            rs.getLong("version"),
+            rs.getInt("normal_sign"),
+            (Long) rs.getObject("holder_floor"));
 
     private final JdbcClient jdbc;
 
@@ -52,7 +56,7 @@ class LedgerRepository {
 
     Optional<LockedBalance> findBalance(AccountId id) {
         return jdbc.sql("""
-                        SELECT a.id, a.code, a.name, a.type, a.currency, b.balance, b.version
+                        SELECT a.id, a.code, a.name, a.type, a.currency, b.balance, b.version, b.normal_sign, b.holder_floor
                           FROM account a
                           JOIN account_balance b ON b.account_id = a.id
                          WHERE a.id = ?
@@ -69,7 +73,7 @@ class LedgerRepository {
     List<LockedBalance> lockBalances(Collection<AccountId> ids) {
         Long[] sorted = ids.stream().map(AccountId::value).distinct().sorted().toArray(Long[]::new);
         return jdbc.sql("""
-                        SELECT a.id, a.code, a.name, a.type, a.currency, b.balance, b.version
+                        SELECT a.id, a.code, a.name, a.type, a.currency, b.balance, b.version, b.normal_sign, b.holder_floor
                           FROM account_balance b
                           JOIN account a ON a.id = b.account_id
                          WHERE b.account_id = ANY(:ids)
@@ -127,5 +131,17 @@ class LedgerRepository {
                 .list();
     }
 
-    record LockedBalance(Account account, long balance, long version) {}
+    void setHolderFloor(AccountId id, long holderFloor) {
+        jdbc.sql("UPDATE account_balance SET holder_floor = ? WHERE account_id = ?")
+                .params(holderFloor, id.value())
+                .update();
+    }
+
+    record LockedBalance(Account account, long balance, long version, int normalSign, Long holderFloor) {
+
+        /** Whether applying {@code delta} (ledger sign) keeps the holder-view balance at or above the floor. */
+        boolean allows(long delta) {
+            return holderFloor == null || Math.multiplyExact(Math.addExact(balance, delta), normalSign) >= holderFloor;
+        }
+    }
 }

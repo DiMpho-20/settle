@@ -2,20 +2,26 @@ package dev.settle.core.ledger;
 
 import dev.settle.core.ledger.LedgerException.Reason;
 import dev.settle.core.ledger.LedgerRepository.LockedBalance;
+import dev.settle.core.ledger.PostingResult.Posted;
+import dev.settle.core.ledger.PostingResult.Rejected;
 import java.util.Currency;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import javax.sql.DataSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * The ledger's public API. Every method that writes runs in its own transaction, so a journal
- * entry, its postings and the balance updates commit together or not at all.
+ * The ledger's public API. Every method that writes runs in a transaction (joining the caller's
+ * if one is active), so a journal entry, its postings and the balance updates commit together or
+ * not at all.
  */
 @Service
 public class Ledger {
@@ -28,63 +34,98 @@ public class Ledger {
         this.tx = tx;
     }
 
+    /** A ledger over an arbitrary data source, for tools and experiments outside the Spring context. */
+    public static Ledger forDataSource(DataSource dataSource) {
+        return new Ledger(
+                new LedgerRepository(JdbcClient.create(dataSource)),
+                new TransactionTemplate(new DataSourceTransactionManager(dataSource)));
+    }
+
+    /** Opens an account with no floor (typical for internal accounts). */
     public Account openAccount(String code, String name, AccountType type, Currency currency) {
+        return openAccount(code, name, type, currency, null);
+    }
+
+    /**
+     * Opens an account. {@code holderFloor}, if given, is the lowest balance allowed from the
+     * holder's point of view: zero forbids overdrafts, a negative amount is an overdraft limit.
+     */
+    public Account openAccount(String code, String name, AccountType type, Currency currency, Money holderFloor) {
+        if (holderFloor != null && !holderFloor.currency().equals(currency)) {
+            throw new IllegalArgumentException("Floor currency must match account currency");
+        }
         try {
-            return tx.execute(status -> repository.insertAccount(code, name, type, currency));
+            return tx.execute(status -> {
+                Account account = repository.insertAccount(code, name, type, currency);
+                if (holderFloor != null) {
+                    repository.setHolderFloor(account.id(), holderFloor.minorUnits());
+                }
+                return account;
+            });
         } catch (DuplicateKeyException e) {
             throw new LedgerException(Reason.DUPLICATE_ACCOUNT_CODE, "Account code already exists: " + code, e);
         }
     }
 
     public Account account(AccountId id) {
-        return repository.findAccount(id).orElseThrow(() -> notFound(id));
+        return repository.findAccount(id).orElseThrow(() -> notFound(id).toException());
     }
 
     public Balance balance(AccountId id) {
-        LockedBalance row = repository.findBalance(id).orElseThrow(() -> notFound(id));
-        return toBalance(row);
+        return toBalance(repository.findBalance(id).orElseThrow(() -> notFound(id).toException()));
+    }
+
+    /** Records a balanced journal entry, throwing {@link LedgerException} if it is rejected. */
+    public JournalEntryId post(JournalEntryRequest request) {
+        return switch (tryPost(request)) {
+            case Posted posted -> posted.entryId();
+            case Rejected rejected -> throw rejected.toException();
+        };
     }
 
     /**
-     * Records a balanced journal entry.
+     * Records a balanced journal entry, or explains why not without writing anything.
      *
      * <ol>
-     *   <li>Lock the balance rows of every account involved, in ascending id order.
-     *   <li>Check that each account exists and uses the entry's currency.
+     *   <li>Lock the balance rows of every account involved, in ascending id order, so two
+     *       transactions touching the same accounts always queue instead of deadlocking.
+     *   <li>Check each account exists, uses the entry's currency and stays within its floor (L6).
      *   <li>Insert the entry and its postings, then update each cached balance.
      * </ol>
      *
-     * The database independently enforces balance (at commit), currency and append-only rules.
+     * The database independently enforces balance (at commit), currency, floors and append-only.
      */
-    public JournalEntryId post(JournalEntryRequest request) {
+    public PostingResult tryPost(JournalEntryRequest request) {
         try {
             return tx.execute(status -> {
-                List<AccountId> accountIds = request.postings().stream().map(PostingLine::accountId).toList();
-                Map<AccountId, LockedBalance> locked = repository.lockBalances(accountIds).stream()
+                Map<AccountId, Long> deltas = new TreeMap<>();
+                for (PostingLine line : request.postings()) {
+                    deltas.merge(line.accountId(), line.amount(), Math::addExact);
+                }
+                Map<AccountId, LockedBalance> locked = repository.lockBalances(deltas.keySet()).stream()
                         .collect(Collectors.toMap(b -> b.account().id(), Function.identity()));
 
-                for (AccountId id : accountIds) {
-                    LockedBalance balance = locked.get(id);
+                for (Map.Entry<AccountId, Long> delta : deltas.entrySet()) {
+                    LockedBalance balance = locked.get(delta.getKey());
                     if (balance == null) {
-                        throw notFound(id);
+                        return notFound(delta.getKey());
                     }
                     if (!balance.account().currency().equals(request.currency())) {
-                        throw new LedgerException(Reason.CURRENCY_MISMATCH,
-                                "Account %s is in %s but the entry is in %s"
-                                        .formatted(id, balance.account().currency(), request.currency()));
+                        return new Rejected(Reason.CURRENCY_MISMATCH, "Account %s is in %s but the entry is in %s"
+                                .formatted(delta.getKey(), balance.account().currency(), request.currency()));
+                    }
+                    if (!balance.allows(delta.getValue())) {
+                        return new Rejected(Reason.INSUFFICIENT_FUNDS,
+                                "Account %s would go below its floor".formatted(delta.getKey()));
                     }
                 }
 
                 long entryId = repository.insertJournalEntry(request);
-                Map<AccountId, Long> deltas = new HashMap<>();
                 for (PostingLine line : request.postings()) {
                     repository.insertPosting(entryId, line);
-                    deltas.merge(line.accountId(), line.amount(), Math::addExact);
                 }
-                deltas.entrySet().stream()
-                        .sorted(Map.Entry.comparingByKey())
-                        .forEach(e -> repository.applyToBalance(e.getKey(), e.getValue()));
-                return new JournalEntryId(entryId);
+                deltas.forEach(repository::applyToBalance);
+                return new Posted(new JournalEntryId(entryId));
             });
         } catch (DataIntegrityViolationException e) {
             throw translate(e);
@@ -97,11 +138,13 @@ public class Ledger {
     }
 
     private static Balance toBalance(LockedBalance row) {
-        return new Balance(row.account(), Money.of(row.balance(), row.account().currency()), row.version());
+        Currency currency = row.account().currency();
+        Money floor = row.holderFloor() == null ? null : Money.of(row.holderFloor(), currency);
+        return new Balance(row.account(), Money.of(row.balance(), currency), row.version(), floor);
     }
 
-    private static LedgerException notFound(AccountId id) {
-        return new LedgerException(Reason.ACCOUNT_NOT_FOUND, "No account with id " + id);
+    private static Rejected notFound(AccountId id) {
+        return new Rejected(Reason.ACCOUNT_NOT_FOUND, "No account with id " + id);
     }
 
     private static LedgerException translate(DataIntegrityViolationException e) {
@@ -111,6 +154,9 @@ public class Ledger {
         }
         if (message.contains("does not match")) {
             return new LedgerException(Reason.CURRENCY_MISMATCH, message, e);
+        }
+        if (message.contains("account_balance_within_floor")) {
+            return new LedgerException(Reason.INSUFFICIENT_FUNDS, message, e);
         }
         return new LedgerException(Reason.INTEGRITY_VIOLATION, message, e);
     }

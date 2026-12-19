@@ -112,6 +112,34 @@ class LedgerTest {
         assertThat(ledger.verifyBalances()).isEmpty();
     }
 
+    @Test
+    void postingBeyondTheFloorIsRejectedWithoutWritingAnything() {
+        Account funding = open(AccountType.EQUITY, ZAR);
+        Account customer = ledger.openAccount("C-" + UUID.randomUUID(), "c", AccountType.LIABILITY, ZAR, Money.of(-500, ZAR));
+        Account other = open(AccountType.LIABILITY, ZAR);
+        ledger.post(JournalEntryRequest.builder("DEPOSIT", ZAR).debit(funding.id(), 1_000).credit(customer.id(), 1_000).build());
+        long entriesBefore = count("journal_entry");
+
+        // 1_000 balance with a 500 overdraft limit: 1_500 is allowed, 1_501 is not.
+        PostingResult rejected = ledger.tryPost(JournalEntryRequest.builder("TRANSFER", ZAR)
+                .debit(customer.id(), 1_501).credit(other.id(), 1_501).build());
+        assertThat(rejected).isInstanceOfSatisfying(PostingResult.Rejected.class,
+                r -> assertThat(r.reason()).isEqualTo(Reason.INSUFFICIENT_FUNDS));
+        assertThat(count("journal_entry")).isEqualTo(entriesBefore);
+
+        ledger.post(JournalEntryRequest.builder("TRANSFER", ZAR).debit(customer.id(), 1_500).credit(other.id(), 1_500).build());
+        assertThat(ledger.balance(customer.id()).holderAmount()).isEqualTo(Money.of(-500, ZAR));
+        assertThat(ledger.balance(customer.id()).holderFloor()).isEqualTo(Money.of(-500, ZAR));
+    }
+
+    @Test
+    void databaseRejectsABalanceBelowTheFloorEvenIfTheApplicationIsBypassed() {
+        Account customer = ledger.openAccount("C-" + UUID.randomUUID(), "c", AccountType.LIABILITY, ZAR, Money.of(0, ZAR));
+        assertThatThrownBy(() -> jdbc.sql("UPDATE account_balance SET balance = 1 WHERE account_id = ?")
+                        .param(customer.id().value()).update())
+                .hasMessageContaining("account_balance_within_floor");
+    }
+
     private Account open(AccountType type, Currency currency) {
         return ledger.openAccount("ACC-" + UUID.randomUUID(), "test", type, currency);
     }
