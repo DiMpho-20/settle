@@ -111,6 +111,37 @@ class IdempotencyApiTest {
         assertThat(paymentsBetween(alice, bob)).isEqualTo(2);
     }
 
+    @Test
+    void offUsPaymentReturns202AndReplaysIdentically() {
+        String key = UUID.randomUUID().toString();
+        Map<String, Object> request = offUsBody(alice, "SIMA", "B-100", "50.00");
+
+        ResponseEntity<String> first = ApiFixtures.pay(http, key, request);
+        ResponseEntity<String> retry = ApiFixtures.pay(http, key, request);
+
+        assertThat(first.getStatusCode().value()).isEqualTo(202);
+        assertThat(first.getBody()).contains("\"bankCode\":\"SIMA\"");
+        assertThat(retry.getStatusCode().value()).isEqualTo(202);
+        assertThat(retry.getBody()).isEqualTo(first.getBody());
+        assertThat(ApiFixtures.balance(http, alice)).isEqualTo("950.00");
+    }
+
+    @Test
+    void unknownBankCodeIs422() {
+        ResponseEntity<String> response = ApiFixtures.pay(http, UUID.randomUUID().toString(),
+                offUsBody(alice, "NOBANK", "B-1", "1.00"));
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+    }
+
+    static Map<String, Object> offUsBody(long payer, String bankCode, String account, String amount) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("payerAccountId", payer);
+        body.put("beneficiary", Map.of("bankCode", bankCode, "accountNumber", account));
+        body.put("amount", amount);
+        body.put("currency", "ZAR");
+        return body;
+    }
+
     static Map<String, Object> body(long payer, long payee, String amount) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("payerAccountId", payer);

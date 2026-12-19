@@ -19,7 +19,9 @@ class PaymentRepository {
                 rs.getObject("id", UUID.class),
                 PaymentState.valueOf(rs.getString("state")),
                 new AccountId(rs.getLong("payer_account_id")),
-                new AccountId(rs.getLong("payee_account_id")),
+                rs.getObject("payee_account_id", Long.class) == null ? null : new AccountId(rs.getLong("payee_account_id")),
+                rs.getString("creditor_agent") == null ? null : new Beneficiary(
+                        rs.getString("creditor_agent"), rs.getString("creditor_account"), rs.getString("creditor_name")),
                 Money.of(rs.getLong("amount"), Currency.getInstance(rs.getString("currency"))),
                 rs.getString("reference"),
                 rs.getString("rejection_reason"),
@@ -33,14 +35,23 @@ class PaymentRepository {
         this.jdbc = jdbc;
     }
 
+    /** The journal entry reference that ties ledger entries to a payment. */
+    static String reference(UUID paymentId) {
+        return "payment:" + paymentId;
+    }
+
     void insert(UUID id, SubmitPayment command) {
         jdbc.sql("""
-                        INSERT INTO payment (id, state, payer_account_id, payee_account_id, amount, currency, reference)
-                        VALUES (:id, 'RECEIVED', :payer, :payee, :amount, :currency, :reference)
+                        INSERT INTO payment (id, state, payer_account_id, payee_account_id, creditor_agent,
+                                             creditor_account, creditor_name, amount, currency, reference)
+                        VALUES (:id, 'RECEIVED', :payer, :payee, :agent, :account, :name, :amount, :currency, :reference)
                         """)
                 .param("id", id)
                 .param("payer", command.payer().value())
-                .param("payee", command.payee().value())
+                .param("payee", command.payee() == null ? null : command.payee().value())
+                .param("agent", command.beneficiary() == null ? null : command.beneficiary().bankCode())
+                .param("account", command.beneficiary() == null ? null : command.beneficiary().accountNumber())
+                .param("name", command.beneficiary() == null ? null : command.beneficiary().name())
                 .param("amount", command.amount().minorUnits())
                 .param("currency", command.amount().currency().getCurrencyCode())
                 .param("reference", command.reference())
@@ -80,8 +91,8 @@ class PaymentRepository {
 
     Optional<Payment> find(UUID id) {
         return jdbc.sql("""
-                        SELECT id, state, payer_account_id, payee_account_id, amount, currency, reference,
-                               rejection_reason, journal_entry_id, created_at
+                        SELECT id, state, payer_account_id, payee_account_id, creditor_agent, creditor_account,
+                               creditor_name, amount, currency, reference, rejection_reason, journal_entry_id, created_at
                           FROM payment WHERE id = ?
                         """)
                 .param(id)

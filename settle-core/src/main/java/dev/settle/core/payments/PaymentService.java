@@ -8,52 +8,87 @@ import dev.settle.core.ledger.JournalEntryRequest;
 import dev.settle.core.ledger.Ledger;
 import dev.settle.core.ledger.LedgerException;
 import dev.settle.core.ledger.PostingResult;
+import dev.settle.core.paymentswitch.ParticipantRegistry;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 /**
- * Owns the payment lifecycle. For an on-us transfer everything happens in one transaction: the
- * payment is recorded as RECEIVED, the ledger entry is posted, and the payment moves to COMPLETED,
- * or to REJECTED with no ledger effect if the payer lacks funds.
+ * Owns the payment lifecycle.
+ *
+ * <ul>
+ *   <li><b>On-us</b>: in one transaction the payment is recorded, the transfer posted, and the
+ *       payment moves to COMPLETED, or to REJECTED with no ledger effect if funds are short.
+ *   <li><b>Off-us</b>: in one transaction the payment is recorded and the payer's funds move to
+ *       the in-transit account (ACCEPTED). Routing to the beneficiary's bank happens after commit.
+ * </ul>
  */
 @Service
 public class PaymentService {
 
     static final String ON_US_ENTRY_TYPE = "ON_US_TRANSFER";
+    static final String ACCEPTED_ENTRY_TYPE = "PAYMENT_ACCEPTED";
+    public static final String CUSTOMER_ACCOUNT_PREFIX = "CUST-";
 
     private final PaymentRepository payments;
     private final Ledger ledger;
+    private final InternalAccounts internalAccounts;
+    private final ParticipantRegistry participants;
     private final TransactionRunner tx;
 
-    public PaymentService(PaymentRepository payments, Ledger ledger, TransactionRunner tx) {
+    public PaymentService(PaymentRepository payments, Ledger ledger, InternalAccounts internalAccounts,
+                          ParticipantRegistry participants, TransactionRunner tx) {
         this.payments = payments;
         this.ledger = ledger;
+        this.internalAccounts = internalAccounts;
+        this.participants = participants;
         this.tx = tx;
+    }
+
+    /** Records a payment and moves the payer's money: completed on-us, or accepted into transit off-us. */
+    public Payment submit(SubmitPayment command) {
+        return command.beneficiary() == null ? submitOnUs(command) : submitOffUs(command);
     }
 
     public Payment submitOnUs(SubmitPayment command) {
         return tx.run(status -> {
-            validateAccounts(command);
+            validateCustomerAccount(command.payer(), command);
+            validateCustomerAccount(command.payee(), command);
             UUID id = UUID.randomUUID();
             payments.insert(id, command);
 
             PostingResult result = ledger.tryPost(JournalEntryRequest.builder(ON_US_ENTRY_TYPE, command.amount().currency())
-                    .reference("payment:" + id)
+                    .reference(PaymentRepository.reference(id))
                     .description(command.reference())
                     // Customer accounts are liabilities: debit the payer, credit the payee.
                     .debit(command.payer(), command.amount().minorUnits())
                     .credit(command.payee(), command.amount().minorUnits())
                     .build());
+            record(id, result, PaymentState.COMPLETED, "ledger entry posted");
+            return payments.find(id).orElseThrow();
+        });
+    }
 
-            switch (result) {
-                case PostingResult.Posted posted ->
-                        payments.transition(id, PaymentState.RECEIVED, PaymentState.COMPLETED, "ledger entry posted",
-                                posted.entryId(), null);
-                case PostingResult.Rejected rejected ->
-                        payments.transition(id, PaymentState.RECEIVED, PaymentState.REJECTED, rejected.message(),
-                                null, rejected.reason().name());
+    Payment submitOffUs(SubmitPayment command) {
+        return tx.run(status -> {
+            validateCustomerAccount(command.payer(), command);
+            String bankCode = command.beneficiary().bankCode();
+            if (bankCode.equals(participants.ownBankCode())) {
+                throw new PaymentValidationException("beneficiary is held at this bank; use payeeAccountId");
             }
+            if (participants.find(bankCode).isEmpty()) {
+                throw new PaymentValidationException("unknown bank code " + bankCode);
+            }
+            UUID id = UUID.randomUUID();
+            payments.insert(id, command);
+
+            PostingResult result = ledger.tryPost(JournalEntryRequest.builder(ACCEPTED_ENTRY_TYPE, command.amount().currency())
+                    .reference(PaymentRepository.reference(id))
+                    .description(command.reference())
+                    .debit(command.payer(), command.amount().minorUnits())
+                    .credit(internalAccounts.inTransit(command.amount().currency()), command.amount().minorUnits())
+                    .build());
+            record(id, result, PaymentState.ACCEPTED, "funds moved to in-transit");
             return payments.find(id).orElseThrow();
         });
     }
@@ -62,21 +97,31 @@ public class PaymentService {
         return payments.find(id);
     }
 
-    private void validateAccounts(SubmitPayment command) {
-        for (AccountId id : new AccountId[] {command.payer(), command.payee()}) {
-            Account account;
-            try {
-                account = ledger.account(id);
-            } catch (LedgerException e) {
-                throw new PaymentValidationException("account " + id + " does not exist");
-            }
-            if (account.type() != AccountType.LIABILITY) {
-                throw new PaymentValidationException("account " + id + " is not a customer account");
-            }
-            if (!account.currency().equals(command.amount().currency())) {
-                throw new PaymentValidationException(
-                        "account " + id + " is in " + account.currency() + ", not " + command.amount().currency());
-            }
+    private void record(UUID id, PostingResult result, PaymentState onSuccess, String cause) {
+        switch (result) {
+            case PostingResult.Posted posted ->
+                    payments.transition(id, PaymentState.RECEIVED, onSuccess, cause, posted.entryId(), null);
+            case PostingResult.Rejected rejected ->
+                    payments.transition(id, PaymentState.RECEIVED, PaymentState.REJECTED, rejected.message(),
+                            null, rejected.reason().name());
+        }
+    }
+
+    private void validateCustomerAccount(AccountId id, SubmitPayment command) {
+        Account account;
+        try {
+            account = ledger.account(id);
+        } catch (LedgerException e) {
+            throw new PaymentValidationException("account " + id + " does not exist");
+        }
+        // Customer accounts are liability accounts opened with the CUST- code prefix; internal
+        // accounts (in-transit, due-to, funding) can never be used directly by a payment.
+        if (account.type() != AccountType.LIABILITY || !account.code().startsWith(CUSTOMER_ACCOUNT_PREFIX)) {
+            throw new PaymentValidationException("account " + id + " is not a customer account");
+        }
+        if (!account.currency().equals(command.amount().currency())) {
+            throw new PaymentValidationException(
+                    "account " + id + " is in " + account.currency() + ", not " + command.amount().currency());
         }
     }
 }
