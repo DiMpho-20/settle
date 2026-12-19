@@ -6,11 +6,17 @@ spring:
       enabled: true
   datasource:
     url: ${SETTLE_DB_URL:jdbc:postgresql://localhost:5432/settle?currentSchema=settle}
-    username: ${SETTLE_DB_USER:settle}
-    password: ${SETTLE_DB_PASSWORD:settle}
+    # Least-privilege application role (no UPDATE/DELETE on ledger history), created by Flyway.
+    username: ${SETTLE_DB_USER:settle_app}
+    password: ${SETTLE_DB_PASSWORD:settle_app}
   flyway:
+    # Migrations run as the schema owner.
+    user: ${SETTLE_DB_OWNER:settle}
+    password: ${SETTLE_DB_OWNER_PASSWORD:settle}
     schemas: settle
     default-schema: settle
+    placeholders:
+      settle_app_password: ${SETTLE_DB_PASSWORD:settle_app}
 
 server:
   port: 8080

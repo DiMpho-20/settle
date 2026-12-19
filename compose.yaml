@@ -23,8 +23,10 @@ services:
       dockerfile: settle-core/Dockerfile
     environment:
       SETTLE_DB_URL: jdbc:postgresql://postgres:5432/settle?currentSchema=settle
-      SETTLE_DB_USER: settle
-      SETTLE_DB_PASSWORD: settle
+      SETTLE_DB_OWNER: settle
+      SETTLE_DB_OWNER_PASSWORD: settle
+      SETTLE_DB_USER: settle_app
+      SETTLE_DB_PASSWORD: settle_app
     ports:
       - "8080:8080"
     depends_on:
