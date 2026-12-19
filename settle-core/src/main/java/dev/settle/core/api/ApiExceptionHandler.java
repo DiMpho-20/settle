@@ -1,8 +1,12 @@
 package dev.settle.core.api;
 
+import dev.settle.core.idempotency.IdempotencyInProgressException;
+import dev.settle.core.idempotency.IdempotencyKeyReusedException;
 import dev.settle.core.payments.PaymentValidationException;
 import java.net.URI;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -26,6 +30,18 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(PaymentValidationException.class)
     ProblemDetail invalidPayment(PaymentValidationException e) {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, "invalid-payment", e.getMessage());
+    }
+
+    @ExceptionHandler(IdempotencyKeyReusedException.class)
+    ProblemDetail keyReused(IdempotencyKeyReusedException e) {
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, "idempotency-key-reused", e.getMessage());
+    }
+
+    @ExceptionHandler(IdempotencyInProgressException.class)
+    ResponseEntity<ProblemDetail> inProgress(IdempotencyInProgressException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .header(HttpHeaders.RETRY_AFTER, "1")
+                .body(problem(HttpStatus.CONFLICT, "idempotency-request-in-progress", e.getMessage()));
     }
 
     @ExceptionHandler(NotFoundException.class)

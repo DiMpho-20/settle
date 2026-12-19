@@ -39,6 +39,12 @@ class ArchitectureTest {
                     "java..", "org.springframework..");
 
     @ArchTest
+    static final ArchRule idempotencyKnowsNothingAboutPayments = classes()
+            .that().resideInAPackage("dev.settle.core.idempotency..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.idempotency..", "dev.settle.core.db..", "java..", "org.springframework..");
+
+    @ArchTest
     static final ArchRule nothingOutsideTheLedgerUsesItsRepository = noClasses()
             .that().resideOutsideOfPackage("dev.settle.core.ledger..")
             .should().dependOnClassesThat().haveSimpleName("LedgerRepository");
