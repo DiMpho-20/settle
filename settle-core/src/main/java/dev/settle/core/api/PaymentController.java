@@ -1,0 +1,80 @@
+package dev.settle.core.api;
+
+import dev.settle.core.idempotency.IdempotencyService;
+import dev.settle.core.idempotency.StoredResponse;
+import dev.settle.core.ledger.AccountId;
+import dev.settle.core.ledger.Money;
+import dev.settle.core.payments.Payment;
+import dev.settle.core.payments.PaymentService;
+import dev.settle.core.payments.SubmitPayment;
+import java.net.URI;
+import java.util.Currency;
+import java.util.UUID;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Payments API. Contract: docs/design/payments-api.md. */
+@RestController
+@RequestMapping("/payments")
+class PaymentController {
+
+    static final String SCOPE = "POST /payments";
+
+    private final PaymentService payments;
+    private final IdempotencyService idempotency;
+    private final JsonMapper json;
+
+    PaymentController(PaymentService payments, IdempotencyService idempotency, JsonMapper json) {
+        this.payments = payments;
+        this.idempotency = idempotency;
+        this.json = json;
+    }
+
+    /**
+     * Submits a payment at most once per Idempotency-Key. A retry with the same key and body
+     * returns the original response unchanged, marked {@code Idempotent-Replayed: true}.
+     */
+    @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<String> submit(
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody PaymentRequest request) {
+        String key = Requests.idempotencyKey(idempotencyKey);
+        SubmitPayment command = toCommand(request);
+
+        StoredResponse response = idempotency.execute(SCOPE, key, command.fingerprint(), () -> {
+            Payment payment = payments.submitOnUs(command);
+            return StoredResponse.of(201, json.writeValueAsString(PaymentResponse.from(payment)), payment.id().toString());
+        });
+
+        return ResponseEntity.status(response.status())
+                .contentType(MediaType.APPLICATION_JSON)
+                .location(URI.create("/payments/" + response.resourceId()))
+                .header("Idempotent-Replayed", Boolean.toString(response.replayed()))
+                .body(response.body());
+    }
+
+    @GetMapping("/{id}")
+    PaymentResponse get(@PathVariable UUID id) {
+        return payments.find(id)
+                .map(PaymentResponse::from)
+                .orElseThrow(() -> new NotFoundException("No payment " + id));
+    }
+
+    static SubmitPayment toCommand(PaymentRequest request) {
+        Currency currency = Requests.currency(request.currency());
+        Money amount = Requests.amount(request.amount(), currency);
+        return new SubmitPayment(
+                new AccountId(Requests.required(request.payerAccountId(), "payerAccountId")),
+                new AccountId(Requests.required(request.payeeAccountId(), "payeeAccountId")),
+                amount,
+                request.reference());
+    }
+}

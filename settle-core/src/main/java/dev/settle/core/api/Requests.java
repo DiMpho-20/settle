@@ -1,0 +1,50 @@
+package dev.settle.core.api;
+
+import dev.settle.core.ledger.Money;
+import java.util.Currency;
+import java.util.regex.Pattern;
+
+/** Parsing helpers shared by controllers. Every failure becomes a 400. */
+final class Requests {
+
+    private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[\\x21-\\x7E]{1,255}$");
+    private static final Pattern AMOUNT = Pattern.compile("^\\d{1,15}(\\.\\d{1,4})?$");
+
+    private Requests() {}
+
+    static String idempotencyKey(String key) {
+        if (key == null || !IDEMPOTENCY_KEY.matcher(key).matches()) {
+            throw new BadRequestException("Idempotency-Key must be 1-255 printable ASCII characters");
+        }
+        return key;
+    }
+
+    static Currency currency(String code) {
+        if (code == null) {
+            throw new BadRequestException("currency is required");
+        }
+        try {
+            return Currency.getInstance(code);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("unknown currency " + code);
+        }
+    }
+
+    static Money amount(String amount, Currency currency) {
+        if (amount == null || !AMOUNT.matcher(amount).matches()) {
+            throw new BadRequestException("amount must be a positive decimal string such as \"125.50\"");
+        }
+        try {
+            return Money.parse(amount, currency);
+        } catch (IllegalArgumentException | ArithmeticException e) {
+            throw new BadRequestException(e.getMessage());
+        }
+    }
+
+    static long required(Long value, String field) {
+        if (value == null) {
+            throw new BadRequestException(field + " is required");
+        }
+        return value;
+    }
+}

@@ -58,11 +58,23 @@ Simulated banks run as **separate processes** because failure between processes 
 
 ## Evidence
 
-Every integration test ends with the invariant checker, and each ledger invariant (L1–L5) has tests that bypass the application to prove the database enforces it (see [TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md#invariant-to-test-mapping)). This section will grow to hold the invariant test results, chaos run summaries (with seeds) and load test numbers (with the hardware they ran on) as each phase lands.
+- Every integration test ends with the invariant checker, and each ledger invariant has tests that bypass the application to prove the database enforces it ([invariant-to-test mapping](docs/TESTING_STRATEGY.md#invariant-to-test-mapping)).
+- A deliberately naive read-modify-write transfer runs through the same concurrency tests and is caught losing updates (L4) and overdrawing (L6); Settle passes them.
+- [Concurrency experiment](docs/design/concurrency-experiments.md): on one hot account with 32 concurrent writers, ordered row locks completed all 800 transfers, while REPEATABLE READ, SERIALIZABLE and optimistic versioning stayed correct but gave up on over 80% after five retries.
+- Twenty simultaneous requests with one Idempotency-Key create exactly one payment and one ledger entry.
+
+This section will grow to hold the invariant test results, chaos run summaries (with seeds) and load test numbers (with the hardware they ran on) as each phase lands.
 
 ## Status
 
-**Sprint 1: ledger core.** The double-entry ledger is in place with database-enforced invariants L1–L3, provable cached balances (L4, L5) and an invariant checker that runs after every integration test. Payments, the switch and settlement come in later sprints. See the [roadmap](docs/ROADMAP.md).
+**Sprint 2: first demonstrable milestone.** Working today:
+
+- A double-entry ledger with database-enforced invariants (balanced, single-currency, append-only entries; overdraft floors) and provable cached balances.
+- Safe concurrent transfers on hot accounts using ordered row locks, with automatic retries of deadlocks and serialization failures.
+- An idempotent payments API for on-us transfers: retries never move money twice, including simultaneous duplicates.
+- An invariant checker that runs after every integration test.
+
+The payment switch, simulated banks, failure injection and settlement come in later sprints. See the [roadmap](docs/ROADMAP.md).
 
 ## Documentation
 
@@ -83,7 +95,9 @@ Prerequisites: JDK 25 and Docker.
 
 ```bash
 ./mvnw verify            # unit, integration and architecture tests (Testcontainers needs Docker)
-docker compose up        # PostgreSQL and settle-core on http://localhost:8080/actuator/health
+docker compose up --build   # PostgreSQL and settle-core on http://localhost:8080
 ```
 
-Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`.
+With the stack running, `./scripts/demo.sh` creates two synthetic accounts, makes a payment, retries it, reuses the key with a different amount and attempts an overdraft, printing what happens at each step. The API is documented at http://localhost:8080/swagger-ui.html.
+
+Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`. The concurrency benchmark runs with `./mvnw -pl settle-core test -Pbenchmark`.

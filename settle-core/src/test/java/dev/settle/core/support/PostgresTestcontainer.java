@@ -23,15 +23,20 @@ public class PostgresTestcontainer {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(IMAGE)
             .withDatabaseName("settle")
             .withUsername("settle")
-            .withPassword("settle");
+            .withPassword("settle")
+            .withCommand("postgres", "-c", "max_connections=300");
 
     static {
         POSTGRES.start();
     }
 
     public static String jdbcUrl() {
-        return "jdbc:postgresql://%s:%d/settle?currentSchema=settle"
-                .formatted(POSTGRES.getHost(), POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT));
+        return jdbcUrl("settle");
+    }
+
+    public static String jdbcUrl(String database) {
+        return "jdbc:postgresql://%s:%d/%s?currentSchema=settle"
+                .formatted(POSTGRES.getHost(), POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT), database);
     }
 
     /** A client connected as the schema owner, for tests that must act outside the application role. */

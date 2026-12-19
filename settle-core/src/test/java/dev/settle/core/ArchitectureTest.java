@@ -16,13 +16,33 @@ class ArchitectureTest {
     static final ArchRule ledgerDependsOnNoOtherSettleModule = classes()
             .that().resideInAPackage("dev.settle.core.ledger..")
             .should().onlyDependOnClassesThat()
-            .resideInAnyPackage("dev.settle.core.ledger..", "java..", "org.springframework..", "org.jspecify..");
+            .resideInAnyPackage(
+                    "dev.settle.core.ledger..", "dev.settle.core.db..", "java..", "javax.sql..", "org.springframework..", "org.jspecify..");
+
+    @ArchTest
+    static final ArchRule dbSupportDependsOnNoSettleModule = classes()
+            .that().resideInAPackage("dev.settle.core.db..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.db..", "java..", "javax.sql..", "org.springframework..", "org.slf4j..");
 
     @ArchTest
     static final ArchRule invariantCheckerIsIndependentOfModuleCode = classes()
             .that().resideInAPackage("dev.settle.core.invariants..")
             .should().onlyDependOnClassesThat()
             .resideInAnyPackage("dev.settle.core.invariants..", "java..", "org.springframework..");
+
+    @ArchTest
+    static final ArchRule paymentsUseOnlyTheLedgerAndDbSupport = classes()
+            .that().resideInAPackage("dev.settle.core.payments..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.payments..", "dev.settle.core.ledger..", "dev.settle.core.db..",
+                    "java..", "org.springframework..");
+
+    @ArchTest
+    static final ArchRule idempotencyKnowsNothingAboutPayments = classes()
+            .that().resideInAPackage("dev.settle.core.idempotency..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.idempotency..", "dev.settle.core.db..", "java..", "org.springframework..");
 
     @ArchTest
     static final ArchRule nothingOutsideTheLedgerUsesItsRepository = noClasses()

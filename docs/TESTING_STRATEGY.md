@@ -69,8 +69,12 @@ Maintained here as tests are written. Every row must link at least one test befo
 | L2 | `SingleCurrencyConstraintTest`, `LedgerTest`, `InvariantCheckerTest` |
 | L3 | `AppendOnlyLedgerTest` |
 | L4, L5 | `CachedBalancePropertyTest`, `LedgerTest`, `InvariantCheckerTest`; checker runs after every integration test |
-| L6 | Phase 2 |
-| P1–P4 | Phases 3–5 |
+| L6 | `HotAccountConcurrencyTest`, `LedgerTest`, `InvariantCheckerTest` |
+| L4, L6 under concurrency | `HotAccountConcurrencyTest` (naive implementation fails), `OppositeDirectionConcurrencyTest`, `TransactionRunnerTest` |
+| P1 | `PaymentServiceTest` (one entry per payment and type, enforced by a unique index), `IdempotencyApiTest` |
+| P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest` |
+| P3 | `PaymentStateTest`; transitions are conditional updates logged append-only |
+| P4 | Phase 4–5 |
 | M1–M2 | Phases 5–6 |
 | S1–S3, V3 | Phase 8 |
 | V1–V2 | Phases 5–7 |

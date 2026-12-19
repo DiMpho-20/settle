@@ -75,6 +75,20 @@ class InvariantCheckerTest {
     }
 
     @Test
+    void detectsBalanceBelowFloor() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long a = account(jdbc, "ZAR");
+            long b = account(jdbc, "ZAR");
+            jdbc.sql("UPDATE account_balance SET holder_floor = 0 WHERE account_id = ?").param(a).update();
+            long entry = entry(jdbc, "ZAR");
+            // Cached balance left alone (the CHECK constraint would block it), postings overdraw.
+            posting(jdbc, entry, a, -100, false);
+            posting(jdbc, entry, b, 100, false);
+        });
+        assertThat(violations).extracting(Violation::invariantId).contains("L6");
+    }
+
+    @Test
     void detectsAccountWithoutBalanceRow() throws Exception {
         List<Violation> violations = withPlantedState(jdbc -> jdbc.sql("""
                 INSERT INTO account (code, name, type, currency) VALUES (?, 'no balance', 'ASSET', 'ZAR')
@@ -103,7 +117,7 @@ class InvariantCheckerTest {
         long id = jdbc.sql("INSERT INTO account (code, name, type, currency) VALUES (?, 'x', 'ASSET', ?) RETURNING id")
                 .params("IC-" + UUID.randomUUID(), currency).query(Long.class).single();
         // Triggers are disabled in these tests, so create the balance row the trigger normally would.
-        jdbc.sql("INSERT INTO account_balance (account_id) VALUES (?)").param(id).update();
+        jdbc.sql("INSERT INTO account_balance (account_id, normal_sign) VALUES (?, 1)").param(id).update();
         return id;
     }
 

@@ -38,7 +38,7 @@ The project's subject is exactly what ORMs abstract away: when rows are locked, 
 
 ## Concurrency control
 
-Default to **READ COMMITTED with explicit row locks in a fixed order** (accounts locked by ascending id) for ledger postings, because it is predictable and fast for hot accounts. **SERIALIZABLE** is used where a transaction's correctness depends on reads that locks cannot easily cover (candidates: settlement computation), always with serialization-failure retries. Optimistic version columns are evaluated in Phase 2 and compared with measurements. The final policy is recorded in an ADR in Phase 2; this is the starting hypothesis, not a locked decision.
+Ledger postings use **READ COMMITTED with explicit row locks in ascending account id order**, with automatic retries of serialization failures and deadlocks. **SERIALIZABLE** is reserved for transactions whose correctness depends on reads that locks cannot cover (candidate: settlement computation). A measured comparison with REPEATABLE READ, SERIALIZABLE and optimistic versioning is in [concurrency-experiments.md](design/concurrency-experiments.md) and the policy is recorded in [ADR-0008](adr/0008-concurrency-control-policy.md).
 
 ## Background work and messaging
 

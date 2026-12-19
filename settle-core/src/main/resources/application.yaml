@@ -26,3 +26,8 @@ management:
     web:
       exposure:
         include: health,info
+
+settle:
+  simulation:
+    # Synthetic account creation and funding endpoints under /sim. Simulation only.
+    endpoints-enabled: true
