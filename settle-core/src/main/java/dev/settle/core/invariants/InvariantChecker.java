@@ -62,6 +62,57 @@ public class InvariantChecker {
                       JOIN account a ON a.id = b.account_id
                      GROUP BY a.currency
                     HAVING sum(b.balance) <> 0
+                    """),
+            new Check("P1", "payment has a repeated ledger effect", """
+                    SELECT reference || ': ' || count(*) || ' ' || entry_type || ' entries'
+                      FROM journal_entry
+                     WHERE reference LIKE 'payment:%'
+                     GROUP BY reference, entry_type
+                    HAVING count(*) > 1
+                    """),
+            new Check("P1", "payment was both cleared and reversed", """
+                    SELECT reference
+                      FROM journal_entry
+                     WHERE reference LIKE 'payment:%'
+                     GROUP BY reference
+                    HAVING bool_or(entry_type = 'PAYMENT_CLEARED') AND bool_or(entry_type = 'PAYMENT_REVERSED')
+                    """),
+            // The entries each state implies (types sorted). SETTLED gains settlement entries in Phase 7.
+            new Check("P4", "payment state does not match its ledger entries", """
+                    WITH entries AS (
+                        SELECT reference, string_agg(entry_type, ',' ORDER BY entry_type) AS types
+                          FROM journal_entry
+                         WHERE reference LIKE 'payment:%'
+                         GROUP BY reference)
+                    SELECT 'payment ' || p.id || ' is ' || p.state || ' with entries [' || coalesce(e.types, '') || ']'
+                      FROM payment p
+                      LEFT JOIN entries e ON e.reference = 'payment:' || p.id
+                     WHERE coalesce(e.types, '') IS DISTINCT FROM CASE p.state
+                               WHEN 'RECEIVED'  THEN ''
+                               WHEN 'REJECTED'  THEN ''
+                               WHEN 'COMPLETED' THEN 'ON_US_TRANSFER'
+                               WHEN 'ACCEPTED'  THEN 'PAYMENT_ACCEPTED'
+                               WHEN 'ROUTED'    THEN 'PAYMENT_ACCEPTED'
+                               WHEN 'UNKNOWN'   THEN 'PAYMENT_ACCEPTED'
+                               WHEN 'CLEARED'   THEN 'PAYMENT_ACCEPTED,PAYMENT_CLEARED'
+                               WHEN 'SETTLED'   THEN 'PAYMENT_ACCEPTED,PAYMENT_CLEARED'
+                               WHEN 'REVERSED'  THEN 'PAYMENT_ACCEPTED,PAYMENT_REVERSED'
+                           END
+                    """),
+            new Check("P4", "payment entry moves a different amount from the payment", """
+                    SELECT 'entry ' || je.id || ' (' || je.entry_type || ') for payment ' || p.id || ' moves '
+                           || sum(po.amount) FILTER (WHERE po.amount > 0) || ', payment is ' || p.amount
+                      FROM payment p
+                      JOIN journal_entry je ON je.reference = 'payment:' || p.id
+                      JOIN posting po ON po.journal_entry_id = je.id
+                     GROUP BY je.id, je.entry_type, p.id, p.amount
+                    HAVING sum(po.amount) FILTER (WHERE po.amount > 0) IS DISTINCT FROM p.amount
+                    """),
+            new Check("P4", "ledger entry references a payment that does not exist", """
+                    SELECT 'entry ' || je.id || ' references ' || je.reference
+                      FROM journal_entry je
+                     WHERE je.reference LIKE 'payment:%'
+                       AND NOT EXISTS (SELECT 1 FROM payment p WHERE 'payment:' || p.id = je.reference)
                     """));
 
     private final JdbcClient jdbc;

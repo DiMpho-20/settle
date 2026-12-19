@@ -96,6 +96,51 @@ class InvariantCheckerTest {
         assertThat(violations).extracting(Violation::description).contains("account has no cached balance row");
     }
 
+    @Test
+    void detectsPaymentStateThatDoesNotMatchItsEntries() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long payer = account(jdbc, "ZAR");
+            long transit = account(jdbc, "ZAR");
+            UUID payment = payment(jdbc, "CLEARED", payer, transit, 100);
+            paymentEntry(jdbc, payment, "PAYMENT_ACCEPTED", payer, transit, 100);
+        });
+        assertThat(violations).filteredOn(v -> v.invariantId().equals("P4"))
+                .extracting(Violation::detail).anyMatch(d -> d.contains("is CLEARED with entries [PAYMENT_ACCEPTED]"));
+    }
+
+    @Test
+    void detectsPaymentBothClearedAndReversed() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long payer = account(jdbc, "ZAR");
+            long transit = account(jdbc, "ZAR");
+            UUID payment = payment(jdbc, "CLEARED", payer, transit, 100);
+            paymentEntry(jdbc, payment, "PAYMENT_ACCEPTED", payer, transit, 100);
+            paymentEntry(jdbc, payment, "PAYMENT_CLEARED", transit, payer, 100);
+            paymentEntry(jdbc, payment, "PAYMENT_REVERSED", transit, payer, 100);
+        });
+        assertThat(violations).extracting(Violation::description).contains("payment was both cleared and reversed");
+    }
+
+    @Test
+    void detectsPaymentEntryWithTheWrongAmount() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long payer = account(jdbc, "ZAR");
+            long payee = account(jdbc, "ZAR");
+            UUID payment = payment(jdbc, "ACCEPTED", payer, payee, 100);
+            paymentEntry(jdbc, payment, "PAYMENT_ACCEPTED", payer, payee, 99);
+        });
+        assertThat(violations).extracting(Violation::description)
+                .contains("payment entry moves a different amount from the payment");
+    }
+
+    @Test
+    void detectsEntryForAMissingPayment() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc ->
+                paymentEntry(jdbc, UUID.randomUUID(), "ON_US_TRANSFER", account(jdbc, "ZAR"), account(jdbc, "ZAR"), 5));
+        assertThat(violations).extracting(Violation::description)
+                .contains("ledger entry references a payment that does not exist");
+    }
+
     private interface Plant {
         void apply(JdbcClient jdbc) throws Exception;
     }
@@ -124,6 +169,24 @@ class InvariantCheckerTest {
     private static long entry(JdbcClient jdbc, String currency) {
         return jdbc.sql("INSERT INTO journal_entry (entry_type, currency) VALUES ('TEST', ?) RETURNING id")
                 .param(currency).query(Long.class).single();
+    }
+
+    private static UUID payment(JdbcClient jdbc, String state, long payer, long payee, long amount) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                        INSERT INTO payment (id, state, payer_account_id, payee_account_id, amount, currency)
+                        VALUES (?, ?, ?, ?, ?, 'ZAR')
+                        """)
+                .params(id, state, payer, payee, amount).update();
+        return id;
+    }
+
+    /** A balanced entry for the payment: debit {@code debit}, credit {@code credit}. */
+    private static void paymentEntry(JdbcClient jdbc, UUID payment, String type, long debit, long credit, long amount) {
+        long entry = jdbc.sql("INSERT INTO journal_entry (entry_type, currency, reference) VALUES (?, 'ZAR', ?) RETURNING id")
+                .params(type, "payment:" + payment).query(Long.class).single();
+        posting(jdbc, entry, debit, amount, true);
+        posting(jdbc, entry, credit, -amount, true);
     }
 
     private static void posting(JdbcClient jdbc, long entry, long account, long amount, boolean updateBalance) {
