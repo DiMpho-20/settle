@@ -68,6 +68,10 @@ public class Ledger {
         }
     }
 
+    public java.util.Optional<Account> accountByCode(String code) {
+        return repository.findAccountByCode(code);
+    }
+
     public Account account(AccountId id) {
         return repository.findAccount(id).orElseThrow(() -> notFound(id).toException());
     }

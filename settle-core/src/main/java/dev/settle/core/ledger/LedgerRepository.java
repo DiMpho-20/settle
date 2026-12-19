@@ -54,6 +54,13 @@ class LedgerRepository {
                 .optional();
     }
 
+    Optional<Account> findAccountByCode(String code) {
+        return jdbc.sql("SELECT id, code, name, type, currency FROM account WHERE code = ?")
+                .param(code)
+                .query(ACCOUNT)
+                .optional();
+    }
+
     Optional<LockedBalance> findBalance(AccountId id) {
         return jdbc.sql("""
                         SELECT a.id, a.code, a.name, a.type, a.currency, b.balance, b.version, b.normal_sign, b.holder_floor
