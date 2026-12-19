@@ -22,7 +22,7 @@ services:
       context: .
       dockerfile: settle-core/Dockerfile
     environment:
-      SETTLE_DB_URL: jdbc:postgresql://postgres:5432/settle
+      SETTLE_DB_URL: jdbc:postgresql://postgres:5432/settle?currentSchema=settle
       SETTLE_DB_USER: settle
       SETTLE_DB_PASSWORD: settle
     ports:
