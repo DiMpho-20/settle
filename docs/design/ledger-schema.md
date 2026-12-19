@@ -1,0 +1,99 @@
+# Ledger schema design
+
+Physical design for the Phase 1 ledger core. Concepts are defined in [DOMAIN_MODEL.md](../DOMAIN_MODEL.md); the rules enforced here are in [INVARIANTS.md](../INVARIANTS.md).
+
+All tables live in the `settle` schema. Migrations run as the schema owner; the application connects as `settle_app`, a role with only the privileges it needs.
+
+## Sign convention
+
+Every posting carries a **signed** amount in minor units: **debit is positive, credit is negative**. A journal entry balances when its postings sum to zero. The stored balance of an account is the plain sum of its postings, so it is positive for debit-normal accounts (assets, expenses) and negative for credit-normal accounts (liabilities, equity, income). The ledger API converts to a holder-facing balance using the account type's normal side; nothing else in Settle handles signs.
+
+## Tables
+
+```mermaid
+erDiagram
+    ACCOUNT ||--|| ACCOUNT_BALANCE : "cached by"
+    ACCOUNT ||--o{ POSTING : "posted to"
+    JOURNAL_ENTRY ||--|{ POSTING : contains
+
+    ACCOUNT {
+        bigint id PK
+        text code UK
+        text name
+        text type "ASSET | LIABILITY | EQUITY | INCOME | EXPENSE"
+        char3 currency "ISO 4217"
+        timestamptz created_at
+    }
+    ACCOUNT_BALANCE {
+        bigint account_id PK, FK
+        bigint balance "sum of postings, debit-positive"
+        bigint version
+        timestamptz updated_at
+    }
+    JOURNAL_ENTRY {
+        bigint id PK
+        text entry_type
+        text reference "e.g. payment id, nullable"
+        text description
+        char3 currency
+        timestamptz created_at
+    }
+    POSTING {
+        bigint id PK
+        bigint journal_entry_id FK
+        bigint account_id FK
+        bigint amount "non-zero, debit-positive"
+    }
+```
+
+| Table | Column | Type | Null | Notes |
+|---|---|---|---|---|
+| `account` | `id` | `bigint` identity | no | Primary key |
+| | `code` | `text` | no | Unique, human-readable (e.g. `CUST-000001`, `IN-TRANSIT-ZAR`) |
+| | `name` | `text` | no | |
+| | `type` | `text` | no | `CHECK` in the five account types |
+| | `currency` | `char(3)` | no | `CHECK (currency ~ '^[A-Z]{3}$')` |
+| | `created_at` | `timestamptz` | no | Default `now()` |
+| `account_balance` | `account_id` | `bigint` | no | Primary key, FK to `account` |
+| | `balance` | `bigint` | no | Default 0 |
+| | `version` | `bigint` | no | Incremented on every change; used for optimistic-locking experiments in Phase 2 |
+| | `updated_at` | `timestamptz` | no | |
+| `journal_entry` | `id` | `bigint` identity | no | Primary key |
+| | `entry_type` | `text` | no | e.g. `TRANSFER`, `PAYMENT_ACCEPTED`, `REVERSAL`, `OPENING_BALANCE` |
+| | `reference` | `text` | yes | Link to the causing record; uniqueness rules per entry type come with payments (P1) |
+| | `description` | `text` | yes | |
+| | `currency` | `char(3)` | no | All postings must be in this currency |
+| | `created_at` | `timestamptz` | no | Default `now()` |
+| `posting` | `id` | `bigint` identity | no | Primary key |
+| | `journal_entry_id` | `bigint` | no | FK, indexed |
+| | `account_id` | `bigint` | no | FK, indexed with `id` for balance rebuilds and statements |
+| | `amount` | `bigint` | no | `CHECK (amount <> 0)` |
+
+Overdraft floors (L6) are added to `account` in Phase 2. Customers arrive with the payments API in Phase 3.
+
+## How each invariant is enforced
+
+| Invariant | Mechanism | Where |
+|---|---|---|
+| **L1** balanced, ≥ 2 postings | Deferred constraint triggers check, at commit, that each touched entry's postings sum to zero and number at least two; another on `journal_entry` rejects entries with no postings | `V3__ledger_integrity.sql` |
+| **L2** single currency | `BEFORE INSERT` trigger on `posting` rejects a posting whose account currency differs from the entry currency | `V3__ledger_integrity.sql` |
+| **L3** append only | (1) `settle_app` has only `SELECT, INSERT` on `journal_entry` and `posting`; (2) `BEFORE UPDATE OR DELETE` row triggers and a `BEFORE TRUNCATE` trigger raise errors even for the owner | `V4__append_only.sql` |
+| **L4** cached balance = sum of postings | The ledger API locks the balance rows, inserts postings and updates balances in one transaction; the invariant checker verifies | Application + checker |
+| **L5** conservation per currency | Follows from L1; checked independently by the invariant checker | Checker |
+
+### Why constraint triggers, not a `CHECK`
+
+A `CHECK` sees one row. "Postings sum to zero" is a property of a *group* of rows that are inserted one at a time, so it can only be checked once all of them are in. A `DEFERRABLE INITIALLY DEFERRED` constraint trigger runs at commit, after the whole entry is written, and aborts the transaction if the entry is unbalanced.
+
+### Why the application maintains balances, not a trigger
+
+A trigger could add each posting to `account_balance` automatically, which guarantees L4 by construction. It would also take row locks implicitly, in posting-insertion order, which is exactly what Phase 2 needs to control (lock ordering to avoid deadlocks, overdraft checks under lock). So the ledger API locks balance rows explicitly with `SELECT … FOR UPDATE` in ascending account id order, and the invariant checker proves L4 after every test.
+
+## Posting algorithm (Phase 1)
+
+1. Validate the request in memory: ≥ 2 postings, no zero amounts, sum is zero.
+2. `SELECT … FROM account_balance JOIN account … WHERE account_id IN (…) ORDER BY account_id FOR UPDATE`.
+3. Check every account exists and has the entry's currency (the database re-checks).
+4. Insert the journal entry, then its postings.
+5. Update each account's balance and version.
+6. Commit; deferred triggers verify L1.
