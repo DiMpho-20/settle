@@ -1,0 +1,77 @@
+# Technology stack
+
+Choices are evaluated against: correctness and transactional guarantees, concurrency support, data integrity, testing ecosystem, maintainability, developer experience, deployment simplicity and relevance to backend and fintech roles. Significant decisions are recorded as [ADRs](adr/).
+
+Exact library versions are pinned when Phase 1 starts, using the latest stable releases at that time.
+
+## Summary
+
+| Concern | Choice | ADR |
+|---|---|---|
+| Language | Java 25 (current LTS) | [0003](adr/0003-backend-language-and-framework.md) |
+| Framework | Spring Boot 4.x, Spring MVC on virtual threads | [0003](adr/0003-backend-language-and-framework.md) |
+| Build | Maven (multi-module) with the Maven wrapper | 0003 |
+| Database | PostgreSQL (current stable major) | [0004](adr/0004-postgresql-system-of-record.md) |
+| Data access | Spring `JdbcClient` with explicit SQL; no JPA/Hibernate | [0007](adr/0007-explicit-sql-over-orm.md) |
+| Migrations | Flyway, plain SQL migrations | 0007 |
+| Background work | In-process workers polling PostgreSQL with `FOR UPDATE SKIP LOCKED` | [0006](adr/0006-postgres-outbox-no-broker.md) |
+| Messaging | Transactional outbox table + relay; HTTP to simulated banks | [0006](adr/0006-postgres-outbox-no-broker.md) |
+| Simulated banks | Small Spring Boot apps in the same repository, separate processes | [0002](adr/0002-modular-monolith-with-separate-simulators.md) |
+| Testing | JUnit 5, AssertJ, Testcontainers, jqwik, Toxiproxy, ArchUnit | — |
+| Containers | Docker, Docker Compose | 0002 |
+| CI | GitHub Actions | — |
+| Logging | Spring Boot structured JSON logging, correlation id in MDC | — |
+| Metrics / tracing | Micrometer + Prometheus; OpenTelemetry tracing in Phase 9 | — |
+| API docs | OpenAPI via springdoc | — |
+
+## Language and framework
+
+Compared Java/Spring Boot, TypeScript/Node and Go.
+
+- **Java/Spring Boot (chosen).** Mature, explicit transaction management (`@Transactional` with isolation levels, or `TransactionTemplate` for precise control). JDBC exposes every PostgreSQL locking and isolation feature. Strongest test tooling for this project (Testcontainers, jqwik, ArchUnit). Dominant in South African banks and payment companies. Virtual threads give simple blocking code with high concurrency. Cost: more ceremony.
+- **TypeScript/Node.** Fastest to start, but the popular ORM (Prisma) hides row locks and isolation control, pushing towards raw SQL anyway. Single-threaded event loop makes in-process concurrency tests less representative.
+- **Go.** Excellent for concurrent network services and tiny deployables, but a new language on top of a demanding domain, with less bank-specific career signal locally.
+
+## Data access: explicit SQL over ORM
+
+The project's subject is exactly what ORMs abstract away: when rows are locked, what isolation level applies, when writes are flushed. Explicit SQL keeps `SELECT … FOR UPDATE`, conditional updates and constraint errors visible and testable. If query-building boilerplate becomes painful, jOOQ is the upgrade path (type-safe SQL generated from the schema) without changing the approach.
+
+## Concurrency control
+
+Default to **READ COMMITTED with explicit row locks in a fixed order** (accounts locked by ascending id) for ledger postings, because it is predictable and fast for hot accounts. **SERIALIZABLE** is used where a transaction's correctness depends on reads that locks cannot easily cover (candidates: settlement computation), always with serialization-failure retries. Optimistic version columns are evaluated in Phase 2 and compared with measurements. The final policy is recorded in an ADR in Phase 2; this is the starting hypothesis, not a locked decision.
+
+## Background work and messaging
+
+PostgreSQL already provides everything needed for a reliable work queue at this scale: transactional writes, `FOR UPDATE SKIP LOCKED` for competing workers, and `LISTEN/NOTIFY` for low-latency wake-ups. A broker (RabbitMQ, NATS, Kafka) would add a second system whose writes cannot commit atomically with the ledger, which is precisely the problem the outbox solves. A broker is reconsidered only if a measured requirement (e.g. fan-out to many consumers, throughput beyond what polling sustains) appears.
+
+Communication with simulated banks is HTTP with JSON: instructions and enquiries out, asynchronous status-report callbacks in. Asynchronous callbacks are what make delays, duplicates and reordering realistic.
+
+## Testing tools
+
+- **Testcontainers** runs real PostgreSQL (and Toxiproxy) in tests and CI.
+- **jqwik** provides property-based and stateful testing on JUnit 5. Its maintenance activity will be checked when adopted; the seeded chaos harness does not depend on it.
+- **Toxiproxy** injects latency, connection drops and partitions on network links.
+- **ArchUnit** enforces module boundaries as tests.
+
+## Containerisation, CI/CD and deployment
+
+- Docker images built with Spring Boot's layered jars or buildpacks.
+- Docker Compose runs the full system locally and for chaos runs.
+- GitHub Actions runs build, unit, integration and concurrency tests on every push and pull request (Testcontainers works on hosted Ubuntu runners). Nightly workflow for longer property and chaos runs.
+- Public hosting is optional and deferred. If needed, a single small VM running Compose is sufficient.
+
+## Observability
+
+- Structured JSON logs with a correlation id per payment propagated across Settle and simulated banks via HTTP headers.
+- Micrometer metrics: payment throughput, latency percentiles, retries, `UNKNOWN` counts, outbox lag, dead letters.
+- OpenTelemetry tracing added in Phase 9 once there are multiple hops worth tracing.
+
+## Deliberately not used
+
+| Technology | Why not (yet) |
+|---|---|
+| Kafka / RabbitMQ / NATS | No requirement a Postgres outbox cannot meet; adds a non-transactional second store |
+| Kubernetes | Docker Compose covers every scenario in scope |
+| Microservices for core modules | Would turn local transactions into distributed ones without benefit |
+| JPA / Hibernate | Hides locking and flush behaviour that the project must make explicit |
+| Event sourcing framework | The ledger is already append-only; a framework adds concepts without adding guarantees |

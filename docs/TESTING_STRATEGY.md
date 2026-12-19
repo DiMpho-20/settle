@@ -1,0 +1,73 @@
+# Testing strategy
+
+Testing is the centre of Settle. The goal is not coverage for its own sake but **evidence** that each invariant in [INVARIANTS.md](INVARIANTS.md) holds, including under concurrency and injected failure.
+
+## Principles
+
+1. **Every invariant has a test that would catch its violation.** The invariant-to-test mapping is kept in the table below and updated with each phase.
+2. **Show the naive version failing.** For key invariants (L6, P1, P2, M1) a deliberately naive implementation lives in the test sources only, and the same test suite is run against it to demonstrate that the tests detect the bug.
+3. **Real PostgreSQL, never an in-memory substitute.** Locking, isolation and constraint behaviour are the subject; H2 or mocks would hide them. Integration tests use Testcontainers.
+4. **Reproducible randomness.** Every property-based and chaos run prints its seed; any failure can be replayed from the seed.
+5. **The invariant checker runs after every integration, property and chaos test.**
+
+## Test layers
+
+| Layer | What it covers | Tools | Runs in CI |
+|---|---|---|---|
+| Unit | Money arithmetic, sign conventions, state machine transitions, fingerprinting, routing, matching rules | JUnit 5, AssertJ | Every push |
+| Integration | Repositories, constraints and triggers, ledger posting, outbox writes, migrations | Testcontainers PostgreSQL | Every push |
+| API | HTTP contracts, idempotency headers, error responses | Spring MockMvc / HTTP client against a running app | Every push |
+| Concurrency | Many threads posting to the same hot accounts; concurrent duplicate requests; deadlock and serialization-failure retries | `ExecutorService`, `CountDownLatch`, Testcontainers | Every push |
+| State machine / property | Random sequences of commands and participant responses (including duplicates and reordering) checked against a simple model | jqwik (stateful properties) | Every push (bounded tries); longer nightly |
+| Contract | Message shapes exchanged with simulated banks | JSON schema tests | Every push |
+| Chaos / fault injection | Crashes between steps, killed simulator processes, dropped DB connections, network latency and partitions | Fault-injection hooks, Toxiproxy, Docker Compose | Nightly and on demand |
+| Reconciliation | Statements with missing, extra, duplicated and mismatched lines | Generated statements | Every push |
+| Regression | A test for every bug found, named after the issue | JUnit | Every push |
+| Load | Throughput and latency percentiles under concurrent load | Gatling or k6 (decided in Phase 9) | On demand; results published with hardware |
+
+## Fault injection inside Settle
+
+Business steps call named **fault points** (for example `after-ledger-commit-before-outbox-send`). In production profile they do nothing. In test profile a scenario can make a fault point throw, stall or terminate the process. This makes "crash between step A and step B" a precise, repeatable test rather than a hope.
+
+## Chaos run methodology
+
+1. Start PostgreSQL, Settle and simulated banks with a scenario file (seed, participant behaviours, fault schedule).
+2. Drive a randomised workload of payments for a fixed period while faults fire.
+3. Stop faults and let the system quiesce for a bounded time.
+4. Run the invariant checker. Record seed, scenario, counts, violations and duration.
+5. Publish the summary in the README evidence section.
+
+## Required failure scenarios
+
+| Scenario | Expected outcome | Invariants |
+|---|---|---|
+| 50 concurrent transfers draining one account | No lost updates; final balance correct; never below floor | L4, L6 |
+| Opposite-direction transfers between two accounts at once | No deadlock (lock ordering) or deadlock retried successfully | L4, L6 |
+| Same request sent twice sequentially | Second returns identical response; one payment, one entry | P1, P2 |
+| Same request sent twice concurrently | One proceeds; other gets "in progress" then the stored result | P2 |
+| Same key, different body | Rejected with a clear error | P2 |
+| Crash after ledger commit, before message send | Outbox delivers after restart; exactly one instruction effect | M1, P1, V2 |
+| Crash before commit | No trace; client retry succeeds once | P1, P2 |
+| Participant timeout, payment actually succeeded | `UNKNOWN` → enquiry → `CLEARED`; no reversal | P1, P3, V1 |
+| Participant timeout, payment never arrived | `UNKNOWN` → enquiry → `REVERSED`; customer refunded exactly once | P1, P4, V1 |
+| Duplicate status report | Second has no effect | M2, P1 |
+| Rejection arrives after acceptance (reordered) | Terminal state kept; anomaly recorded for operators | P3 |
+| Serialization failure under SERIALIZABLE | Retried with backoff; succeeds or fails cleanly | L1–L6 |
+| Database connection dropped mid-transaction | Transaction rolled back; retry is idempotent | P1, M1 |
+| Payment cleared one millisecond either side of cut-off | Falls in exactly one, correct cycle | S3 |
+| Settlement job run twice | Second run posts nothing | S2 |
+| Statement missing a line, or with a wrong amount | Exception raised with rule and reason | V3 |
+| Attempt to update or delete a posting | Rejected by the database | L3 |
+
+## Invariant-to-test mapping
+
+Maintained here as tests are written. Every row must link at least one test before its phase is considered done.
+
+| Invariant | Tests |
+|---|---|
+| L1–L6 | Phases 1–2 |
+| P1–P4 | Phases 3–5 |
+| M1–M2 | Phases 5–6 |
+| S1–S3, V3 | Phase 8 |
+| V1–V2 | Phases 5–7 |
+| O1 | Phase 9 |

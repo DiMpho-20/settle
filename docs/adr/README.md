@@ -1,0 +1,15 @@
+# Architecture decision records
+
+Each ADR records one significant decision: its context, the decision, the alternatives considered and the consequences. ADRs are immutable once accepted; a changed decision gets a new ADR that supersedes the old one.
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-modular-monolith-with-separate-simulators.md) | Modular monolith with separate simulator processes | Proposed |
+| [0003](0003-backend-language-and-framework.md) | Java and Spring Boot | Accepted |
+| [0004](0004-postgresql-system-of-record.md) | PostgreSQL as the system of record | Proposed |
+| [0005](0005-append-only-double-entry-ledger.md) | Append-only double-entry ledger in integer minor units | Proposed |
+| [0006](0006-postgres-outbox-no-broker.md) | PostgreSQL outbox and work queue instead of a message broker | Proposed |
+| [0007](0007-explicit-sql-over-orm.md) | Explicit SQL with Flyway instead of an ORM | Proposed |
+
+"Proposed" ADRs become "Accepted" once reviewed. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.

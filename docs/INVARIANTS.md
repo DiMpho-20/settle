@@ -1,0 +1,47 @@
+# Invariants specification
+
+This is Settle's correctness contract. Each invariant has an identifier, a precise statement, where it is enforced and how it is verified. Every invariant must have at least one test that **fails against a naive implementation** and passes against Settle.
+
+Status: **draft for review**. Wording will tighten as each phase is designed.
+
+## Safety invariants (must hold at every committed state)
+
+| ID | Invariant | Enforced by | Verified by |
+|---|---|---|---|
+| **L1 Balanced entries** | For every journal entry, the postings sum to zero, and there are at least two postings | Deferred constraint trigger at commit; ledger API | SQL check; unit and property tests |
+| **L2 Single currency per entry** | All postings in an entry use accounts of the same currency | Constraint trigger; ledger API | SQL check; unit tests |
+| **L3 Append only** | Journal entries and postings are never updated or deleted | Database role without `UPDATE`/`DELETE` grants; blocking trigger | Test that attempts mutation and expects failure |
+| **L4 Derivable balances** | Every cached balance equals the sum of that account's postings | Balance updated in the same transaction as postings | Invariant checker: rebuild and compare |
+| **L5 Conservation** | For each currency, the sum of all account balances is zero (follows from L1, checked independently) | L1 | Invariant checker |
+| **L6 Overdraft floor** | No account's balance passes its floor at any commit | Locked check-then-post inside the transaction; `CHECK` on cached balance | Concurrent transfer tests |
+| **P1 Exactly-once effect** | A payment has at most one acceptance entry, at most one clearing entry and at most one reversal entry; clearing and reversal never both exist | Unique constraints on (payment, entry type); state machine | SQL check; duplicate and chaos tests |
+| **P2 Idempotent requests** | One idempotency key maps to at most one payment. Same key and same fingerprint returns the original response; same key and different fingerprint is rejected | Unique key; stored fingerprint and response | API idempotency tests, including concurrent duplicates |
+| **P3 Legal transitions** | Every payment transition is in the allowed set; terminal states never change | State machine; conditional `UPDATE … WHERE state = :expected` | State-machine unit tests; property tests with random event orders |
+| **P4 Ledger matches lifecycle** | The ledger effects of a payment match its state (e.g. `ACCEPTED`/`ROUTED`/`UNKNOWN` ⇒ funds in transit; `REVERSED` ⇒ net effect on the customer is zero) | Ledger writes and transitions in one transaction | Invariant checker |
+| **M1 Atomic intent** | Any state change that requires an outgoing message commits an outbox event in the same transaction | Same transaction | Crash-injection tests |
+| **M2 Inbound deduplication** | Processing the same inbound message id twice has no additional effect | Unique message id recorded before processing | Duplicate-delivery tests |
+| **S1 Settlement nets to zero** | For a cycle, the net positions across all participants and the home institution sum to zero | Computation; checker | Settlement tests |
+| **S2 Settle once** | Each cycle has at most one settlement entry; rerunning settlement produces no new postings | Unique constraint on cycle; idempotent job | Rerun tests |
+| **S3 Cut-off membership** | Each cleared payment belongs to exactly one settlement cycle, determined by its clearing time and cut-off | Deterministic assignment | Boundary tests at cut-off |
+
+## Liveness invariants (must hold eventually, once faults stop)
+
+| ID | Invariant | Verified by |
+|---|---|---|
+| **V1 No stuck payments** | Every non-terminal payment reaches a terminal state within a bounded time after faults stop | Chaos runs end with a quiescence phase, then check no non-terminal payments older than the bound |
+| **V2 No lost messages** | Every outbox event is eventually delivered or dead-lettered; dead letters are visible to operators | Checker counts undelivered events past deadline |
+| **V3 Full reconciliation** | After a cycle is reconciled, every Settle record and every statement line is matched or raised as an exception | Reconciliation tests with injected mismatches |
+
+## Observability requirement
+
+**O1 Traceability**: for any payment id, its transitions, attempts, inbound messages, outbox events and journal entries can be retrieved, and every log line about it carries its correlation id.
+
+## The invariant checker
+
+The checker is a set of read-only SQL queries, one per invariant where possible, each returning the violating rows. It runs:
+
+- after every integration and property test,
+- at the end of every chaos run,
+- on demand against a running system.
+
+A run passes only if every query returns zero rows.

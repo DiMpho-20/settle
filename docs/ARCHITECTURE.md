@@ -1,0 +1,164 @@
+# Architecture
+
+This document describes the components of Settle, what each is responsible for and how a payment flows through them. Entity definitions live in [DOMAIN_MODEL.md](DOMAIN_MODEL.md); technology choices live in [TECH_STACK.md](TECH_STACK.md).
+
+## Guiding principles
+
+1. **The database is the source of truth.** Every state change that matters is a PostgreSQL transaction. Correctness rules are enforced by constraints wherever possible, not only by application code.
+2. **One transaction per business step.** A step changes payment state, writes ledger postings and enqueues outgoing messages *atomically*. There are no distributed transactions.
+3. **Delivery is at least once, effects are exactly once.** Every message can arrive twice; every consumer deduplicates.
+4. **Ambiguity is a state, not an error.** A timeout moves a payment to `UNKNOWN`, never to `FAILED`.
+5. **Boundaries before processes.** Modules have clear interfaces inside one deployable. A module becomes its own process only when a requirement demands it.
+
+## System context
+
+```mermaid
+flowchart TB
+    Client[API client / load generator]
+    Operator[Operator]
+    subgraph SettleCore["Settle core (single deployable)"]
+        direction TB
+        API[HTTP API<br/>payments, inbound callbacks, ops]
+        Payments[Payments<br/>lifecycle + state machine]
+        Ledger[Ledger<br/>accounts, journal, postings]
+        Switch[Switch<br/>routing, participant adapters]
+        Settlement[Settlement<br/>cut-off, net positions]
+        Recon[Reconciliation<br/>statement matching]
+        Workers[Workers<br/>outbox relay, timeout sweeper,<br/>settlement scheduler]
+        Checker[Invariant checker]
+    end
+    DB[(PostgreSQL)]
+    SimA[Simulated bank A]
+    SimB[Simulated bank B]
+
+    Client --> API
+    Operator --> API
+    API --> Payments
+    Payments --> Ledger
+    Payments --> Switch
+    Settlement --> Ledger
+    Recon --> Ledger
+    Workers --> Payments
+    Workers --> Switch
+    Workers --> Settlement
+    SettleCore --> DB
+    Checker -.reads.-> DB
+    Switch -- "instruction / status enquiry (HTTP)" --> SimA
+    Switch -- "instruction / status enquiry (HTTP)" --> SimB
+    SimA -- "status report callback (HTTP)" --> API
+    SimB -- "status report callback (HTTP)" --> API
+    SimA -- "end-of-day statement" --> Recon
+    SimB -- "end-of-day statement" --> Recon
+```
+
+## Components
+
+| Component | Responsibility | Does **not** |
+|---|---|---|
+| **HTTP API** | Validates requests, enforces idempotency keys, exposes payment status, receives participant callbacks, exposes operator endpoints | Contain business rules |
+| **Payments** | Owns the payment lifecycle and its state machine; decides which ledger entries to post at each transition | Compute balances or talk to participants directly |
+| **Ledger** | Owns accounts, journal entries and postings; enforces balance, currency and overdraft rules; exposes balances | Know what a "payment" is (it records entries with a reference) |
+| **Switch** | Chooses the destination participant, builds instructions, sends them, handles enquiries and maps participant responses | Write ledger entries |
+| **Settlement** | Closes a cycle at cut-off, computes net positions per participant, posts settlement entries | Change payment history |
+| **Reconciliation** | Matches participant statements against Settle's records, explains each match, queues exceptions | Auto-correct the ledger (corrections are explicit, audited entries) |
+| **Workers** | Background loops that claim work from PostgreSQL (`FOR UPDATE SKIP LOCKED`): outbox relay, timeout and enquiry sweeper, settlement scheduler | Hold state in memory that is not also in the database |
+| **Invariant checker** | Runs the SQL checks in [INVARIANTS.md](INVARIANTS.md) against any database, live or after tests | Modify data |
+| **Simulated banks** | Separate processes that hold their own small ledger of beneficiary accounts, respond to instructions and enquiries, emit statements, and misbehave on command (delay, duplicate, reorder, reject, time out, crash) | Share Settle's database |
+
+Workers run inside the core process at first. Because they only coordinate through PostgreSQL, they can be started as a separate process from the same codebase (a different profile) without design changes.
+
+### Module boundaries
+
+```mermaid
+flowchart LR
+    api --> payments
+    api --> ops
+    payments --> ledger
+    payments --> switch_api[switch: API]
+    settlement --> ledger
+    reconciliation --> ledger
+    reconciliation --> payments_query[payments: read model]
+    outbox --> switch_api
+```
+
+Rules (to be enforced by an architecture test):
+
+- `ledger` depends on nothing else in Settle.
+- Only `payments` and `settlement` may write ledger entries, and only through the ledger's public interface.
+- `switch` never touches ledger tables.
+- No module reads another module's tables directly.
+
+## Payment flow (off-us, happy path)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant API as Settle API
+    participant P as Payments
+    participant L as Ledger
+    participant O as Outbox
+    participant R as Outbox relay
+    participant S as Switch
+    participant B as Simulated bank
+
+    C->>API: POST /payments (Idempotency-Key)
+    API->>API: Look up key; same key + same fingerprint → return stored response
+    API->>P: Create payment
+    Note over P,O: One DB transaction
+    P->>L: Debit customer, credit in-transit (locks accounts in fixed order)
+    P->>P: RECEIVED → ACCEPTED
+    P->>O: Insert "send instruction" event
+    API-->>C: 202 Accepted (payment id, status ACCEPTED)
+    R->>O: Claim event (SKIP LOCKED)
+    R->>S: Send instruction
+    S->>B: pacs.008-like instruction (attempt n)
+    B-->>S: 202 received
+    S->>P: ACCEPTED → ROUTED (attempt recorded)
+    B->>API: pacs.002-like status report (ACCEPTED)
+    API->>P: Apply report (deduplicated by message id)
+    Note over P,L: One DB transaction
+    P->>L: Debit in-transit, credit due-to-participant B
+    P->>P: ROUTED → CLEARED
+```
+
+The client gets `202 Accepted` once the payment is durably accepted and funds are moved to in-transit. It never waits on the participant.
+
+## Failure handling
+
+Each failure below has a defined response. The full list, with tests, is in [TESTING_STRATEGY.md](TESTING_STRATEGY.md).
+
+| Failure | What Settle does |
+|---|---|
+| Client retries the same request | Idempotency key returns the original response; no new payment or entry |
+| Two concurrent requests with the same key | Unique constraint lets one win; the other gets `409 in progress` and retries later |
+| Process crashes after commit, before sending | Outbox row is still there; the relay sends it after restart |
+| Process crashes before commit | Nothing happened; the client's retry creates the payment once |
+| Participant times out | Payment → `UNKNOWN`; sweeper sends a status enquiry; resolve on answer. Never reverse on timeout alone |
+| Participant sends the same report twice | Inbound message id dedup; the second is acknowledged with no effect |
+| Reports arrive out of order | State machine rejects illegal transitions; late reports for terminal payments are recorded and ignored |
+| Participant definitively rejects | Explicit reversal entry: debit in-transit, credit customer; payment → `REVERSED` |
+| Serialization failure or deadlock | Transaction retried with bounded backoff; lock ordering minimises deadlocks |
+| Message cannot be delivered after N attempts | Event moves to dead letter; operator repair action is itself audited |
+
+## Deployment view
+
+Local and CI runs use Docker Compose:
+
+```mermaid
+flowchart LR
+    subgraph compose[docker compose]
+        pg[(postgres)]
+        core[settle-core]
+        a[sim-bank-a]
+        b[sim-bank-b]
+        tp[toxiproxy<br/>network faults]
+    end
+    core --> pg
+    core --> tp --> a
+    core --> tp --> b
+    a --> core
+    b --> core
+```
+
+Toxiproxy sits between Settle and the simulated banks (and optionally the database) so that chaos scenarios can add latency, drop connections or partition participants without changing application code.
