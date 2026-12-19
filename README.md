@@ -62,19 +62,22 @@ Simulated banks run as **separate processes** because failure between processes 
 - A deliberately naive read-modify-write transfer runs through the same concurrency tests and is caught losing updates (L4) and overdrawing (L6); Settle passes them.
 - [Concurrency experiment](docs/design/concurrency-experiments.md): on one hot account with 32 concurrent writers, ordered row locks completed all 800 transfers, while REPEATABLE READ, SERIALIZABLE and optimistic versioning stayed correct but gave up on over 80% after five retries.
 - Twenty simultaneous requests with one Idempotency-Key create exactly one payment and one ledger entry.
+- Off-us payments run end to end against a separate simulated bank over HTTP: accepted payments clear, rejected ones are reversed back to the payer, and a status report delivered ten times at once is applied once. After every test the checker confirms each payment's state matches its ledger entries (P1, P4).
 
 This section will grow to hold the invariant test results, chaos run summaries (with seeds) and load test numbers (with the hardware they ran on) as each phase lands.
 
 ## Status
 
-**Sprint 2: first demonstrable milestone.** Working today:
+**Sprint 3: payments leave the building.** Working today:
 
 - A double-entry ledger with database-enforced invariants (balanced, single-currency, append-only entries; overdraft floors) and provable cached balances.
 - Safe concurrent transfers on hot accounts using ordered row locks, with automatic retries of deadlocks and serialization failures.
-- An idempotent payments API for on-us transfers: retries never move money twice, including simultaneous duplicates.
-- An invariant checker that runs after every integration test.
+- An idempotent payments API: retries never move money twice, including simultaneous duplicates.
+- On-us payments complete in one transaction. Off-us payments follow a state machine (`ACCEPTED → ROUTED → CLEARED`, or `REVERSED` if the beneficiary bank rejects them). The switch sends each instruction with a stable message id and records every delivery attempt; status reports are applied exactly once.
+- A simulated participant bank that runs as its own service.
+- An invariant checker that runs after every integration test, covering the ledger and payment lifecycle.
 
-The payment switch, simulated banks, failure injection and settlement come in later sprints. See the [roadmap](docs/ROADMAP.md).
+Known gap, on purpose: a crash or failed send after acceptance leaves a payment `ACCEPTED` with nothing retrying it. Phase 5 injects these failures; Phase 6 closes the gap with an outbox ([off-us design](docs/design/off-us-payments.md)). Settlement and reconciliation come later. See the [roadmap](docs/ROADMAP.md).
 
 ## Documentation
 
@@ -95,10 +98,10 @@ Prerequisites: JDK 25 and Docker.
 
 ```bash
 ./mvnw verify            # unit, integration and architecture tests (Testcontainers needs Docker)
-docker compose up --build   # PostgreSQL and settle-core on http://localhost:8080
+docker compose up --build   # PostgreSQL, settle-core on http://localhost:8080, a simulated bank on :8090
 ```
 
-The first build downloads the JDK image and Maven dependencies and can take several minutes; the API is up once the log shows `Started SettleApplication`. Compose publishes PostgreSQL on host port **5433** (not 5432) so it does not clash with a PostgreSQL already running on your machine; connect with `psql -h localhost -p 5433 -U settle settle` (password `settle`). If 5433 or 8080 is taken too, pick other ports:
+The first build downloads the JDK image and Maven dependencies and can take several minutes; the API is up once the log shows `Started SettleApplication`. Compose publishes PostgreSQL on host port **5433** (not 5432) so it does not clash with a PostgreSQL already running on your machine; connect with `psql -h localhost -p 5433 -U settle settle` (password `settle`). If 5433, 8080 or 8090 is taken too, pick other ports (`SIM_BANK_A_PORT` moves the simulated bank):
 
 ```bash
 SETTLE_DB_PORT=55432 SETTLE_PORT=8081 docker compose up --build
@@ -107,6 +110,6 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh   # point the demo at the new
 
 Running settle-core from your IDE instead of Docker? Start only the database with `docker compose up postgres`; the application's default connection string points at `localhost:5433`.
 
-With the stack running, `./scripts/demo.sh` creates two synthetic accounts, makes a payment, retries it, reuses the key with a different amount and attempts an overdraft, printing what happens at each step. The API is documented at http://localhost:8080/swagger-ui.html.
+With the stack running, `./scripts/demo.sh` creates synthetic accounts, makes a payment, retries it, reuses the key with a different amount and attempts an overdraft. It then pays an account at Simulated Bank A, which clears, and an account that bank does not have, which is reversed back to the payer. It prints what happens at each step. The API is documented at http://localhost:8080/swagger-ui.html.
 
 Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`. The concurrency benchmark runs with `./mvnw -pl settle-core test -Pbenchmark`.

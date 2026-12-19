@@ -17,5 +17,5 @@ management:
 sim:
   bank-code: ${SIM_BANK_CODE:SIMA}
   settle-url: ${SIM_SETTLE_URL:http://localhost:8080}
-  report-delay: 100ms
+  report-delay: ${SIM_REPORT_DELAY:100ms}
   accounts: [B-100, B-200, B-300]
