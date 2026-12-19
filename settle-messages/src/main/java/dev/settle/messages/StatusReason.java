@@ -1,0 +1,14 @@
+package dev.settle.messages;
+
+/** Status reason codes from the ISO 20022 external code set (subset used by Settle). */
+public final class StatusReason {
+
+    /** IncorrectAccountNumber: the creditor account does not exist at the receiving bank. */
+    public static final String INCORRECT_ACCOUNT_NUMBER = "AC01";
+    /** InsufficientFunds. */
+    public static final String INSUFFICIENT_FUNDS = "AM04";
+    /** Narrative: see additional information. */
+    public static final String NARRATIVE = "NARR";
+
+    private StatusReason() {}
+}

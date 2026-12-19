@@ -31,3 +31,11 @@ settle:
   simulation:
     # Synthetic account creation and funding endpoints under /sim. Simulation only.
     endpoints-enabled: true
+  switch:
+    # This institution's bank code (debtor agent on outgoing instructions).
+    bank-code: SETTLE
+    request-timeout: 2s
+    participants:
+      - code: SIMA
+        name: Simulated Bank A
+        base-url: ${SETTLE_SIMA_URL:http://localhost:8090}

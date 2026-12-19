@@ -19,6 +19,7 @@
     <description>Payment ledger and switch simulator</description>
 
     <modules>
+        <module>settle-messages</module>
         <module>settle-core</module>
         <module>participant-simulator</module>
     </modules>
@@ -32,6 +33,16 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>dev.settle</groupId>
+                <artifactId>settle-messages</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.settle</groupId>
+                <artifactId>participant-simulator</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.springdoc</groupId>
                 <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>

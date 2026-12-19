@@ -8,13 +8,28 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Objects;
 
-/** A validated request to move money between two accounts. */
-public record SubmitPayment(AccountId payer, AccountId payee, Money amount, String reference) {
+/**
+ * A validated request to move money from a payer account to either a local payee account (on-us)
+ * or a beneficiary at another bank (off-us).
+ */
+public record SubmitPayment(AccountId payer, AccountId payee, Beneficiary beneficiary, Money amount, String reference) {
+
+    /** An on-us transfer between two accounts held in Settle. */
+    public SubmitPayment(AccountId payer, AccountId payee, Money amount, String reference) {
+        this(payer, payee, null, amount, reference);
+    }
+
+    /** An off-us payment to a beneficiary at another participant bank. */
+    public static SubmitPayment offUs(AccountId payer, Beneficiary beneficiary, Money amount, String reference) {
+        return new SubmitPayment(payer, null, beneficiary, amount, reference);
+    }
 
     public SubmitPayment {
         Objects.requireNonNull(payer, "payer");
-        Objects.requireNonNull(payee, "payee");
         Objects.requireNonNull(amount, "amount");
+        if ((payee == null) == (beneficiary == null)) {
+            throw new PaymentValidationException("give exactly one of a payee account or a beneficiary");
+        }
         if (amount.minorUnits() <= 0) {
             throw new PaymentValidationException("amount must be positive");
         }
@@ -34,7 +49,10 @@ public record SubmitPayment(AccountId payer, AccountId payee, Money amount, Stri
     public String fingerprint() {
         String canonical = String.join("|",
                 Long.toString(payer.value()),
-                Long.toString(payee.value()),
+                payee == null ? "" : Long.toString(payee.value()),
+                beneficiary == null ? "" : beneficiary.bankCode(),
+                beneficiary == null ? "" : beneficiary.accountNumber(),
+                beneficiary == null || beneficiary.name() == null ? "" : beneficiary.name(),
                 Long.toString(amount.minorUnits()),
                 amount.currency().getCurrencyCode(),
                 reference == null ? "" : reference);

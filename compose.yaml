@@ -29,11 +29,27 @@ services:
       SETTLE_DB_OWNER_PASSWORD: settle
       SETTLE_DB_USER: settle_app
       SETTLE_DB_PASSWORD: settle_app
+      SETTLE_SIMA_URL: http://sim-bank-a:8090
     ports:
       - "${SETTLE_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
+      sim-bank-a:
+        condition: service_started
+
+  # A simulated participant bank (synthetic accounts B-100, B-200, B-300). It answers each
+  # instruction with a status report about a second later, so the demo can show ACCEPTED first.
+  sim-bank-a:
+    build:
+      context: .
+      dockerfile: participant-simulator/Dockerfile
+    environment:
+      SIM_BANK_CODE: SIMA
+      SIM_SETTLE_URL: http://settle-core:8080
+      SIM_REPORT_DELAY: 1s
+    ports:
+      - "${SIM_BANK_A_PORT:-8090}:8090"
 
 volumes:
   pgdata:

@@ -4,6 +4,7 @@ import dev.settle.core.idempotency.IdempotencyService;
 import dev.settle.core.idempotency.StoredResponse;
 import dev.settle.core.ledger.AccountId;
 import dev.settle.core.ledger.Money;
+import dev.settle.core.payments.Beneficiary;
 import dev.settle.core.payments.Payment;
 import dev.settle.core.payments.PaymentService;
 import dev.settle.core.payments.SubmitPayment;
@@ -50,8 +51,10 @@ class PaymentController {
         SubmitPayment command = toCommand(request);
 
         StoredResponse response = idempotency.execute(SCOPE, key, command.fingerprint(), () -> {
-            Payment payment = payments.submitOnUs(command);
-            return StoredResponse.of(201, json.writeValueAsString(PaymentResponse.from(payment)), payment.id().toString());
+            Payment payment = payments.submit(command);
+            // 201 when the outcome is final; 202 while an off-us payment is still in flight.
+            int status = payment.state().isTerminal() ? 201 : 202;
+            return StoredResponse.of(status, json.writeValueAsString(PaymentResponse.from(payment)), payment.id().toString());
         });
 
         return ResponseEntity.status(response.status())
@@ -71,8 +74,20 @@ class PaymentController {
     static SubmitPayment toCommand(PaymentRequest request) {
         Currency currency = Requests.currency(request.currency());
         Money amount = Requests.amount(request.amount(), currency);
+        AccountId payer = new AccountId(Requests.required(request.payerAccountId(), "payerAccountId"));
+        if (request.beneficiary() != null) {
+            if (request.payeeAccountId() != null) {
+                throw new BadRequestException("give either payeeAccountId or beneficiary, not both");
+            }
+            var b = request.beneficiary();
+            if (b.bankCode() == null || b.accountNumber() == null) {
+                throw new BadRequestException("beneficiary needs bankCode and accountNumber");
+            }
+            return SubmitPayment.offUs(payer, new Beneficiary(b.bankCode(), b.accountNumber(), b.name()), amount,
+                    request.reference());
+        }
         return new SubmitPayment(
-                new AccountId(Requests.required(request.payerAccountId(), "payerAccountId")),
+                payer,
                 new AccountId(Requests.required(request.payeeAccountId(), "payeeAccountId")),
                 amount,
                 request.reference());
