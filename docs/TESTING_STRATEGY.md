@@ -65,7 +65,11 @@ Maintained here as tests are written. Every row must link at least one test befo
 
 | Invariant | Tests |
 |---|---|
-| L1–L6 | Phases 1–2 |
+| L1 | `BalancedEntryConstraintTest`, `JournalEntryRequestTest`, `InvariantCheckerTest` |
+| L2 | `SingleCurrencyConstraintTest`, `LedgerTest`, `InvariantCheckerTest` |
+| L3 | `AppendOnlyLedgerTest` |
+| L4, L5 | `CachedBalancePropertyTest`, `LedgerTest`, `InvariantCheckerTest`; checker runs after every integration test |
+| L6 | Phase 2 |
 | P1–P4 | Phases 3–5 |
 | M1–M2 | Phases 5–6 |
 | S1–S3, V3 | Phase 8 |

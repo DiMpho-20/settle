@@ -1,0 +1,72 @@
+package dev.settle.core.invariants;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+/**
+ * Read-only SQL checks for the invariants in docs/INVARIANTS.md. Each query returns the rows that
+ * violate its invariant, so an empty result means the invariant holds. Runs after every
+ * integration test and can be run against a live database.
+ *
+ * <p>L3 (append only) concerns history rather than current state, so it is verified by tests that
+ * attempt mutations instead of by a query here.
+ */
+@Component
+public class InvariantChecker {
+
+    record Check(String id, String description, String sql) {}
+
+    static final List<Check> CHECKS = List.of(
+            new Check("L1", "journal entry is unbalanced or has fewer than two postings", """
+                    SELECT 'entry ' || je.id || ': ' || count(p.id) || ' posting(s), sum ' || coalesce(sum(p.amount), 0)
+                      FROM journal_entry je
+                      LEFT JOIN posting p ON p.journal_entry_id = je.id
+                     GROUP BY je.id
+                    HAVING count(p.id) < 2 OR coalesce(sum(p.amount), 0) <> 0
+                    """),
+            new Check("L2", "posting account currency differs from its entry currency", """
+                    SELECT 'posting ' || p.id || ': account ' || a.id || ' in ' || a.currency
+                           || ', entry ' || je.id || ' in ' || je.currency
+                      FROM posting p
+                      JOIN journal_entry je ON je.id = p.journal_entry_id
+                      JOIN account a ON a.id = p.account_id
+                     WHERE a.currency <> je.currency
+                    """),
+            new Check("L4", "account has no cached balance row", """
+                    SELECT 'account ' || a.id
+                      FROM account a
+                      LEFT JOIN account_balance b ON b.account_id = a.id
+                     WHERE b.account_id IS NULL
+                    """),
+            new Check("L4", "cached balance differs from the sum of postings", """
+                    SELECT 'account ' || b.account_id || ': cached ' || b.balance || ', derived ' || coalesce(p.total, 0)
+                      FROM account_balance b
+                      LEFT JOIN (SELECT account_id, sum(amount) AS total FROM posting GROUP BY account_id) p
+                             ON p.account_id = b.account_id
+                     WHERE b.balance <> coalesce(p.total, 0)
+                    """),
+            new Check("L5", "balances do not sum to zero for a currency", """
+                    SELECT a.currency || ': sum ' || sum(b.balance)
+                      FROM account_balance b
+                      JOIN account a ON a.id = b.account_id
+                     GROUP BY a.currency
+                    HAVING sum(b.balance) <> 0
+                    """));
+
+    private final JdbcClient jdbc;
+
+    public InvariantChecker(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public List<Violation> check() {
+        List<Violation> violations = new ArrayList<>();
+        for (Check check : CHECKS) {
+            jdbc.sql(check.sql()).query(String.class).list().forEach(detail ->
+                    violations.add(new Violation(check.id(), check.description(), detail)));
+        }
+        return violations;
+    }
+}

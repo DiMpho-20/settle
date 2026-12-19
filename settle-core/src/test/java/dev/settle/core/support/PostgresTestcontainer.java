@@ -1,0 +1,54 @@
+package dev.settle.core.support;
+
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * Real PostgreSQL for integration tests. Locking, isolation and constraint behaviour are what
+ * Settle tests, so an in-memory database is never substituted.
+ *
+ * <p>One container is shared by every test class in the JVM. Flyway migrates as the owner role;
+ * the application connects with the same URL and the credentials configured for it.
+ */
+@TestConfiguration(proxyBeanMethods = false)
+public class PostgresTestcontainer {
+
+    public static final DockerImageName IMAGE = DockerImageName.parse("postgres:18-alpine");
+
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(IMAGE)
+            .withDatabaseName("settle")
+            .withUsername("settle")
+            .withPassword("settle");
+
+    static {
+        POSTGRES.start();
+    }
+
+    public static String jdbcUrl() {
+        return "jdbc:postgresql://%s:%d/settle?currentSchema=settle"
+                .formatted(POSTGRES.getHost(), POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT));
+    }
+
+    /** A client connected as the schema owner, for tests that must act outside the application role. */
+    public static JdbcClient ownerJdbcClient() {
+        return JdbcClient.create(new DriverManagerDataSource(jdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+    }
+
+    /** A single owner connection with auto-commit off. The caller must roll back and close it. */
+    public static java.sql.Connection ownerConnection() throws java.sql.SQLException {
+        java.sql.Connection connection =
+                java.sql.DriverManager.getConnection(jdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
+    @Bean
+    DynamicPropertyRegistrar postgresProperties() {
+        return registry -> registry.add("spring.datasource.url", PostgresTestcontainer::jdbcUrl);
+    }
+}

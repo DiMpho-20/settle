@@ -1,0 +1,31 @@
+package dev.settle.core;
+
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.junit.AnalyzeClasses;
+import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchRule;
+
+/** Module boundaries from docs/ARCHITECTURE.md, enforced as tests. */
+@AnalyzeClasses(packages = "dev.settle.core", importOptions = ImportOption.DoNotIncludeTests.class)
+class ArchitectureTest {
+
+    @ArchTest
+    static final ArchRule ledgerDependsOnNoOtherSettleModule = classes()
+            .that().resideInAPackage("dev.settle.core.ledger..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.ledger..", "java..", "org.springframework..", "org.jspecify..");
+
+    @ArchTest
+    static final ArchRule invariantCheckerIsIndependentOfModuleCode = classes()
+            .that().resideInAPackage("dev.settle.core.invariants..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.invariants..", "java..", "org.springframework..");
+
+    @ArchTest
+    static final ArchRule nothingOutsideTheLedgerUsesItsRepository = noClasses()
+            .that().resideOutsideOfPackage("dev.settle.core.ledger..")
+            .should().dependOnClassesThat().haveSimpleName("LedgerRepository");
+}

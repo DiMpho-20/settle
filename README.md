@@ -58,11 +58,11 @@ Simulated banks run as **separate processes** because failure between processes 
 
 ## Evidence
 
-Nothing has been measured yet. This section will hold the invariant test results, chaos run summaries (with seeds) and load test numbers (with the hardware they ran on) as each phase lands.
+Every integration test ends with the invariant checker, and each ledger invariant (L1–L5) has tests that bypass the application to prove the database enforces it (see [TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md#invariant-to-test-mapping)). This section will grow to hold the invariant test results, chaos run summaries (with seeds) and load test numbers (with the hardware they ran on) as each phase lands.
 
 ## Status
 
-**Phase 0, foundation.** Documentation, architecture and technology decisions are in review. No application code exists yet. See the [roadmap](docs/ROADMAP.md).
+**Sprint 1: ledger core.** The double-entry ledger is in place with database-enforced invariants L1–L3, provable cached balances (L4, L5) and an invariant checker that runs after every integration test. Payments, the switch and settlement come in later sprints. See the [roadmap](docs/ROADMAP.md).
 
 ## Documentation
 
@@ -79,11 +79,11 @@ Nothing has been measured yet. This section will hold the invariant test results
 
 ## Getting started
 
-There is nothing to run yet. From Phase 1 onwards the project will start with:
+Prerequisites: JDK 25 and Docker.
 
 ```bash
-docker compose up        # PostgreSQL, Settle core, simulated banks
-./mvnw verify            # unit, integration and concurrency tests (needs Docker)
+./mvnw verify            # unit, integration and architecture tests (Testcontainers needs Docker)
+docker compose up        # PostgreSQL and settle-core on http://localhost:8080/actuator/health
 ```
 
-Prerequisites will be Docker and a JDK (version per ADR-0003).
+Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`.
