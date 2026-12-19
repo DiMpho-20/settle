@@ -1,5 +1,6 @@
 package dev.settle.core.ledger;
 
+import dev.settle.core.db.TransactionRunner;
 import dev.settle.core.ledger.LedgerException.Reason;
 import dev.settle.core.ledger.LedgerRepository.LockedBalance;
 import dev.settle.core.ledger.PostingResult.Posted;
@@ -16,20 +17,20 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * The ledger's public API. Every method that writes runs in a transaction (joining the caller's
  * if one is active), so a journal entry, its postings and the balance updates commit together or
- * not at all.
+ * not at all. When the ledger owns the transaction, deadlocks and serialization failures are
+ * retried by {@link TransactionRunner}.
  */
 @Service
 public class Ledger {
 
     private final LedgerRepository repository;
-    private final TransactionTemplate tx;
+    private final TransactionRunner tx;
 
-    public Ledger(LedgerRepository repository, TransactionTemplate tx) {
+    public Ledger(LedgerRepository repository, TransactionRunner tx) {
         this.repository = repository;
         this.tx = tx;
     }
@@ -38,7 +39,7 @@ public class Ledger {
     public static Ledger forDataSource(DataSource dataSource) {
         return new Ledger(
                 new LedgerRepository(JdbcClient.create(dataSource)),
-                new TransactionTemplate(new DataSourceTransactionManager(dataSource)));
+                new TransactionRunner(new DataSourceTransactionManager(dataSource)));
     }
 
     /** Opens an account with no floor (typical for internal accounts). */
@@ -55,7 +56,7 @@ public class Ledger {
             throw new IllegalArgumentException("Floor currency must match account currency");
         }
         try {
-            return tx.execute(status -> {
+            return tx.run(status -> {
                 Account account = repository.insertAccount(code, name, type, currency);
                 if (holderFloor != null) {
                     repository.setHolderFloor(account.id(), holderFloor.minorUnits());
@@ -97,7 +98,7 @@ public class Ledger {
      */
     public PostingResult tryPost(JournalEntryRequest request) {
         try {
-            return tx.execute(status -> {
+            return tx.run(status -> {
                 Map<AccountId, Long> deltas = new TreeMap<>();
                 for (PostingLine line : request.postings()) {
                     deltas.merge(line.accountId(), line.amount(), Math::addExact);
