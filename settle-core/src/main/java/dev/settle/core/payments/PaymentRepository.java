@@ -100,6 +100,27 @@ class PaymentRepository {
                 .optional();
     }
 
+    /** Reads the payment and locks its row until the transaction ends. */
+    Optional<Payment> lock(UUID id) {
+        return jdbc.sql("""
+                        SELECT id, state, payer_account_id, payee_account_id, creditor_agent, creditor_account,
+                               creditor_name, amount, currency, reference, rejection_reason, journal_entry_id, created_at
+                          FROM payment WHERE id = ? FOR UPDATE
+                        """)
+                .param(id)
+                .query(PAYMENT)
+                .optional();
+    }
+
+    void insertReversal(UUID paymentId, JournalEntryId original, JournalEntryId reversing, String reason) {
+        jdbc.sql("""
+                        INSERT INTO reversal (payment_id, original_entry_id, reversing_entry_id, reason)
+                        VALUES (?, ?, ?, ?)
+                        """)
+                .params(paymentId, original.value(), reversing.value(), reason)
+                .update();
+    }
+
     private void logTransition(UUID id, PaymentState from, PaymentState to, String cause) {
         jdbc.sql("INSERT INTO payment_transition (payment_id, from_state, to_state, cause) VALUES (?, ?, ?, ?)")
                 .params(id, from == null ? null : from.name(), to.name(), cause)
