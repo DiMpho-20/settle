@@ -5,9 +5,9 @@ COPY .mvn .mvn
 COPY mvnw pom.xml ./
 COPY settle-core/pom.xml settle-core/pom.xml
 COPY participant-simulator/pom.xml participant-simulator/pom.xml
-RUN ./mvnw -B -ntp -pl settle-core -am dependency:go-offline
+RUN ./mvnw -B -pl settle-core -am dependency:go-offline
 COPY settle-core/src settle-core/src
-RUN ./mvnw -B -ntp -pl settle-core -am package -DskipTests
+RUN ./mvnw -B -pl settle-core -am package -DskipTests
 
 FROM eclipse-temurin:25-jre
 RUN useradd --system --uid 10001 settle
