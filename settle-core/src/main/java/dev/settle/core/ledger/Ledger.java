@@ -156,6 +156,9 @@ public class Ledger {
         if (message.contains("does not match")) {
             return new LedgerException(Reason.CURRENCY_MISMATCH, message, e);
         }
+        if (e instanceof DuplicateKeyException) {
+            return new LedgerException(Reason.DUPLICATE_ENTRY, message, e);
+        }
         if (message.contains("account_balance_within_floor")) {
             return new LedgerException(Reason.INSUFFICIENT_FUNDS, message, e);
         }

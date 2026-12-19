@@ -1,0 +1,97 @@
+package dev.settle.core.payments;
+
+import dev.settle.core.ledger.AccountId;
+import dev.settle.core.ledger.JournalEntryId;
+import dev.settle.core.ledger.Money;
+import java.util.Currency;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+class PaymentRepository {
+
+    private static final RowMapper<Payment> PAYMENT = (rs, row) -> {
+        Long entry = rs.getObject("journal_entry_id", Long.class);
+        return new Payment(
+                rs.getObject("id", UUID.class),
+                PaymentState.valueOf(rs.getString("state")),
+                new AccountId(rs.getLong("payer_account_id")),
+                new AccountId(rs.getLong("payee_account_id")),
+                Money.of(rs.getLong("amount"), Currency.getInstance(rs.getString("currency"))),
+                rs.getString("reference"),
+                rs.getString("rejection_reason"),
+                entry == null ? null : new JournalEntryId(entry),
+                rs.getTimestamp("created_at").toInstant());
+    };
+
+    private final JdbcClient jdbc;
+
+    PaymentRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    void insert(UUID id, SubmitPayment command) {
+        jdbc.sql("""
+                        INSERT INTO payment (id, state, payer_account_id, payee_account_id, amount, currency, reference)
+                        VALUES (:id, 'RECEIVED', :payer, :payee, :amount, :currency, :reference)
+                        """)
+                .param("id", id)
+                .param("payer", command.payer().value())
+                .param("payee", command.payee().value())
+                .param("amount", command.amount().minorUnits())
+                .param("currency", command.amount().currency().getCurrencyCode())
+                .param("reference", command.reference())
+                .update();
+        logTransition(id, null, PaymentState.RECEIVED, "submitted");
+    }
+
+    /**
+     * Moves a payment from {@code from} to {@code to}, but only if it is still in {@code from}.
+     * The conditional update makes a concurrent or repeated transition a no-op that the caller
+     * can detect, instead of a silent overwrite.
+     */
+    boolean transition(UUID id, PaymentState from, PaymentState to, String cause,
+                       JournalEntryId entry, String rejectionReason) {
+        if (!from.canTransitionTo(to)) {
+            throw new IllegalStateException("Illegal payment transition " + from + " -> " + to);
+        }
+        int updated = jdbc.sql("""
+                        UPDATE payment
+                           SET state = :to,
+                               journal_entry_id = coalesce(:entry, journal_entry_id),
+                               rejection_reason = coalesce(:reason, rejection_reason),
+                               updated_at = now()
+                         WHERE id = :id AND state = :from
+                        """)
+                .param("to", to.name())
+                .param("entry", entry == null ? null : entry.value())
+                .param("reason", rejectionReason)
+                .param("id", id)
+                .param("from", from.name())
+                .update();
+        if (updated == 1) {
+            logTransition(id, from, to, cause);
+        }
+        return updated == 1;
+    }
+
+    Optional<Payment> find(UUID id) {
+        return jdbc.sql("""
+                        SELECT id, state, payer_account_id, payee_account_id, amount, currency, reference,
+                               rejection_reason, journal_entry_id, created_at
+                          FROM payment WHERE id = ?
+                        """)
+                .param(id)
+                .query(PAYMENT)
+                .optional();
+    }
+
+    private void logTransition(UUID id, PaymentState from, PaymentState to, String cause) {
+        jdbc.sql("INSERT INTO payment_transition (payment_id, from_state, to_state, cause) VALUES (?, ?, ?, ?)")
+                .params(id, from == null ? null : from.name(), to.name(), cause)
+                .update();
+    }
+}

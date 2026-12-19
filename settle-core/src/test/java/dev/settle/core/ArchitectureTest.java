@@ -32,6 +32,13 @@ class ArchitectureTest {
             .resideInAnyPackage("dev.settle.core.invariants..", "java..", "org.springframework..");
 
     @ArchTest
+    static final ArchRule paymentsUseOnlyTheLedgerAndDbSupport = classes()
+            .that().resideInAPackage("dev.settle.core.payments..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.payments..", "dev.settle.core.ledger..", "dev.settle.core.db..",
+                    "java..", "org.springframework..");
+
+    @ArchTest
     static final ArchRule nothingOutsideTheLedgerUsesItsRepository = noClasses()
             .that().resideOutsideOfPackage("dev.settle.core.ledger..")
             .should().dependOnClassesThat().haveSimpleName("LedgerRepository");

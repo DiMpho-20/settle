@@ -9,6 +9,7 @@ public class LedgerException extends RuntimeException {
         DUPLICATE_ACCOUNT_CODE,
         UNBALANCED_ENTRY,
         INSUFFICIENT_FUNDS,
+        DUPLICATE_ENTRY,
         INTEGRITY_VIOLATION
     }
 
