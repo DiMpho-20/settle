@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
  *   <li><b>On-us</b>: in one transaction the payment is recorded, the transfer posted, and the
  *       payment moves to COMPLETED, or to REJECTED with no ledger effect if funds are short.
  *   <li><b>Off-us</b>: in one transaction the payment is recorded and the payer's funds move to
- *       the in-transit account (ACCEPTED). Routing to the beneficiary's bank happens after commit.
+ *       the in-transit account (ACCEPTED). Routing to the beneficiary's bank starts after commit ({@link OffUsRouter}).
  * </ul>
  */
 @Service
@@ -35,14 +35,16 @@ public class PaymentService {
     private final InternalAccounts internalAccounts;
     private final ParticipantRegistry participants;
     private final TransactionRunner tx;
+    private final OffUsRouter router;
 
     public PaymentService(PaymentRepository payments, Ledger ledger, InternalAccounts internalAccounts,
-                          ParticipantRegistry participants, TransactionRunner tx) {
+                          ParticipantRegistry participants, TransactionRunner tx, OffUsRouter router) {
         this.payments = payments;
         this.ledger = ledger;
         this.internalAccounts = internalAccounts;
         this.participants = participants;
         this.tx = tx;
+        this.router = router;
     }
 
     /** Records a payment and moves the payer's money: completed on-us, or accepted into transit off-us. */
@@ -89,7 +91,11 @@ public class PaymentService {
                     .credit(internalAccounts.inTransit(command.amount().currency()), command.amount().minorUnits())
                     .build());
             record(id, result, PaymentState.ACCEPTED, "funds moved to in-transit");
-            return payments.find(id).orElseThrow();
+            Payment payment = payments.find(id).orElseThrow();
+            if (payment.state() == PaymentState.ACCEPTED) {
+                router.routeAfterCommit(id);
+            }
+            return payment;
         });
     }
 
