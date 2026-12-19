@@ -5,7 +5,7 @@ spring:
     virtual:
       enabled: true
   datasource:
-    url: ${SETTLE_DB_URL:jdbc:postgresql://localhost:5432/settle?currentSchema=settle}
+    url: ${SETTLE_DB_URL:jdbc:postgresql://localhost:5433/settle?currentSchema=settle}
     # Least-privilege application role (no UPDATE/DELETE on ledger history), created by Flyway.
     username: ${SETTLE_DB_USER:settle_app}
     password: ${SETTLE_DB_PASSWORD:settle_app}

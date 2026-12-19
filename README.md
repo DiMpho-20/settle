@@ -98,6 +98,15 @@ Prerequisites: JDK 25 and Docker.
 docker compose up --build   # PostgreSQL and settle-core on http://localhost:8080
 ```
 
+The first build downloads the JDK image and Maven dependencies and can take several minutes; the API is up once the log shows `Started SettleApplication`. Compose publishes PostgreSQL on host port **5433** (not 5432) so it does not clash with a PostgreSQL already running on your machine; connect with `psql -h localhost -p 5433 -U settle settle` (password `settle`). If 5433 or 8080 is taken too, pick other ports:
+
+```bash
+SETTLE_DB_PORT=55432 SETTLE_PORT=8081 docker compose up --build
+SETTLE_URL=http://localhost:8081 ./scripts/demo.sh   # point the demo at the new port
+```
+
+Running settle-core from your IDE instead of Docker? Start only the database with `docker compose up postgres`; the application's default connection string points at `localhost:5433`.
+
 With the stack running, `./scripts/demo.sh` creates two synthetic accounts, makes a payment, retries it, reuses the key with a different amount and attempts an overdraft, printing what happens at each step. The API is documented at http://localhost:8080/swagger-ui.html.
 
 Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`. The concurrency benchmark runs with `./mvnw -pl settle-core test -Pbenchmark`.
