@@ -4,6 +4,13 @@ spring:
   threads:
     virtual:
       enabled: true
+  datasource:
+    url: ${SETTLE_DB_URL:jdbc:postgresql://localhost:5432/settle}
+    username: ${SETTLE_DB_USER:settle}
+    password: ${SETTLE_DB_PASSWORD:settle}
+  flyway:
+    schemas: settle
+    default-schema: settle
 
 server:
   port: 8080

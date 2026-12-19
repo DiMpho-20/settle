@@ -1,0 +1,35 @@
+name: settle
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: settle
+      POSTGRES_USER: settle
+      POSTGRES_PASSWORD: settle
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U settle -d settle"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  settle-core:
+    build:
+      context: .
+      dockerfile: settle-core/Dockerfile
+    environment:
+      SETTLE_DB_URL: jdbc:postgresql://postgres:5432/settle
+      SETTLE_DB_USER: settle
+      SETTLE_DB_PASSWORD: settle
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
