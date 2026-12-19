@@ -36,7 +36,15 @@ class ArchitectureTest {
             .that().resideInAPackage("dev.settle.core.payments..")
             .should().onlyDependOnClassesThat()
             .resideInAnyPackage("dev.settle.core.payments..", "dev.settle.core.ledger..", "dev.settle.core.db..",
-                    "java..", "org.springframework..");
+                    "dev.settle.core.paymentswitch..", "dev.settle.messages..", "java..", "org.springframework..",
+                    "org.slf4j..", "tools.jackson..");
+
+    @ArchTest
+    static final ArchRule switchNeverTouchesLedgerOrPayments = classes()
+            .that().resideInAPackage("dev.settle.core.paymentswitch..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.paymentswitch..", "dev.settle.core.db..", "dev.settle.messages..",
+                    "java..", "org.springframework..", "org.slf4j..", "tools.jackson..");
 
     @ArchTest
     static final ArchRule idempotencyKnowsNothingAboutPayments = classes()
