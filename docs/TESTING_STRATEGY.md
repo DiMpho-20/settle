@@ -69,7 +69,8 @@ Maintained here as tests are written. Every row must link at least one test befo
 | L2 | `SingleCurrencyConstraintTest`, `LedgerTest`, `InvariantCheckerTest` |
 | L3 | `AppendOnlyLedgerTest` |
 | L4, L5 | `CachedBalancePropertyTest`, `LedgerTest`, `InvariantCheckerTest`; checker runs after every integration test |
-| L6 | Phase 2 |
+| L6 | `HotAccountConcurrencyTest`, `LedgerTest`, `InvariantCheckerTest` |
+| L4, L6 under concurrency | `HotAccountConcurrencyTest` (naive implementation fails), `OppositeDirectionConcurrencyTest`, `TransactionRunnerTest` |
 | P1–P4 | Phases 3–5 |
 | M1–M2 | Phases 5–6 |
 | S1–S3, V3 | Phase 8 |
