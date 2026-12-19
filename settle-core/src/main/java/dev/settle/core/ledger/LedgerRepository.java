@@ -40,7 +40,6 @@ class LedgerRepository {
                 .param("currency", currency.getCurrencyCode())
                 .query(Long.class)
                 .single();
-        jdbc.sql("INSERT INTO account_balance (account_id) VALUES (?)").param(id).update();
         return new Account(new AccountId(id), code, name, type, currency);
     }
 

@@ -39,6 +39,14 @@ public class PostgresTestcontainer {
         return JdbcClient.create(new DriverManagerDataSource(jdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
     }
 
+    /** A single owner connection with auto-commit off. The caller must roll back and close it. */
+    public static java.sql.Connection ownerConnection() throws java.sql.SQLException {
+        java.sql.Connection connection =
+                java.sql.DriverManager.getConnection(jdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
     @Bean
     DynamicPropertyRegistrar postgresProperties() {
         return registry -> registry.add("spring.datasource.url", PostgresTestcontainer::jdbcUrl);

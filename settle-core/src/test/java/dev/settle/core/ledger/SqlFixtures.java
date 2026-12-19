@@ -19,7 +19,6 @@ final class SqlFixtures {
                 .param("currency", currency)
                 .query(Long.class)
                 .single();
-        jdbc.sql("INSERT INTO account_balance (account_id) VALUES (?)").param(id).update();
         return id;
     }
 

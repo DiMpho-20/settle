@@ -78,7 +78,7 @@ Overdraft floors (L6) are added to `account` in Phase 2. Customers arrive with t
 | **L1** balanced, ≥ 2 postings | Deferred constraint triggers check, at commit, that each touched entry's postings sum to zero and number at least two; another on `journal_entry` rejects entries with no postings | `V3__ledger_integrity.sql` |
 | **L2** single currency | `BEFORE INSERT` trigger on `posting` rejects a posting whose account currency differs from the entry currency | `V3__ledger_integrity.sql` |
 | **L3** append only | (1) `settle_app` has only `SELECT, INSERT` on `journal_entry` and `posting`; (2) `BEFORE UPDATE OR DELETE` row triggers and a `BEFORE TRUNCATE` trigger raise errors even for the owner | `V4__append_only.sql` |
-| **L4** cached balance = sum of postings | The ledger API locks the balance rows, inserts postings and updates balances in one transaction; the invariant checker verifies | Application + checker |
+| **L4** cached balance = sum of postings | A trigger creates each account's balance row on insert; the ledger API locks the balance rows, inserts postings and updates balances in one transaction; the invariant checker verifies | `V5__account_balance_row.sql`, application, checker |
 | **L5** conservation per currency | Follows from L1; checked independently by the invariant checker | Checker |
 
 ### Why constraint triggers, not a `CHECK`
@@ -88,6 +88,10 @@ A `CHECK` sees one row. "Postings sum to zero" is a property of a *group* of row
 ### Why the application maintains balances, not a trigger
 
 A trigger could add each posting to `account_balance` automatically, which guarantees L4 by construction. It would also take row locks implicitly, in posting-insertion order, which is exactly what Phase 2 needs to control (lock ordering to avoid deadlocks, overdraft checks under lock). So the ledger API locks balance rows explicitly with `SELECT … FOR UPDATE` in ascending account id order, and the invariant checker proves L4 after every test.
+
+## Invariant checker
+
+`dev.settle.core.invariants.InvariantChecker` holds one read-only query per checkable invariant (L1, L2, L4, L5), each returning the violating rows. An integration-test extension runs it after every test. It caught a real gap while being built: a raw-SQL test fixture created an account without a balance row, which led to `V5__account_balance_row.sql`.
 
 ## Posting algorithm (Phase 1)
 

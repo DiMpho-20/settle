@@ -19,6 +19,12 @@ class ArchitectureTest {
             .resideInAnyPackage("dev.settle.core.ledger..", "java..", "org.springframework..", "org.jspecify..");
 
     @ArchTest
+    static final ArchRule invariantCheckerIsIndependentOfModuleCode = classes()
+            .that().resideInAPackage("dev.settle.core.invariants..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.invariants..", "java..", "org.springframework..");
+
+    @ArchTest
     static final ArchRule nothingOutsideTheLedgerUsesItsRepository = noClasses()
             .that().resideOutsideOfPackage("dev.settle.core.ledger..")
             .should().dependOnClassesThat().haveSimpleName("LedgerRepository");
