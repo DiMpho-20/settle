@@ -34,5 +34,9 @@ final class SqlFixtures {
         jdbc.sql("INSERT INTO posting (journal_entry_id, account_id, amount) VALUES (?, ?, ?)")
                 .params(entryId, accountId, amount)
                 .update();
+        // Keep the cached balance consistent (L4) so the invariant checker stays green.
+        jdbc.sql("UPDATE account_balance SET balance = balance + ?, version = version + 1 WHERE account_id = ?")
+                .params(amount, accountId)
+                .update();
     }
 }

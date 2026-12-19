@@ -1,0 +1,28 @@
+package dev.settle.core.ledger;
+
+/** A ledger rule was violated. The reason says which, so callers can map it to a response. */
+public class LedgerException extends RuntimeException {
+
+    public enum Reason {
+        ACCOUNT_NOT_FOUND,
+        CURRENCY_MISMATCH,
+        DUPLICATE_ACCOUNT_CODE,
+        UNBALANCED_ENTRY,
+        INTEGRITY_VIOLATION
+    }
+
+    private final Reason reason;
+
+    public LedgerException(Reason reason, String message) {
+        this(reason, message, null);
+    }
+
+    public LedgerException(Reason reason, String message, Throwable cause) {
+        super(message, cause);
+        this.reason = reason;
+    }
+
+    public Reason reason() {
+        return reason;
+    }
+}
