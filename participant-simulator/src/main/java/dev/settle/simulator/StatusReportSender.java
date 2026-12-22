@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -18,6 +19,7 @@ public class StatusReportSender implements DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(StatusReportSender.class);
     static final int MAX_ATTEMPTS = 5;
+    static final String PARTICIPANT_TOKEN_HEADER = "Settle-Participant-Token";
 
     private final ScheduledExecutorService scheduler =
             Executors.newScheduledThreadPool(2, Thread.ofVirtual().factory());
@@ -25,9 +27,13 @@ public class StatusReportSender implements DisposableBean {
     private final SimulatorSettings settings;
     private final SimulatedBank bank;
 
-    public StatusReportSender(SimulatorSettings settings, SimulatedBank bank) {
+    private final String settleToken;
+
+    public StatusReportSender(SimulatorSettings settings, SimulatedBank bank,
+                              @Value("${sim.settle-token:}") String settleToken) {
         this.settings = settings;
         this.bank = bank;
+        this.settleToken = settleToken;
     }
 
     public void sendLater(PaymentStatusReport report, Duration delay) {
@@ -51,7 +57,14 @@ public class StatusReportSender implements DisposableBean {
     private void deliver(PaymentStatusReport report, int attempt) {
         String url = settings.settleUrl() + "/participants/" + bank.bankCode() + "/status-reports";
         try {
-            http.post().uri(url).contentType(MediaType.APPLICATION_JSON).body(report).retrieve().toBodilessEntity();
+            http.post().uri(url).contentType(MediaType.APPLICATION_JSON)
+                    .headers(headers -> {
+                        // Settle's shared secret for this bank, when the deployment sets one.
+                        if (!settleToken.isBlank()) {
+                            headers.set(PARTICIPANT_TOKEN_HEADER, settleToken);
+                        }
+                    })
+                    .body(report).retrieve().toBodilessEntity();
             log.info("Delivered {} for {} ({})", report.transactionStatus(), report.originalEndToEndId(), report.messageId());
         } catch (RuntimeException e) {
             if (attempt >= MAX_ATTEMPTS) {

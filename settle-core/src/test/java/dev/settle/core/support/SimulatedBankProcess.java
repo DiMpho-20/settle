@@ -37,7 +37,13 @@ public final class SimulatedBankProcess implements AutoCloseable {
                         "spring.config.name", "simulator-e2e",
                         "spring.autoconfigure.exclude",
                         "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
-                                + "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration",
+                                + "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration,"
+                                // settle-core's login is on this classpath too; the bank has none.
+                                + "org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration,"
+                                + "org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration,"
+                                + "org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration,"
+                                + "org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterAutoConfiguration,"
+                                + "org.springframework.boot.security.autoconfigure.actuate.web.servlet.ManagementWebSecurityAutoConfiguration",
                         "server.port", "0",
                         "server.shutdown", "immediate",
                         "sim.bank-code", code,

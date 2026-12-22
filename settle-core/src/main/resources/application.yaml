@@ -5,7 +5,8 @@ spring:
     virtual:
       enabled: true
   datasource:
-    url: ${SETTLE_DB_URL:jdbc:postgresql://localhost:5433/settle?currentSchema=settle}
+    # Either a full JDBC URL, or host, port and database name (as a hosting platform provides them).
+    url: ${SETTLE_DB_URL:jdbc:postgresql://${SETTLE_DB_HOST:localhost}:${SETTLE_DB_PORT:5433}/${SETTLE_DB_NAME:settle}?currentSchema=settle}
     # Least-privilege application role (no UPDATE/DELETE on ledger history), created by Flyway.
     username: ${SETTLE_DB_USER:settle_app}
     password: ${SETTLE_DB_PASSWORD:settle_app}
@@ -19,7 +20,7 @@ spring:
       settle_app_password: ${SETTLE_DB_PASSWORD:settle_app}
 
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 management:
   endpoints:
@@ -28,6 +29,12 @@ management:
         include: health,info
 
 settle:
+  security:
+    # Off for local runs and tests. A deployment turns it on and must set all three values.
+    enabled: ${SETTLE_SECURITY_ENABLED:false}
+    operator-username: ${SETTLE_OPERATOR_USERNAME:}
+    operator-password: ${SETTLE_OPERATOR_PASSWORD:}
+    participant-token: ${SETTLE_PARTICIPANT_TOKEN:}
   simulation:
     # Synthetic account creation and funding endpoints under /sim. Simulation only.
     endpoints-enabled: true
@@ -38,7 +45,7 @@ settle:
     participants:
       - code: SIMA
         name: Simulated Bank A
-        base-url: ${SETTLE_SIMA_URL:http://localhost:8090}
+        base-url: ${SETTLE_SIMA_URL:http://${SETTLE_SIMA_HOSTPORT:localhost:8090}}
   resolution:
     # What happens to payments whose outcome is unknown. See docs/design/failure-handling.md.
     sweep-interval: 1s
