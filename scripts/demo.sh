@@ -6,6 +6,11 @@ set -euo pipefail
 
 BASE="${SETTLE_URL:-http://localhost:8080}"
 
+# A deployed Settle asks for the operator login: SETTLE_USER=... SETTLE_PASSWORD=... ./scripts/demo.sh
+if [ -n "${SETTLE_USER:-}" ]; then
+  curl() { command curl -u "$SETTLE_USER:${SETTLE_PASSWORD:?set SETTLE_PASSWORD as well}" "$@"; }
+fi
+
 json_field() { # json_field <field> : reads JSON on stdin, prints the value of a top-level field
   sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\)\"\{0,1\}.*/\1/p"
 }

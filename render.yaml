@@ -1,0 +1,94 @@
+# Render Blueprint for a public Settle demo on Render's free tier ($0):
+# settle-core (behind the operator login), the simulated bank and PostgreSQL 18.
+# Simulation only: no real banks and no real money. See docs/deployment.md, which also
+# lists what the free tier costs you in behaviour and how to move to paid plans.
+#
+# Free web services cannot receive private-network traffic, so the two apps talk over
+# their public https URLs, and the bank only serves callers holding the shared token.
+
+services:
+  - type: web
+    name: dm20-settle
+    runtime: docker
+    region: frankfurt
+    plan: free
+    dockerfilePath: ./settle-core/Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: SETTLE_DATABASE_URL
+        fromDatabase:
+          name: settle-db
+          property: connectionString
+      # The least-privileged role the application connects as; Flyway creates it.
+      - key: SETTLE_DB_USER
+        value: settle_app
+      - key: SETTLE_DB_PASSWORD
+        generateValue: true
+      # The bank's public URL. Check it on the dm20-settle-bank page after the first deploy.
+      - key: SETTLE_SIMA_URL
+        value: https://dm20-settle-bank.onrender.com
+      - key: SETTLE_SECURITY_ENABLED
+        value: "true"
+      # Asked for when the Blueprint is created; never stored in the repository.
+      - key: SETTLE_OPERATOR_USERNAME
+        sync: false
+      - key: SETTLE_OPERATOR_PASSWORD
+        sync: false
+      # Free services sleep after 15 quiet minutes and take about a minute to wake. Keep the
+      # bank awake while Settle is, retry an instruction for a few minutes, and give a waking
+      # bank longer before an instruction expires or a payment counts as overdue.
+      - key: SETTLE_SWITCH_KEEP_AWAKE_INTERVAL
+        value: 10m
+      - key: SETTLE_OUTBOX_MAXATTEMPTS
+        value: "40"
+      - key: SETTLE_INSTRUCTION_LIFETIME
+        value: 3m
+      - key: SETTLE_REPORT_DEADLINE
+        value: 4m
+      - key: JAVA_TOOL_OPTIONS
+        value: "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k"
+      - fromGroup: settle-participants
+
+  - type: web
+    name: dm20-settle-bank
+    runtime: docker
+    region: frankfurt
+    plan: free
+    dockerfilePath: ./participant-simulator/Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PORT
+        value: "8090"
+      - key: SIM_BANK_CODE
+        value: SIMA
+      # Settle's public URL. Check it on the dm20-settle page after the first deploy.
+      - key: SIM_SETTLE_URL
+        value: https://dm20-settle.onrender.com
+      - key: SIM_REPORT_DELAY
+        value: 1s
+      - key: JAVA_TOOL_OPTIONS
+        value: "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k"
+      - fromGroup: settle-participants
+
+databases:
+  - name: settle-db
+    databaseName: settle
+    user: settle
+    region: frankfurt
+    plan: free
+    postgresMajorVersion: "18"
+    # No connections from outside Render.
+    ipAllowList: []
+
+envVarGroups:
+  # The shared secret between Settle and the bank, in both directions.
+  - name: settle-participants
+    envVars:
+      - key: SETTLE_PARTICIPANT_TOKEN
+        generateValue: true

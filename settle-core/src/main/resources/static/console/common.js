@@ -9,17 +9,41 @@ export function el(tag, className, text) {
   return node;
 }
 
+function cookie(name) {
+  const match = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+/**
+ * Headers every console request needs when Settle asks for a login: a marker so an expired
+ * session gets a 401 instead of a redirect, and the CSRF token for anything that changes data.
+ */
+export function securityHeaders(method = 'GET') {
+  const headers = { 'X-Requested-With': 'fetch' };
+  const token = cookie('XSRF-TOKEN');
+  if (method !== 'GET' && token) headers['X-XSRF-TOKEN'] = token;
+  return headers;
+}
+
 /** Calls the API. Rejects with the problem's detail, in words a person can act on. */
 export async function api(path, method = 'GET', body, headers = {}) {
   let response;
   try {
     response = await fetch(path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json', ...headers } : headers,
+      headers: {
+        ...securityHeaders(method),
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...headers,
+      },
       body: body && JSON.stringify(body),
     });
   } catch {
     throw new Error('Settle does not answer. Is it running?');
+  }
+  if (response.status === 401 && !path.startsWith('/participants/')) {
+    location.href = '/console/login.html';
+    throw new Error('Please sign in again.');
   }
   const text = await response.text();
   if (!response.ok) {
@@ -57,3 +81,23 @@ export function notice(message) {
   $('notice').textContent = message || '';
   $('notice').hidden = !message;
 }
+
+/** Shows who is signed in, with a way to sign out, when Settle requires a login. */
+async function showSession() {
+  const menu = document.querySelector('.menu');
+  if (!menu) return; // the sign-in page has no menu, and must not ask who is signed in
+  let session;
+  try { session = await api('/session'); } catch { return; }
+  if (!session.loginRequired) return;
+  const box = el('div', 'session');
+  box.append(el('span', null, 'Signed in as ' + session.user));
+  const out = el('button', 'link', 'Sign out');
+  out.type = 'button';
+  out.addEventListener('click', async () => {
+    await fetch('/logout', { method: 'POST', headers: securityHeaders('POST') });
+    location.href = '/console/login.html?signed-out';
+  });
+  box.append(out);
+  menu.querySelector('p')?.before(box);
+}
+showSession();

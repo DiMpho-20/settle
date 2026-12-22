@@ -2,10 +2,12 @@ package dev.settle.core.api;
 
 import dev.settle.core.payments.ResolutionProperties;
 import dev.settle.core.paymentswitch.Participant;
+import dev.settle.core.paymentswitch.ParticipantClient;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -38,12 +40,19 @@ class FailureLabController {
     private final ResolutionProperties resolution;
     private final RestClient http;
 
-    FailureLabController(ParticipantRegistry participants, ResolutionProperties resolution) {
+    FailureLabController(ParticipantRegistry participants, ResolutionProperties resolution,
+                         @Value("${settle.security.participant-token:}") String token) {
         this.participants = participants;
         this.resolution = resolution;
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
         factory.setReadTimeout(Duration.ofSeconds(2));
-        this.http = RestClient.builder().requestFactory(factory).build();
+        this.http = RestClient.builder().requestFactory(factory)
+                .defaultHeaders(headers -> {
+                    if (token != null && !token.isBlank()) {
+                        headers.set(ParticipantClient.TOKEN_HEADER, token);
+                    }
+                })
+                .build();
     }
 
     /** Applies to every instruction the bank receives until it is changed. */
