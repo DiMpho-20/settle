@@ -155,13 +155,12 @@ flowchart LR
         core[settle-core]
         a[sim-bank-a]
         b[sim-bank-b]
-        tp[toxiproxy<br/>network faults]
     end
     core --> pg
-    core --> tp --> a
-    core --> tp --> b
+    core --> a
+    core --> b
     a --> core
     b --> core
 ```
 
-Toxiproxy sits between Settle and the simulated banks (and optionally the database) so that chaos scenarios can add latency, drop connections or partition participants without changing application code.
+Compose starts one simulated bank today. Chaos runs do not use Compose: they start the same applications as plain processes and put a proxy between them that can break connections ([chaos testing](design/chaos-testing.md)).

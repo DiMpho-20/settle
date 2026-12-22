@@ -1,0 +1,92 @@
+# Chaos testing
+
+Phase 7 design: how Settle is tested against failures nobody planned. The planned ones are in [TESTING_STRATEGY.md](../TESTING_STRATEGY.md#required-failure-scenarios).
+
+Two kinds of random test do different jobs:
+
+| | `ChaosTest` | `PaymentLifecyclePropertyTest` |
+|---|---|---|
+| Runs | Settle and the bank as separate processes, eight clients at once | One payment at a time inside the test |
+| Finds | Problems that need real kills, real networks and real concurrency | Wrong decisions after an unusual order of events |
+| A seed repeats | The requests and the order of faults, not how threads interleave | The whole run, step by step |
+| Takes | A minute or more; every push (two short runs) and nightly (ten longer ones) | About 15 seconds for 100 payments, on every build |
+
+## A chaos run
+
+Eight clients make on-us and off-us payments without pause. A client that gets no clear answer repeats its request with the same idempotency key until it does. Meanwhile a schedule drawn from the seed picks a fault about once a second:
+
+- **Processes:** Settle or the bank is killed with `kill -9`. Settle is also restarted with a random [fault point](../TESTING_STRATEGY.md#fault-injection-inside-settle) at which it halts by itself, so it dies exactly between two steps.
+- **Network:** connections to the bank or to PostgreSQL are cut in mid-use, refused for a while, or slowed down.
+- **The bank:** loses, holds or delays instructions, crashes before or after crediting, sends each report zero to three times or out of order, rejects payments, or stops answering enquiries.
+
+Then the faults stop. Settle has 60 seconds to finish everything (V1, V2), and the records must agree:
+
+1. The invariant checker finds nothing.
+2. Every request a client made has exactly one payment, and it has a final outcome.
+3. Every customer's balance equals the opening balance plus and minus their payments.
+4. The bank credited each beneficiary exactly what Settle cleared for them.
+
+The last two matter most, because they compare Settle with records it does not control.
+
+```bash
+./mvnw -pl settle-core -am test -Pchaos                                  # one run, 30 seconds of faults
+./mvnw -pl settle-core -am test -Pchaos -Dsettle.chaos.runs=10 -Dsettle.chaos.seconds=60
+./mvnw -pl settle-core -am test -Pchaos -Dsettle.seed=1001               # the same requests and faults again
+```
+
+Results are added to `settle-core/target/chaos/summary.md`; each run's logs are next to it. The `Chaos` workflow runs every night and can be started by hand with a seed.
+
+## Results
+
+Eight runs with 60 seconds of faults each, on 2026-12-22 (4 virtual CPUs, two runs at a time). All eight ended with no violations and with both sides' books in agreement.
+
+| Seed | Processes stopped | Network faults | Payments | Cleared | Refunded | Within Settle | Finished after |
+|---|---|---|---|---|---|---|---|
+| 1001 | 18 | 22 | 1289 | 89 | 836 | 364 | 18.1 s |
+| 1002 | 5 | 29 | 2596 | 757 | 1051 | 788 | 20.0 s |
+| 1003 | 13 | 26 | 888 | 74 | 564 | 250 | 15.4 s |
+| 1004 | 12 | 22 | 765 | 52 | 474 | 239 | 11.4 s |
+| 1005 | 15 | 23 | 229 | 111 | 51 | 67 | 7.5 s |
+| 1006 | 12 | 26 | 736 | 155 | 369 | 212 | 11.3 s |
+| 1007 | 15 | 25 | 997 | 106 | 593 | 298 | 15.1 s |
+| 1008 | 15 | 25 | 1146 | 150 | 641 | 355 | 17.0 s |
+
+In total Settle died 50 times (28 of them exactly between two steps) and the bank 55 times. Clients repeated 23,403 requests that got no clear answer. 5,098 instructions were sent more than once. "Finished after" counts from the last fault, including restarting both programs.
+
+Most payments to the bank were refunded. That is expected here: instructions expire after 4 seconds in these runs, and the bank was often down for longer.
+
+## Do the tests notice when something is wrong?
+
+A test that never fails proves nothing, so rules were removed from Settle on purpose:
+
+| Broken rule | `PaymentLifecyclePropertyTest` | `ChaosTest` |
+|---|---|---|
+| Refund when an enquiry times out | fails in all 10 repetitions | fails |
+| Rely on sending right after commit; never look at the outbox again | fails in all 10 repetitions | fails |
+| Refund on "never received" before the instruction expires | fails in all 10 repetitions | fails in some runs |
+
+The third shows why both tests exist. It costs money only if an instruction is still on its way while the bank is asked, which a short chaos run may not hit. The step-by-step test hits it quickly.
+
+## Checking a running system
+
+The checks can also be run against any Settle database:
+
+```bash
+java -jar settle-core.jar --check-invariants --stuck-after=10m
+```
+
+It uses the application's database settings, only reads, and starts nothing else. It lists each check, with the offending rows if there are any. Exit code 0 means all passed, 1 that something was found, 2 that it could not run. With `--stuck-after` it also reports payments and messages unfinished for that long. A bank that is down causes those without any fault in Settle, so choose the limit accordingly.
+
+With Compose: `docker compose exec settle-core java -jar /app/app.jar --check-invariants --stuck-after=10m`.
+
+## Decisions
+
+- **A small proxy in the test sources instead of Toxiproxy.** The processes run on the same machine and only need connections cut, refused or slowed. `FlakyLink` does that in about 150 lines, without a container that has to reach back to the host.
+- **A seeded `Random` instead of jqwik.** jqwik 1.10 is built on JUnit Platform 1, and Spring Boot 4 brings JUnit 6. The cost is that a failing sequence is not shortened automatically; it is printed in full, and 20 steps are readable.
+- **A bank that contradicts itself is left out.** If a bank says it paid and did not, no ledger can be right. Settle records the contradiction for a person ([failure-handling.md](failure-handling.md#what-operators-see)), which has its own tests.
+
+## Limits
+
+- The runs use one Settle process and one bank. PostgreSQL itself is never killed, only the connections to it.
+- Clocks are not skewed, since everything runs on one machine.
+- A green run shows that these faults, in this order, did no harm. It does not prove that none can.
