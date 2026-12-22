@@ -40,6 +40,7 @@ services:
 
   # A simulated participant bank (synthetic accounts B-100, B-200, B-300). It answers each
   # instruction with a status report about a second later, so the demo can show ACCEPTED first.
+  # It misbehaves on request (PUT /admin/behaviour) and comes back with its books after a crash.
   sim-bank-a:
     build:
       context: .
@@ -48,8 +49,13 @@ services:
       SIM_BANK_CODE: SIMA
       SIM_SETTLE_URL: http://settle-core:8080
       SIM_REPORT_DELAY: 1s
+      SIM_JOURNAL: /data/bank.jsonl
+    volumes:
+      - sim-bank-a-data:/data
+    restart: on-failure
     ports:
       - "${SIM_BANK_A_PORT:-8090}:8090"
 
 volumes:
   pgdata:
+  sim-bank-a-data:
