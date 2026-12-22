@@ -141,6 +141,101 @@ class InvariantCheckerTest {
                 .contains("ledger entry references a payment that does not exist");
     }
 
+    @Test
+    void detectsAnIllegalTransition() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            UUID payment = payment(jdbc, "REVERSED", account(jdbc, "ZAR"), account(jdbc, "ZAR"), 100);
+            log(jdbc, payment, null, "RECEIVED");
+            log(jdbc, payment, "RECEIVED", "ACCEPTED");
+            log(jdbc, payment, "ACCEPTED", "REVERSED"); // refunded without passing through UNKNOWN
+        });
+        assertThat(details(violations, "P3")).singleElement().asString().endsWith("ACCEPTED -> REVERSED");
+    }
+
+    @Test
+    void detectsAGapInTheTransitionLog() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            UUID payment = payment(jdbc, "CLEARED", account(jdbc, "ZAR"), account(jdbc, "ZAR"), 100);
+            log(jdbc, payment, null, "RECEIVED");
+            log(jdbc, payment, "RECEIVED", "ACCEPTED");
+            log(jdbc, payment, "ROUTED", "CLEARED");
+        });
+        assertThat(details(violations, "P3")).singleElement().asString().endsWith("ACCEPTED followed by a move from ROUTED");
+    }
+
+    @Test
+    void detectsAStateChangeMissingFromTheLog() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            UUID payment = payment(jdbc, "UNKNOWN", account(jdbc, "ZAR"), account(jdbc, "ZAR"), 100);
+            log(jdbc, payment, null, "RECEIVED");
+            log(jdbc, payment, "RECEIVED", "ACCEPTED");
+        });
+        assertThat(details(violations, "P3")).singleElement().asString().endsWith("is UNKNOWN, log ends in ACCEPTED");
+    }
+
+    @Test
+    void detectsAReversalBasedOnATimeoutAlone() throws Exception {
+        assertThat(reversedAfter("TIMEOUT", "1 minute", false)).hasSize(1);
+    }
+
+    @Test
+    void detectsAReversalWhileTheInstructionCouldStillArrive() throws Exception {
+        assertThat(reversedAfter("NOT_RECEIVED", "-1 second", false)).hasSize(1);
+    }
+
+    @Test
+    void detectsAReversalOfAnAcknowledgedInstructionTheBankLaterDenies() throws Exception {
+        assertThat(reversedAfter("NOT_RECEIVED", "1 minute", true)).hasSize(1);
+    }
+
+    @Test
+    void acceptsAReversalOnceTheInstructionCanNoLongerArrive() throws Exception {
+        assertThat(reversedAfter("NOT_RECEIVED", "1 minute", false)).isEmpty();
+    }
+
+    @Test
+    void detectsAnOutcomeThatContradictsItsEvidence() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            UUID payment = payment(jdbc, "REVERSED", account(jdbc, "ZAR"), account(jdbc, "ZAR"), 100);
+            jdbc.sql("""
+                    INSERT INTO inbound_message (message_id, participant_code, message_type, payload, payment_id,
+                                                 reported_status, outcome)
+                    VALUES (?, 'SIMA', 'PaymentStatusReport', '{}', ?, 'ACSC', 'APPLIED')
+                    """).params("RPT-" + UUID.randomUUID(), payment).update();
+        });
+        assertThat(details(violations, "P5")).hasSize(1);
+    }
+
+    /** P5 violations for a REVERSED payment whose only evidence is one enquiry, asked relative to expiry. */
+    private static List<String> reversedAfter(String enquiryOutcome, String askedAfterExpiry, boolean acknowledged)
+            throws Exception {
+        return details(withPlantedState(jdbc -> {
+            UUID payment = payment(jdbc, "REVERSED", account(jdbc, "ZAR"), account(jdbc, "ZAR"), 100);
+            UUID message = UUID.randomUUID();
+            jdbc.sql("""
+                    INSERT INTO payment_instruction (message_id, payment_id, participant_code, payload, expires_at)
+                    VALUES (?, ?, 'SIMA', '{}', now())
+                    """).params(message, payment).update();
+            jdbc.sql("""
+                    INSERT INTO payment_attempt (message_id, kind, attempted_at, outcome, duration_ms)
+                    VALUES (?, 'ENQUIRY', now() + ?::interval, ?, 1)
+                    """).params(message, askedAfterExpiry, enquiryOutcome).update();
+            if (acknowledged) {
+                jdbc.sql("INSERT INTO payment_attempt (message_id, outcome, duration_ms) VALUES (?, 'DELIVERED', 1)")
+                        .param(message).update();
+            }
+        }), "P5");
+    }
+
+    private static List<String> details(List<Violation> violations, String invariant) {
+        return violations.stream().filter(v -> v.invariantId().equals(invariant)).map(Violation::detail).toList();
+    }
+
+    private static void log(JdbcClient jdbc, UUID payment, String from, String to) {
+        jdbc.sql("INSERT INTO payment_transition (payment_id, from_state, to_state, cause) VALUES (?, ?, ?, 'planted')")
+                .params(payment, from, to).update();
+    }
+
     private interface Plant {
         void apply(JdbcClient jdbc) throws Exception;
     }
@@ -174,10 +269,10 @@ class InvariantCheckerTest {
     private static UUID payment(JdbcClient jdbc, String state, long payer, long payee, long amount) {
         UUID id = UUID.randomUUID();
         jdbc.sql("""
-                        INSERT INTO payment (id, state, payer_account_id, payee_account_id, amount, currency)
-                        VALUES (?, ?, ?, ?, ?, 'ZAR')
+                        INSERT INTO payment (id, state, payer_account_id, payee_account_id, amount, currency, next_check_at)
+                        VALUES (?, ?, ?, ?, ?, 'ZAR', CASE WHEN ? IN ('ACCEPTED', 'ROUTED', 'UNKNOWN') THEN now() END)
                         """)
-                .params(id, state, payer, payee, amount).update();
+                .params(id, state, payer, payee, amount, state).update();
         return id;
     }
 

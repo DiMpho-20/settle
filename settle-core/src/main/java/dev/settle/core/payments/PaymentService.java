@@ -9,6 +9,7 @@ import dev.settle.core.ledger.Ledger;
 import dev.settle.core.ledger.LedgerException;
 import dev.settle.core.ledger.PostingResult;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -36,15 +37,20 @@ public class PaymentService {
     private final ParticipantRegistry participants;
     private final TransactionRunner tx;
     private final OffUsRouter router;
+    private final ResolutionProperties resolution;
+    private final Clock clock;
 
     public PaymentService(PaymentRepository payments, Ledger ledger, InternalAccounts internalAccounts,
-                          ParticipantRegistry participants, TransactionRunner tx, OffUsRouter router) {
+                          ParticipantRegistry participants, TransactionRunner tx, OffUsRouter router,
+                          ResolutionProperties resolution, Clock clock) {
         this.payments = payments;
         this.ledger = ledger;
         this.internalAccounts = internalAccounts;
         this.participants = participants;
         this.tx = tx;
         this.router = router;
+        this.resolution = resolution;
+        this.clock = clock;
     }
 
     /** Records a payment and moves the payer's money: completed on-us, or accepted into transit off-us. */
@@ -106,7 +112,8 @@ public class PaymentService {
     private void record(UUID id, PostingResult result, PaymentState onSuccess, String cause) {
         switch (result) {
             case PostingResult.Posted posted ->
-                    payments.transition(id, PaymentState.RECEIVED, onSuccess, cause, posted.entryId(), null);
+                    payments.transition(id, PaymentState.RECEIVED, onSuccess, cause, posted.entryId(), null,
+                            onSuccess.isInFlight() ? clock.instant().plus(resolution.reportDeadline()) : null);
             case PostingResult.Rejected rejected ->
                     payments.transition(id, PaymentState.RECEIVED, PaymentState.REJECTED, rejected.message(),
                             null, rejected.reason().name());

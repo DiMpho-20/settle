@@ -39,3 +39,11 @@ settle:
       - code: SIMA
         name: Simulated Bank A
         base-url: ${SETTLE_SIMA_URL:http://localhost:8090}
+  resolution:
+    # What happens to payments whose outcome is unknown. See docs/design/failure-handling.md.
+    sweep-interval: 1s
+    instruction-lifetime: ${SETTLE_INSTRUCTION_LIFETIME:20s}
+    clock-skew-margin: 5s
+    report-deadline: ${SETTLE_REPORT_DEADLINE:30s}
+    first-enquiry-delay: 3s   # doubles after each enquiry, up to the maximum
+    max-enquiry-delay: 1m

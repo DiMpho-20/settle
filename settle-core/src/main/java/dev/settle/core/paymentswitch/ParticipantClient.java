@@ -1,5 +1,7 @@
 package dev.settle.core.paymentswitch;
 
+import dev.settle.messages.InstructionNotReceived;
+import dev.settle.messages.PaymentStatusReport;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -8,47 +10,109 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Sends one instruction to one participant over HTTP and classifies what happened. It never
- * throws for a delivery problem: every outcome becomes a {@link DeliveryResult} to record.
+ * Talks to one participant over HTTP and classifies what happened. It never throws for a
+ * communication problem: every outcome becomes a result to record.
  */
 @Component
 public class ParticipantClient {
 
     private final HttpClient http;
     private final SwitchProperties properties;
+    private final JsonMapper json;
 
-    public ParticipantClient(SwitchProperties properties) {
+    public ParticipantClient(SwitchProperties properties, JsonMapper json) {
         this.properties = properties;
+        this.json = json;
         this.http = HttpClient.newBuilder().connectTimeout(properties.requestTimeout()).build();
     }
 
+    /** Sends an instruction. Only a 2xx says anything certain: the participant has it. */
     public DeliveryResult send(Participant participant, UUID messageId, String payload) {
-        URI uri = URI.create(stripTrailingSlash(participant.baseUrl().toString()) + "/instructions");
-        HttpRequest request = HttpRequest.newBuilder(uri)
-                .timeout(properties.requestTimeout())
+        Exchange exchange = exchange(request(participant, "/instructions")
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(payload))
-                .build();
+                .build());
+        DeliveryResult.Outcome outcome = switch (exchange.failure()) {
+            case TIMEOUT -> DeliveryResult.Outcome.TIMEOUT;
+            case CONNECTION -> DeliveryResult.Outcome.CONNECTION_ERROR;
+            case NONE -> exchange.status() / 100 == 2 ? DeliveryResult.Outcome.DELIVERED : DeliveryResult.Outcome.HTTP_ERROR;
+        };
+        return new DeliveryResult(messageId, outcome, exchange.status(), exchange.durationMs(),
+                outcome == DeliveryResult.Outcome.DELIVERED ? null : abbreviate(exchange.text()));
+    }
+
+    /** Asks what happened to an instruction. */
+    public EnquiryResult enquire(Participant participant, UUID messageId) {
+        Exchange exchange = exchange(request(participant, "/instructions/" + messageId).GET().build());
+        return switch (exchange.failure()) {
+            case TIMEOUT -> unanswered(messageId, EnquiryResult.Outcome.TIMEOUT, exchange);
+            case CONNECTION -> unanswered(messageId, EnquiryResult.Outcome.CONNECTION_ERROR, exchange);
+            case NONE -> switch (exchange.status()) {
+                case 200 -> answered(messageId, exchange);
+                case 404 -> notReceived(messageId, exchange);
+                default -> unanswered(messageId, EnquiryResult.Outcome.HTTP_ERROR, exchange);
+            };
+        };
+    }
+
+    private EnquiryResult answered(UUID messageId, Exchange exchange) {
+        try {
+            PaymentStatusReport report = json.readValue(exchange.text(), PaymentStatusReport.class);
+            if (messageId.toString().equals(report.originalMessageId())) {
+                return new EnquiryResult(messageId, EnquiryResult.Outcome.ANSWERED, exchange.status(),
+                        exchange.durationMs(), report.transactionStatus().name(), report, exchange.text());
+            }
+        } catch (JacksonException | IllegalArgumentException | NullPointerException e) {
+            // Falls through: an answer we cannot read is not evidence.
+        }
+        return unanswered(messageId, EnquiryResult.Outcome.INVALID_ANSWER, exchange);
+    }
+
+    /** A 404 counts only if the bank names the instruction; a wrong URL also produces a 404. */
+    private EnquiryResult notReceived(UUID messageId, Exchange exchange) {
+        try {
+            var answer = json.readValue(exchange.text(), InstructionNotReceived.class);
+            if (messageId.toString().equals(answer.originalMessageId())) {
+                return unanswered(messageId, EnquiryResult.Outcome.NOT_RECEIVED, exchange);
+            }
+        } catch (JacksonException | IllegalArgumentException | NullPointerException e) {
+            // Falls through, as above.
+        }
+        return unanswered(messageId, EnquiryResult.Outcome.INVALID_ANSWER, exchange);
+    }
+
+    private static EnquiryResult unanswered(UUID messageId, EnquiryResult.Outcome outcome, Exchange exchange) {
+        return new EnquiryResult(messageId, outcome, exchange.status(), exchange.durationMs(),
+                abbreviate(exchange.text()), null, null);
+    }
+
+    private enum Failure { NONE, TIMEOUT, CONNECTION }
+
+    /** {@code text} is the response body, or a description of the failure. */
+    private record Exchange(Failure failure, Integer status, long durationMs, String text) {}
+
+    private Exchange exchange(HttpRequest request) {
         long start = System.nanoTime();
         try {
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            int status = response.statusCode();
-            return status / 100 == 2
-                    ? new DeliveryResult(messageId, DeliveryResult.Outcome.DELIVERED, status, elapsed(start), null)
-                    : new DeliveryResult(messageId, DeliveryResult.Outcome.HTTP_ERROR, status, elapsed(start),
-                            abbreviate(response.body()));
+            return new Exchange(Failure.NONE, response.statusCode(), elapsed(start), response.body());
         } catch (HttpTimeoutException e) {
-            // The participant may or may not have received it: the outcome is unknown, not failed.
-            return new DeliveryResult(messageId, DeliveryResult.Outcome.TIMEOUT, null, elapsed(start), e.getMessage());
+            return new Exchange(Failure.TIMEOUT, null, elapsed(start), e.getMessage());
         } catch (IOException e) {
-            return new DeliveryResult(messageId, DeliveryResult.Outcome.CONNECTION_ERROR, null, elapsed(start),
-                    e.getClass().getSimpleName() + ": " + e.getMessage());
+            return new Exchange(Failure.CONNECTION, null, elapsed(start), e.getClass().getSimpleName() + ": " + e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new DeliveryResult(messageId, DeliveryResult.Outcome.CONNECTION_ERROR, null, elapsed(start), "interrupted");
+            return new Exchange(Failure.CONNECTION, null, elapsed(start), "interrupted");
         }
+    }
+
+    private HttpRequest.Builder request(Participant participant, String path) {
+        return HttpRequest.newBuilder(URI.create(stripTrailingSlash(participant.baseUrl().toString()) + path))
+                .timeout(properties.requestTimeout());
     }
 
     private static long elapsed(long start) {

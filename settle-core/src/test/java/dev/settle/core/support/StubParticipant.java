@@ -8,19 +8,32 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 
-/** A tiny HTTP server standing in for a participant bank's /instructions endpoint. */
+/** A tiny HTTP server standing in for a participant bank's /instructions endpoints. */
 public final class StubParticipant implements AutoCloseable {
 
     private final HttpServer server;
     private final List<String> received = new CopyOnWriteArrayList<>();
     private volatile int status = 202;
     private volatile long delayMillis;
+    private final List<String> enquiries = new CopyOnWriteArrayList<>();
+    private volatile UnaryOperator<String> enquiryBody = id -> "";
+    private volatile int enquiryStatus = 503;
     private final String code = "STUB" + ThreadLocalRandom.current().nextInt(1_000_000, 9_999_999);
 
     private StubParticipant() throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         server.createContext("/instructions", exchange -> {
+            if (exchange.getRequestMethod().equals("GET")) {
+                String id = exchange.getRequestURI().getPath().substring("/instructions/".length());
+                enquiries.add(id);
+                byte[] body = enquiryBody.apply(id).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(enquiryStatus, body.length == 0 ? -1 : body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+                return;
+            }
             received.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             try {
                 TimeUnit.MILLISECONDS.sleep(delayMillis);
@@ -58,6 +71,22 @@ public final class StubParticipant implements AutoCloseable {
     public StubParticipant delay(long millis) {
         this.delayMillis = millis;
         return this;
+    }
+
+    /** Answers status enquiries with this status and a body built from the message id asked about. */
+    public StubParticipant answerEnquiries(int status, UnaryOperator<String> body) {
+        this.enquiryBody = body;
+        this.enquiryStatus = status;
+        return this;
+    }
+
+    public StubParticipant neverReceivedAnything() {
+        return answerEnquiries(404, id -> "{\"originalMessageId\":\"" + id + "\"}");
+    }
+
+    /** The message ids asked about so far. */
+    public List<String> enquiries() {
+        return enquiries;
     }
 
     public List<String> received() {
