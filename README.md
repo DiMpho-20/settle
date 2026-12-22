@@ -124,4 +124,4 @@ Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<s
 
 ## Deployment
 
-Settle can run online on Render with an operator login in front of it: `render.yaml` describes the app, the private simulated bank and PostgreSQL 18. See [docs/deployment.md](docs/deployment.md) for costs, what protects the public deployment, and the first-deployment steps.
+Settle can run online on Render's free tier with an operator login in front of it: `render.yaml` describes the app, the token-protected simulated bank and PostgreSQL 18. See [docs/deployment.md](docs/deployment.md) for what the free tier means, what protects the public deployment, and the first-deployment steps.
