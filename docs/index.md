@@ -1,0 +1,93 @@
+# Settle: project documentation
+
+Welcome to the technical documentation for **Settle**, a payment ledger and switch simulator that moves money exactly once, even when networks, other banks and its own processes fail.
+
+Everything is simulated. There are no real banks and no real money.
+
+## Start here
+
+- **[Setup guide](setup.md):** run Settle locally, try the demos, change ports and settings, and fix common problems.
+- **[Architecture](architecture/overview.md):** the components, what each is responsible for, and how a payment flows through them.
+- **[Invariants](architecture/invariants.md):** the rules that must always hold, and what enforces each one.
+- **[API reference](api/reference.md):** every endpoint with its request, response and errors.
+- **[Testing strategy](testing/strategy.md):** how each invariant is tested, including under failure.
+
+## Documentation map
+
+The pages are grouped by subject, one folder per group.
+
+| Group | Pages |
+|---|---|
+| **Root** | This page and the [Setup guide](setup.md) |
+| **Architecture** | [Overview](architecture/overview.md): components and payment flow; [Domain model](architecture/domain-model.md): accounts, entries, payments and their states; [Invariants](architecture/invariants.md): the correctness specification; [Technology stack](architecture/tech-stack.md): what was chosen and why |
+| **API** | [API reference](api/reference.md): every endpoint of Settle and of the simulated bank |
+| **Testing** | [Strategy](testing/strategy.md): test layers, failure scenarios and the invariant-to-test mapping; [Quickstart](testing/quickstart.md): what to do when adding a feature |
+| **Project** | [Overview](project/overview.md): problem, objectives and scope; [Methodology](project/methodology.md): how the work is planned, reviewed and recorded |
+| **Design** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md) |
+| **Decisions** | [Architecture decision records](adr/README.md): each decision, its alternatives and its cost |
+
+## Technology overview
+
+| Layer | Technology |
+|---|---|
+| **Language** | Java 25 |
+| **Framework** | Spring Boot 4 on virtual threads |
+| **Database** | PostgreSQL 18, with explicit SQL through `JdbcClient` and Flyway migrations |
+| **Messaging** | Transactional outbox in PostgreSQL; HTTP and JSON between banks |
+| **Operator console** | Plain HTML, CSS and JavaScript, served by Settle |
+| **Testing** | JUnit 5, AssertJ, Testcontainers, ArchUnit |
+| **Build and CI** | Maven with three modules, Docker Compose, GitHub Actions |
+
+The reasons are in [Technology stack](architecture/tech-stack.md).
+
+## Sprint 1 summary
+
+Sprint 1 delivers a ledger that cannot be corrupted ([PR 36](https://github.com/DiMpho-20/settle/pull/36)).
+
+- **Double-entry ledger:** every movement of money is a journal entry whose postings sum to zero.
+- **Rules in the database:** triggers and permissions refuse unbalanced entries, mixed currencies and edits to history.
+- **Derived balances:** a cached balance can always be recomputed from the postings.
+- **Invariant checker:** read-only queries that run after every integration test.
+- **Scaffolding:** Maven modules, Docker Compose and CI.
+
+## Sprint 2 summary
+
+Sprint 2 makes transfers safe under concurrency and requests safe to retry ([PR 37](https://github.com/DiMpho-20/settle/pull/37)).
+
+- **Row locks in a fixed order:** chosen after [measuring five strategies](design/concurrency-experiments.md) on one busy account.
+- **Overdraft floors:** checked under the same locks, with a database constraint behind them.
+- **Payments API:** on-us payments through `POST /payments`.
+- **Idempotency keys:** twenty simultaneous requests with one key make one payment.
+
+## Sprint 3 summary
+
+Sprint 3 sends payments to other banks ([PR 48](https://github.com/DiMpho-20/settle/pull/48)).
+
+- **Payment state machine:** every transition is checked and logged.
+- **The switch:** sends each instruction with a stable message id and records every attempt.
+- **Simulated bank:** a separate application with its own books.
+- **Status reports:** applied exactly once, however often they arrive.
+
+## Sprint 4 summary
+
+Sprint 4 makes the other bank fail, and keeps the money right ([PR 50](https://github.com/DiMpho-20/settle/pull/50)).
+
+- **Unknown outcomes:** a timeout moves a payment to `UNKNOWN` and never refunds anyone.
+- **Status enquiries:** Settle asks the bank what happened and acts only on evidence.
+- **Safe refunds:** an instruction expires, so "never received" can be trusted once it can no longer arrive.
+- **Faults on request:** the simulated bank loses, delays, repeats, reorders, rejects, contradicts or crashes.
+
+## Sprint 5 summary
+
+Sprint 5 makes sure nothing Settle accepts is lost, even if Settle crashes ([PR 51](https://github.com/DiMpho-20/settle/pull/51)).
+
+- **Transactional outbox:** the intent to send commits together with the payment.
+- **Relay:** delivers at least once and retries under the same message id.
+- **Dead letters:** what Settle stops retrying is listed for a person.
+- **Audited repairs:** every action by an operator needs a name and a reason, and unsafe ones are refused.
+
+The [operator console](design/operator-console.md) followed ([PR 52](https://github.com/DiMpho-20/settle/pull/52)): a desk for payments that need a person, and a failure lab that breaks the simulated bank.
+
+## What comes next
+
+Random fault injection, then settlement and reconciliation. See the [roadmap](design/roadmap.md).

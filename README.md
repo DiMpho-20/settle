@@ -14,7 +14,7 @@ Settle shows how a payment platform stays correct anyway, using double-entry acc
 
 > No money is created, lost or moved twice, and every balance can be proven from an immutable history, under concurrency and injected failure.
 
-Each guarantee is written down in [`docs/INVARIANTS.md`](docs/INVARIANTS.md) and is (or will be) enforced by automated tests that a naive implementation fails.
+Each guarantee is written down in [`docs/architecture/invariants.md`](docs/architecture/invariants.md) and is (or will be) enforced by automated tests that a naive implementation fails.
 
 | Guarantee | Mechanism |
 |---|---|
@@ -46,7 +46,7 @@ flowchart LR
     BankB -->|pacs.002-like callbacks| API
 ```
 
-Simulated banks run as **separate processes** because failure between processes is the subject of the project. Inside Settle, a single modular application keeps transactions simple until a real requirement justifies splitting it. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Simulated banks run as **separate processes** because failure between processes is the subject of the project. Inside Settle, a single modular application keeps transactions simple until a real requirement justifies splitting it. See [`docs/architecture/overview.md`](docs/architecture/overview.md).
 
 ## Why these decisions
 
@@ -58,7 +58,7 @@ Simulated banks run as **separate processes** because failure between processes 
 
 ## Evidence
 
-- Every integration test ends with the invariant checker, and each ledger invariant has tests that bypass the application to prove the database enforces it ([invariant-to-test mapping](docs/TESTING_STRATEGY.md#invariant-to-test-mapping)).
+- Every integration test ends with the invariant checker, and each ledger invariant has tests that bypass the application to prove the database enforces it ([invariant-to-test mapping](docs/testing/strategy.md#invariant-to-test-mapping)).
 - A deliberately naive read-modify-write transfer runs through the same concurrency tests and is caught losing updates (L4) and overdrawing (L6); Settle passes them.
 - [Concurrency experiment](docs/design/concurrency-experiments.md): on one hot account with 32 concurrent writers, ordered row locks completed all 800 transfers, while REPEATABLE READ, SERIALIZABLE and optimistic versioning stayed correct but gave up on over 80% after five retries.
 - Twenty simultaneous requests with one Idempotency-Key create exactly one payment and one ledger entry.
@@ -83,41 +83,56 @@ This section will grow to hold the invariant test results, chaos run summaries (
 - An operator console in the browser: a desk for payments that need a person, and a failure lab that breaks the simulated bank and compares both sides' books.
 - An invariant checker that runs after every integration test, covering the ledger and payment lifecycle.
 
-Not there yet: random fault injection (Phase 7), and settlement and reconciliation (Phase 8). Operator endpoints have no authentication. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/ROADMAP.md).
+Not there yet: random fault injection (Phase 7), and settlement and reconciliation (Phase 8). Operator endpoints have no authentication. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/design/roadmap.md).
 
-## Documentation
+## Repository layout
 
-| Document | Contents |
-|---|---|
-| [Project overview](docs/PROJECT_OVERVIEW.md) | Problem, objectives, scope, intended users |
-| [Architecture](docs/ARCHITECTURE.md) | Components, responsibilities, payment flow |
-| [Domain model](docs/DOMAIN_MODEL.md) | Financial and payment concepts, entity relationships, state machine |
-| [Invariants](docs/INVARIANTS.md) | The correctness specification |
-| [Testing strategy](docs/TESTING_STRATEGY.md) | Test layers, failure scenarios, chaos methodology |
-| [Tech stack](docs/TECH_STACK.md) | Selected technologies and trade-offs |
-| [Roadmap](docs/ROADMAP.md) | Phased milestones |
-| [ADRs](docs/adr/) | Architecture decision records |
+```
+settle-core/             Settle itself: ledger, payments, switch, outbox, API and operator console
+participant-simulator/   a simulated bank, run as a separate application
+settle-messages/         the messages the two exchange
+scripts/                 demos to run against a running stack
+docs/                    documentation, one folder per subject (see below)
+```
 
 ## Getting started
 
-Prerequisites: JDK 25 and Docker.
+You need Docker. To build or test outside it, you also need JDK 25.
 
 ```bash
-./mvnw verify            # unit, integration and architecture tests (Testcontainers needs Docker)
-docker compose up --build   # PostgreSQL, settle-core on http://localhost:8080, a simulated bank on :8090
+docker compose up --build    # PostgreSQL, Settle on http://localhost:8080, a simulated bank on :8090
+./scripts/demo.sh            # once the log shows "Started SettleApplication"
+./scripts/demo-failures.sh   # the bank loses messages and crashes; Settle works out what happened
 ```
 
-The first build downloads the JDK image and Maven dependencies and can take several minutes; the API is up once the log shows `Started SettleApplication`. Compose publishes PostgreSQL on host port **5433** (not 5432) so it does not clash with a PostgreSQL already running on your machine; connect with `psql -h localhost -p 5433 -U settle settle` (password `settle`). If 5433, 8080 or 8090 is taken too, pick other ports (`SIM_BANK_A_PORT` moves the simulated bank):
+The operator console is at http://localhost:8080 and the interactive API docs at http://localhost:8080/swagger-ui.html. The first build can take several minutes.
+
+[docs/setup.md](docs/setup.md) has the long version: ports, running from an IDE, every environment variable and a troubleshooting table.
+
+## Testing
 
 ```bash
-SETTLE_DB_PORT=55432 SETTLE_PORT=8081 docker compose up --build
-SETTLE_URL=http://localhost:8081 ./scripts/demo.sh   # point the demo at the new port
+./mvnw verify    # unit, integration, concurrency and architecture tests; Docker must be running
 ```
 
-Running settle-core from your IDE instead of Docker? Start only the database with `docker compose up postgres`; the application's default connection string points at `localhost:5433`.
+Property tests print their seed, so a failure can be replayed with `-Dsettle.seed=<seed>`. See the [testing quickstart](docs/testing/quickstart.md) and the [strategy](docs/testing/strategy.md).
 
-With the stack running, `./scripts/demo.sh` creates synthetic accounts, makes a payment, retries it, reuses the key with a different amount and attempts an overdraft. It then pays an account at Simulated Bank A, which clears, and an account that bank does not have, which is reversed back to the payer. It prints what happens at each step. `./scripts/demo-failures.sh` then makes the bank lose an answer, lose instructions and crash, and shows how each payment is resolved. The API is documented at http://localhost:8080/swagger-ui.html.
+## Documentation
 
-Open http://localhost:8080 for the [operator console](docs/design/operator-console.md). Start in the failure lab: choose a failure, watch the messages, and see whether the money moved once.
+Grouped by subject in `docs/`. [docs/index.md](docs/index.md) is the map of the whole set.
 
-Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`. The concurrency benchmark runs with `./mvnw -pl settle-core test -Pbenchmark`.
+| Group | Contents |
+|---|---|
+| [docs/setup.md](docs/setup.md) | Running Settle locally, configuration and troubleshooting |
+| [docs/architecture/](docs/architecture/) | Components and payment flow, domain model, invariants, technology stack |
+| [docs/api/reference.md](docs/api/reference.md) | Every endpoint with its request, response and errors |
+| [docs/testing/](docs/testing/) | Test strategy, invariant-to-test mapping and the quickstart |
+| [docs/project/](docs/project/) | Problem and scope, and how the work is planned |
+| [docs/design/](docs/design/) | Roadmap and the design note behind each phase |
+| [docs/adr/](docs/adr/) | Architecture decision records |
+
+To read it as a website: `pip install -r requirements.txt && mkdocs serve`, then open http://127.0.0.1:8000.
+
+## Contributing
+
+Run `./mvnw verify` before pushing. Commits follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`), one logical change each.

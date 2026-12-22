@@ -1,0 +1,145 @@
+# Setup guide
+
+## Prerequisites
+
+| Tool | Version | Notes |
+|---|---|---|
+| Docker | Any recent version with Compose | Runs the whole system, and PostgreSQL for the tests |
+| JDK | 25 | Only needed to build or test outside Docker |
+| Maven | None | The wrapper `./mvnw` downloads the right version |
+
+## Quickstart
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/DiMpho-20/settle.git
+cd settle
+```
+
+### 2. Start everything
+
+```bash
+docker compose up --build
+```
+
+The first build downloads the JDK image and the Maven dependencies, which can take several minutes. Settle is ready once the log shows `Started SettleApplication`.
+
+| Service | Address |
+|---|---|
+| Operator console | <http://localhost:8080> |
+| Interactive API docs | <http://localhost:8080/swagger-ui.html> |
+| Health check | <http://localhost:8080/actuator/health> |
+| Simulated Bank A | <http://localhost:8090> |
+| PostgreSQL | `localhost:5433` |
+
+### 3. Run the demos
+
+```bash
+./scripts/demo.sh
+./scripts/demo-failures.sh
+```
+
+`demo.sh` creates accounts, makes a payment, retries it, reuses its key with a different amount and attempts an overdraft. It then pays an account at Simulated Bank A, which clears, and one that bank does not have, which is refunded.
+
+`demo-failures.sh` makes the bank lose an answer, lose an instruction and crash, and shows how each payment ends.
+
+You can also break the bank yourself in the [failure lab](http://localhost:8080/console/lab.html).
+
+## Running the tests
+
+```bash
+./mvnw verify
+```
+
+Docker must be running, because the tests start a real PostgreSQL. See the [testing quickstart](testing/quickstart.md) for running one test.
+
+## Running Settle from an IDE
+
+Start only the database, then run `SettleApplication`:
+
+```bash
+docker compose up postgres
+```
+
+The default connection already points at `localhost:5433`. For payments to another bank, start `sim-bank-a` too. It would report back to the Settle container, so point it at your machine:
+
+```bash
+curl -X PUT http://localhost:8090/admin/settings \
+  -H 'Content-Type: application/json' \
+  -d '{"settleUrl": "http://host.docker.internal:8080"}'
+```
+
+`host.docker.internal` works in Docker Desktop. On Linux, use your machine's address on the Docker network.
+
+## Looking at the database
+
+```bash
+psql -h localhost -p 5433 -U settle settle    # password: settle
+```
+
+```sql
+SET search_path = settle;
+SELECT id, state, amount, rejection_reason FROM payment ORDER BY created_at DESC LIMIT 10;
+SELECT payment_id, from_state, to_state, cause FROM payment_transition ORDER BY id DESC LIMIT 20;
+```
+
+## Configuration
+
+### Ports used by Compose
+
+| Variable | Default | What it moves |
+|---|---|---|
+| `SETTLE_PORT` | `8080` | Settle |
+| `SETTLE_DB_PORT` | `5433` | PostgreSQL. Not 5432, so that it does not clash with one already installed |
+| `SIM_BANK_A_PORT` | `8090` | Simulated Bank A |
+
+```bash
+SETTLE_DB_PORT=55432 SETTLE_PORT=8081 docker compose up --build
+SETTLE_URL=http://localhost:8081 ./scripts/demo.sh
+```
+
+### Settle
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `SETTLE_DB_URL` | `jdbc:postgresql://localhost:5433/settle?currentSchema=settle` | Database connection |
+| `SETTLE_DB_USER`, `SETTLE_DB_PASSWORD` | `settle_app` | The application's own role, which cannot edit history |
+| `SETTLE_DB_OWNER`, `SETTLE_DB_OWNER_PASSWORD` | `settle` | The schema owner, used only for migrations |
+| `SETTLE_SIMA_URL` | `http://localhost:8090` | Where Simulated Bank A listens |
+| `SETTLE_INSTRUCTION_LIFETIME` | `20s` | How long an instruction may be processed after it is created |
+| `SETTLE_REPORT_DEADLINE` | `30s` | How long to wait for a report before asking |
+
+The remaining settings, for retries and enquiries, are commented in `settle-core/src/main/resources/application.yaml`.
+
+### Simulated bank
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `SIM_BANK_CODE` | `SIMA` | The bank's code |
+| `SIM_SETTLE_URL` | `http://localhost:8080` | Where it sends status reports |
+| `SIM_REPORT_DELAY` | `100ms` (`1s` in Compose) | How long after an instruction it reports |
+| `SIM_JOURNAL` | empty (set in Compose) | File that keeps its books across restarts. Empty means memory only |
+
+## Previewing this documentation
+
+The site is built from `docs/` with [MkDocs](https://www.mkdocs.org) and the Material theme.
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+mkdocs serve    # http://127.0.0.1:8000
+```
+
+`site/` is generated and not tracked. Edit `docs/`, never `site/`. A new page needs a line under `nav` in `mkdocs.yml`.
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+|---|---|
+| `failed to bind host port … address already in use` | Another program has that port. Choose another with the variables above |
+| Tests fail with "Could not find a valid Docker environment" | Docker is not running |
+| The build stops on the Java version | It needs JDK 25. Check `java -version` and `JAVA_HOME` |
+| Payments to `SIMA` stay `UNKNOWN` | Settle cannot reach the simulated bank, or the bank was told to fail. `curl -X PUT http://localhost:8090/admin/behaviour -H 'Content-Type: application/json' -d '{}'` restores it |
+| Start-up fails after changing `clock-skew-margin` or `claim-lease` | Both must be long enough for one request to the bank. See [Outbox settings](design/outbox.md#settings) |
+| You want to start again with empty books | `docker compose down -v` deletes the database and the bank's journal |

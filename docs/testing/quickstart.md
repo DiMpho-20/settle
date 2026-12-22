@@ -1,0 +1,53 @@
+# Testing quickstart
+
+The short version, for anyone adding a feature: **a feature is not done until a test would fail without it, and `./mvnw verify` is green.** The full story is in the [testing strategy](strategy.md).
+
+## 1. Add a test
+
+| You changed | Put the test in |
+|---|---|
+| The ledger, payments, outbox or API | `settle-core/src/test/java/dev/settle/core/`, in the matching package |
+| The simulated bank | `participant-simulator/src/test/java/` |
+| A message between banks | `settle-messages/src/test/java/` |
+
+Annotate a test that needs the database with `@IntegrationTest`. It gets a real PostgreSQL, and the invariant checker runs after each test method, so a test that leaves broken books fails even if its own assertions pass.
+
+Cover what should happen, and what should be refused.
+
+## 2. Run it
+
+From the repository root, with Docker running:
+
+```bash
+# one test class, while you work on it
+./mvnw -pl settle-core -am test -Dtest=LedgerTest -Dsurefire.failIfNoSpecifiedTests=false
+
+# everything, before you push
+./mvnw verify
+```
+
+## 3. Check that the test can fail
+
+Break the rule on purpose, for example by removing a lock or a condition, and run the test again. If it still passes, it proves nothing yet. Put the code back afterwards.
+
+## 4. Update the mapping
+
+If the test covers an invariant, add it to the [invariant-to-test mapping](strategy.md#invariant-to-test-mapping).
+
+## Replaying a random test
+
+Property tests print their seed. Run the same case again with:
+
+```bash
+./mvnw verify -Dsettle.seed=<seed>
+```
+
+## The concurrency benchmark
+
+It takes longer, so it is not part of `verify`:
+
+```bash
+./mvnw -pl settle-core test -Pbenchmark
+```
+
+The results so far are in the [concurrency experiment](../design/concurrency-experiments.md).
