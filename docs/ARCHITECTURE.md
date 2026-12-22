@@ -63,6 +63,7 @@ flowchart TB
 | **Reconciliation** | Matches participant statements against Settle's records, explains each match, queues exceptions | Auto-correct the ledger (corrections are explicit, audited entries) |
 | **Workers** | Background loops that claim work from PostgreSQL (`FOR UPDATE SKIP LOCKED`): outbox relay, timeout and enquiry sweeper, settlement scheduler | Hold state in memory that is not also in the database |
 | **Invariant checker** | Runs the SQL checks in [INVARIANTS.md](INVARIANTS.md) against any database, live or after tests | Modify data |
+| **Console** | Read-only views for the [operator console](design/operator-console.md), whose pages Settle serves itself | Change anything, or decide what is safe |
 | **Simulated banks** | Separate processes that hold their own small ledger of beneficiary accounts, respond to instructions and enquiries, emit statements, and misbehave on command (delay, duplicate, reorder, reject, time out, crash) | Share Settle's database |
 
 Workers run inside the core process at first. Because they only coordinate through PostgreSQL, they can be started as a separate process from the same codebase (a different profile) without design changes.
@@ -73,6 +74,7 @@ Workers run inside the core process at first. Because they only coordinate throu
 flowchart LR
     api --> payments
     api --> ops
+    api --> console[console: read-only views]
     payments --> ledger
     payments --> switch_api[switch: API]
     payments --> outbox
@@ -87,7 +89,7 @@ Rules (to be enforced by an architecture test):
 - Only `payments` and `settlement` may write ledger entries, and only through the ledger's public interface.
 - `switch` never touches ledger tables.
 - `outbox` stores and hands out events and knows nothing about payments or banks. The relay that acts on them lives in `payments`, because the result of a send is a payment transition.
-- No module reads another module's tables directly.
+- No module reads another module's tables directly. Two read-only exceptions look across all of them: the invariant checker, and `console`, whose views join payments with their deliveries and enquiries. Only the API uses `console` ([ADR-0010](adr/0010-operator-console-as-static-pages.md)).
 
 ## Payment flow (off-us, happy path)
 

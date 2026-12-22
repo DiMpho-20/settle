@@ -32,7 +32,7 @@ flowchart LR
 | **7. Invariant checker and chaos** | Proof under random failure | SQL invariant checker (CLI and post-test hook); fault points inside Settle; Toxiproxy scenarios; jqwik stateful properties; seeded chaos runner; nightly CI job | Chaos runs with recorded seeds end with zero violations; results published in README | 30 |
 | **8. Settlement and reconciliation** | Prove independent records agree | Settlement cycles and cut-off; net positions and settlement entries; camt.053-like statements from simulators; matching rules with reasons; exception queue | S1–S3 and V3 tests pass, including cut-off boundaries and injected mismatches; reruns post nothing | 35 |
 | **9. Observability and load** | Make behaviour visible and measured | Correlation ids end to end; metrics; OpenTelemetry tracing; load tests | Honest throughput and latency numbers published with hardware details | 20 |
-| **10. Extensions** | Depth where interest leads | Multi-currency and FX; account partitioning with consistency analysis; rules-based limits/fraud engine; minimal operator console | Each scoped and approved separately | — |
+| **10. Extensions** | Depth where interest leads | Multi-currency and FX; account partitioning with consistency analysis; rules-based limits/fraud engine; ~~minimal operator console~~ (built after Phase 6, see [ADR-0010](adr/0010-operator-console-as-static-pages.md)) | Each scoped and approved separately | — |
 
 ## Sprint plan
 
