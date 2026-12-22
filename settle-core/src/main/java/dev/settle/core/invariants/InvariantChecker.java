@@ -1,14 +1,16 @@
 package dev.settle.core.invariants;
 
-import java.util.ArrayList;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
  * Read-only SQL checks for the invariants in docs/INVARIANTS.md. Each query returns the rows that
  * violate its invariant, so an empty result means the invariant holds. Runs after every
- * integration test and can be run against a live database.
+ * integration test, at the end of every chaos run, and against a live database with
+ * {@link InvariantCheckCommand}.
  *
  * <p>L3 (append only) concerns history rather than current state, so it is verified by tests that
  * attempt mutations instead of by a query here.
@@ -186,18 +188,41 @@ public class InvariantChecker {
                        AND NOT EXISTS (SELECT 1 FROM payment p WHERE 'payment:' || p.id = je.reference)
                     """));
 
+    static final List<Check> LIVENESS_CHECKS = List.of(
+            new Check("V1", "payment has been in flight for too long", """
+                    SELECT 'payment ' || id || ' is ' || state || ' since ' || created_at
+                      FROM payment
+                     WHERE state IN ('RECEIVED', 'ACCEPTED', 'ROUTED', 'UNKNOWN')
+                       AND created_at <= now() - :limit * interval '1 millisecond'
+                    """),
+            new Check("V2", "message has been neither delivered nor given up on for too long", """
+                    SELECT 'event ' || id || ' for payment ' || payment_id || ', ' || attempts || ' attempt(s)'
+                      FROM outbox_event
+                     WHERE status = 'PENDING' AND created_at <= now() - :limit * interval '1 millisecond'
+                    """));
+
     private final JdbcClient jdbc;
 
     public InvariantChecker(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 
+    /** The safety invariants, which hold at every commit. */
     public List<Violation> check() {
-        List<Violation> violations = new ArrayList<>();
-        for (Check check : CHECKS) {
-            jdbc.sql(check.sql()).query(String.class).list().forEach(detail ->
-                    violations.add(new Violation(check.id(), check.description(), detail)));
-        }
-        return violations;
+        return CHECKS.stream().flatMap(check -> run(check, Map.of()).stream()).toList();
+    }
+
+    /**
+     * The liveness invariants: work that has been unfinished for longer than {@code limit}. A bank
+     * that is down makes these fail without anything being wrong in Settle, so choose a limit that
+     * leaves it time to come back.
+     */
+    public List<Violation> unfinishedFor(Duration limit) {
+        return LIVENESS_CHECKS.stream().flatMap(check -> run(check, Map.of("limit", limit.toMillis())).stream()).toList();
+    }
+
+    List<Violation> run(Check check, Map<String, Object> params) {
+        return jdbc.sql(check.sql()).params(params).query(String.class).list().stream()
+                .map(detail -> new Violation(check.id(), check.description(), detail)).toList();
     }
 }
