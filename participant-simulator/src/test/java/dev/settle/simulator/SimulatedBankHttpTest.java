@@ -31,12 +31,17 @@ class SimulatedBankHttpTest {
     RestClient http;
     HttpServer settleStub;
     final List<String> reports = new CopyOnWriteArrayList<>();
+    final List<String> sent = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     void setUp() throws IOException {
         settleStub = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         settleStub.createContext("/participants/SIMA/status-reports", exchange -> {
-            reports.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            String report = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            // A report from the previous test can still be on its way when this one starts.
+            if (sent.stream().anyMatch(report::contains)) {
+                reports.add(report);
+            }
             exchange.sendResponseHeaders(204, -1);
             exchange.close();
         });
@@ -181,8 +186,10 @@ class SimulatedBankHttpTest {
         assertThat(reports).hasSizeGreaterThanOrEqualTo(n);
     }
 
-    private static CreditTransferInstruction instruction(String account, String amount) {
-        return new CreditTransferInstruction("MSG-" + UUID.randomUUID(), Instant.now(), UUID.randomUUID().toString(),
+    private CreditTransferInstruction instruction(String account, String amount) {
+        String messageId = "MSG-" + UUID.randomUUID();
+        sent.add(messageId);
+        return new CreditTransferInstruction(messageId, Instant.now(), UUID.randomUUID().toString(),
                 amount, "ZAR", "Alice", "CUST-1", "SETTLE", "Bob", account, "SIMA", null,
                 Instant.now().plusSeconds(20));
     }
