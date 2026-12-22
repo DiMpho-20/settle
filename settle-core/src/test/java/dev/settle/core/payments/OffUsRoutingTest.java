@@ -25,7 +25,7 @@ class OffUsRoutingTest {
     static final Currency ZAR = Currency.getInstance("ZAR");
 
     @Autowired PaymentService payments;
-    @Autowired OffUsRouter router;
+    @Autowired InstructionRelay relay;
     @Autowired PaymentSwitch paymentSwitch;
     @Autowired InstructionLog instructions;
     @Autowired ParticipantRegistry participants;
@@ -117,11 +117,11 @@ class OffUsRoutingTest {
     }
 
     @Test
-    void routingIgnoresPaymentsThatAreNotAccepted() {
+    void aDeliveredInstructionIsNotSentAgain() {
         Payment payment = submit(100);
         Await.until(() -> state(payment) == PaymentState.ROUTED);
 
-        assertThat(router.route(payment.id())).isEmpty();
+        relay.poll();
         assertThat(bank.received()).hasSize(1);
     }
 

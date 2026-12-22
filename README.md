@@ -63,24 +63,26 @@ Simulated banks run as **separate processes** because failure between processes 
 - [Concurrency experiment](docs/design/concurrency-experiments.md): on one hot account with 32 concurrent writers, ordered row locks completed all 800 transfers, while REPEATABLE READ, SERIALIZABLE and optimistic versioning stayed correct but gave up on over 80% after five retries.
 - Twenty simultaneous requests with one Idempotency-Key create exactly one payment and one ledger entry.
 - Off-us payments run end to end against a separate simulated bank over HTTP: accepted payments clear, rejected ones are reversed back to the payer, and a status report delivered ten times at once is applied once. After every test the checker confirms each payment's state matches its ledger entries (P1, P4).
+- Settle is stopped between every two steps of sending an instruction and of applying a report. Each time nothing is lost and the money moves once (M1, M2, P1).
 - Twelve failure scenarios run Settle against a misbehaving bank and compare both sides' books: lost instructions, lost answers, late arrivals, duplicate, reordered and contradictory reports, and a bank that crashes before or after crediting. Each payment ends in one correct outcome, and no timeout causes a refund (P5).
 
 This section will grow to hold the invariant test results, chaos run summaries (with seeds) and load test numbers (with the hardware they ran on) as each phase lands.
 
 ## Status
 
-**Sprint 4: the other bank fails, and the money stays right.** Working today:
+**Sprint 5: Settle itself crashes, and nothing accepted is lost.** Working today:
 
 - A double-entry ledger with database-enforced invariants (balanced, single-currency, append-only entries; overdraft floors) and provable cached balances.
 - Safe concurrent transfers on hot accounts using ordered row locks, with automatic retries of deadlocks and serialization failures.
 - An idempotent payments API: retries never move money twice, including simultaneous duplicates.
 - On-us payments complete in one transaction. Off-us payments follow a state machine (`ACCEPTED → ROUTED → CLEARED`, or `REVERSED` if the beneficiary bank rejects them). The switch sends each instruction with a stable message id and records every delivery attempt; status reports are applied exactly once.
+- A transactional outbox: the instruction to send commits together with the payment. A relay delivers it at least once, retries with growing delays under the same message id, and keeps what it gives up on as dead letters.
 - Payments whose outcome is unknown stay `UNKNOWN` until the beneficiary bank gives evidence. Settle asks with status enquiries and refunds only when the instruction was rejected or can no longer arrive.
 - A simulated participant bank that runs as its own service and loses, delays, duplicates, reorders, rejects, contradicts or crashes on request.
-- Operator endpoints for unresolved payments and contradictory reports.
+- Operator endpoints for unresolved payments, dead letters and contradictory reports, with a few safe repair actions that record who did what and why.
 - An invariant checker that runs after every integration test, covering the ledger and payment lifecycle.
 
-Known gap, on purpose: a crash between accepting a payment and storing its instruction leaves it `ACCEPTED` with nothing sent, and lost instructions are refunded rather than resent. Such payments are visible to operators; Phase 6 closes the gap with an outbox ([failure handling](docs/design/failure-handling.md)). Settlement and reconciliation come later. See the [roadmap](docs/ROADMAP.md).
+Not there yet: random fault injection (Phase 7), and settlement and reconciliation (Phase 8). Operator endpoints have no authentication. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/ROADMAP.md).
 
 ## Documentation
 
@@ -113,6 +115,6 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh   # point the demo at the new
 
 Running settle-core from your IDE instead of Docker? Start only the database with `docker compose up postgres`; the application's default connection string points at `localhost:5433`.
 
-With the stack running, `./scripts/demo.sh` creates synthetic accounts, makes a payment, retries it, reuses the key with a different amount and attempts an overdraft. It then pays an account at Simulated Bank A, which clears, and an account that bank does not have, which is reversed back to the payer. It prints what happens at each step. `./scripts/demo-failures.sh` then makes the bank lose an answer, lose an instruction and crash, and shows how each payment is resolved. The API is documented at http://localhost:8080/swagger-ui.html.
+With the stack running, `./scripts/demo.sh` creates synthetic accounts, makes a payment, retries it, reuses the key with a different amount and attempts an overdraft. It then pays an account at Simulated Bank A, which clears, and an account that bank does not have, which is reversed back to the payer. It prints what happens at each step. `./scripts/demo-failures.sh` then makes the bank lose an answer, lose instructions and crash, and shows how each payment is resolved. The API is documented at http://localhost:8080/swagger-ui.html.
 
 Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`. The concurrency benchmark runs with `./mvnw -pl settle-core test -Pbenchmark`.

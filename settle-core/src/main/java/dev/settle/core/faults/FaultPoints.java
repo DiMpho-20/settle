@@ -1,0 +1,28 @@
+package dev.settle.core.faults;
+
+import org.springframework.stereotype.Component;
+
+/**
+ * Named places between two steps where a test can stop the application as if it had crashed.
+ * This implementation does nothing; tests replace it.
+ */
+@Component
+public class FaultPoints {
+
+    public enum Point {
+        /** The payment is accepted but the transaction has not committed. */
+        BEFORE_ACCEPT_COMMIT,
+        /** The payment is accepted and committed; nothing has been sent. */
+        AFTER_ACCEPT_COMMIT,
+        /** The relay holds the claim and is about to send. */
+        BEFORE_SEND,
+        /** The bank has answered; nothing about the answer is recorded. */
+        AFTER_SEND,
+        /** The attempt is recorded; the payment and the outbox event are not updated. */
+        AFTER_ATTEMPT_RECORDED,
+        /** A status report's entries are posted; its transaction has not committed. */
+        BEFORE_REPORT_COMMIT
+    }
+
+    public void reach(Point point) {}
+}

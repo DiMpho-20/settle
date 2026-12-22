@@ -1,6 +1,8 @@
 package dev.settle.core.paymentswitch;
 
+import dev.settle.core.faults.FaultPoints;
 import dev.settle.messages.CreditTransferInstruction;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -26,14 +28,19 @@ public class PaymentSwitch {
     private final InboundMessageLog inbound;
     private final ParticipantClient client;
     private final JsonMapper json;
+    private final SwitchProperties properties;
+    private final FaultPoints faults;
 
     public PaymentSwitch(ParticipantRegistry participants, InstructionLog instructions,
-                         InboundMessageLog inbound, ParticipantClient client, JsonMapper json) {
+                         InboundMessageLog inbound, ParticipantClient client, JsonMapper json,
+                         SwitchProperties properties, FaultPoints faults) {
         this.participants = participants;
         this.instructions = instructions;
         this.inbound = inbound;
         this.client = client;
         this.json = json;
+        this.properties = properties;
+        this.faults = faults;
     }
 
     /**
@@ -52,6 +59,7 @@ public class PaymentSwitch {
                     json.writeValueAsString(instruction), instruction.expiryDateTime()));
         });
         DeliveryResult result = client.send(participant, stored.messageId(), stored.payload());
+        faults.reach(FaultPoints.Point.AFTER_SEND);
         instructions.recordAttempt(result);
         if (result.delivered()) {
             log.info("Instruction {} for payment {} delivered to {}", stored.messageId(), paymentId, participantCode);
@@ -77,6 +85,11 @@ public class PaymentSwitch {
                     stored.participantCode(), result.outcome(), result.detail());
             return result;
         });
+    }
+
+    /** The longest one send or enquiry can take. */
+    public Duration requestTimeout() {
+        return properties.requestTimeout();
     }
 
     public boolean hasInstruction(UUID paymentId) {

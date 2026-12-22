@@ -18,9 +18,9 @@ Status: **draft for review**. Wording will tighten as each phase is designed.
 | **P2 Idempotent requests** | One idempotency key maps to at most one payment. Same key and same fingerprint returns the original response; same key and different fingerprint is rejected | Unique key; stored fingerprint and response | API idempotency tests, including concurrent duplicates |
 | **P3 Legal transitions** | Every payment transition is in the allowed set; terminal states never change | State machine; conditional `UPDATE … WHERE state = :expected` | Invariant checker over the transition log; state-machine unit tests; property tests with random event orders |
 | **P4 Ledger matches lifecycle** | The ledger effects of a payment match its state (e.g. `ACCEPTED`/`ROUTED`/`UNKNOWN` ⇒ funds in transit; `REVERSED` ⇒ net effect on the customer is zero) | Ledger writes and transitions in one transaction | Invariant checker |
-| **P5 No outcome without evidence** | A payment is `CLEARED` only on an acceptance from the beneficiary's bank. It is `REVERSED` only on that bank's rejection, or on its statement, given after the instruction expired, that it never received it. Silence is never evidence | Resolver conditions ([ADR-0009](adr/0009-refund-only-on-evidence.md)); evidence stored with each payment | Invariant checker; failure scenario tests |
-| **M1 Atomic intent** | Any state change that requires an outgoing message commits an outbox event in the same transaction | Same transaction | Crash-injection tests |
-| **M2 Inbound deduplication** | Processing the same inbound message id twice has no additional effect | Unique message id recorded before processing | Duplicate-delivery tests |
+| **P5 No outcome without evidence** | A payment is `CLEARED` only on an acceptance from the beneficiary's bank. It is `REVERSED` only on that bank's rejection, or on its statement, given after the instruction expired, that it never received it. Silence is never evidence. The only other way is an operator's recorded decision, possible once the instruction can no longer arrive | Resolver and repair conditions ([ADR-0009](adr/0009-refund-only-on-evidence.md)); evidence stored with each payment | Invariant checker; failure scenario tests |
+| **M1 Atomic intent** | Any state change that requires an outgoing message commits an outbox event in the same transaction | Same transaction; deferred constraint trigger refuses an accepted off-us payment without an event | Invariant checker; crash-injection tests |
+| **M2 Inbound deduplication** | Processing the same inbound message id twice has no additional effect | Unique message id recorded in the transaction that applies it | Invariant checker (at most one final report applied per payment); duplicate-delivery and crash-injection tests |
 | **S1 Settlement nets to zero** | For a cycle, the net positions across all participants and the home institution sum to zero | Computation; checker | Settlement tests |
 | **S2 Settle once** | Each cycle has at most one settlement entry; rerunning settlement produces no new postings | Unique constraint on cycle; idempotent job | Rerun tests |
 | **S3 Cut-off membership** | Each cleared payment belongs to exactly one settlement cycle, determined by its clearing time and cut-off | Deterministic assignment | Boundary tests at cut-off |
@@ -30,7 +30,7 @@ Status: **draft for review**. Wording will tighten as each phase is designed.
 | ID | Invariant | Verified by |
 |---|---|---|
 | **V1 No stuck payments** | Every non-terminal payment reaches a terminal state within a bounded time after faults stop | Chaos runs end with a quiescence phase, then check no non-terminal payments older than the bound |
-| **V2 No lost messages** | Every outbox event is eventually delivered or dead-lettered; dead letters are visible to operators | Checker counts undelivered events past deadline |
+| **V2 No lost messages** | Every outbox event is eventually delivered or dead-lettered; dead letters are visible to operators | Retry and dead-letter tests; under random failure in Phase 7 |
 | **V3 Full reconciliation** | After a cycle is reconciled, every Settle record and every statement line is matched or raised as an exception | Reconciliation tests with injected mismatches |
 
 ## Observability requirement

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes the simulated bank fail on purpose and shows how each payment ends, against a running
-# stack (docker compose up). Takes about a minute. Simulation only: accounts and money are synthetic.
+# stack (docker compose up). Takes about a minute and a half. Simulation only: accounts and money are synthetic.
 set -euo pipefail
 
 BASE="${SETTLE_URL:-http://localhost:8080}"
@@ -51,7 +51,16 @@ watch_payment "$(pay 10.00)"
 echo "   Settle asked instead of guessing. Carol now has $(bank_balance) cents."
 
 echo
-echo "== 2. The instruction is lost on the way (about 25 seconds: Settle waits until it can no longer arrive)"
+echo "== 2. The first instruction is lost, then the network recovers"
+behave '{"instructionFault":"LOSE"}'
+PAYMENT=$(pay 15.00)
+sleep 3
+behave '{}'
+watch_payment "$PAYMENT"
+echo "   Settle sent the same instruction again. Carol now has $(bank_balance) cents."
+
+echo
+echo "== 3. Every instruction is lost (about 25 seconds: Settle waits until none can arrive any more)"
 behave '{"instructionFault":"LOSE"}'
 PAYMENT=$(pay 20.00)
 sleep 5
@@ -59,9 +68,11 @@ echo "   What an operator sees meanwhile:"
 curl -fsS "$BASE/ops/unresolved-payments?olderThanSeconds=0" | tr '{' '\n' | grep "$PAYMENT" | sed 's/^/   /'
 watch_payment "$PAYMENT"
 echo "   Alice was refunded once. Carol still has $(bank_balance) cents."
+echo "   What Settle gave up sending:"
+curl -fsS "$BASE/ops/dead-letters" | tr '{' '\n' | grep "$PAYMENT" | sed 's/^/   /'
 
 echo
-echo "== 3. The bank credits Carol and crashes before it can tell anyone"
+echo "== 4. The bank credits Carol and crashes before it can tell anyone"
 behave '{"instructionFault":"CRASH_AFTER_PROCESSING"}'
 PAYMENT=$(pay 30.00)
 sleep 1

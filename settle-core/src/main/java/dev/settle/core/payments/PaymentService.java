@@ -1,6 +1,7 @@
 package dev.settle.core.payments;
 
 import dev.settle.core.db.TransactionRunner;
+import dev.settle.core.faults.FaultPoints;
 import dev.settle.core.ledger.Account;
 import dev.settle.core.ledger.AccountId;
 import dev.settle.core.ledger.AccountType;
@@ -8,6 +9,7 @@ import dev.settle.core.ledger.JournalEntryRequest;
 import dev.settle.core.ledger.Ledger;
 import dev.settle.core.ledger.LedgerException;
 import dev.settle.core.ledger.PostingResult;
+import dev.settle.core.outbox.Outbox;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import java.time.Clock;
 import java.util.Optional;
@@ -21,7 +23,7 @@ import org.springframework.stereotype.Service;
  *   <li><b>On-us</b>: in one transaction the payment is recorded, the transfer posted, and the
  *       payment moves to COMPLETED, or to REJECTED with no ledger effect if funds are short.
  *   <li><b>Off-us</b>: in one transaction the payment is recorded and the payer's funds move to
- *       the in-transit account (ACCEPTED). Routing to the beneficiary's bank starts after commit ({@link OffUsRouter}).
+ *       the in-transit account (ACCEPTED), and the outbox event that sends it is stored. Routing to the beneficiary's bank starts after commit ({@link InstructionRelay}).
  * </ul>
  */
 @Service
@@ -36,19 +38,24 @@ public class PaymentService {
     private final InternalAccounts internalAccounts;
     private final ParticipantRegistry participants;
     private final TransactionRunner tx;
-    private final OffUsRouter router;
+    private final Outbox outbox;
+    private final InstructionRelay relay;
+    private final FaultPoints faults;
     private final ResolutionProperties resolution;
     private final Clock clock;
 
     public PaymentService(PaymentRepository payments, Ledger ledger, InternalAccounts internalAccounts,
-                          ParticipantRegistry participants, TransactionRunner tx, OffUsRouter router,
+                          ParticipantRegistry participants, TransactionRunner tx, Outbox outbox,
+                          InstructionRelay relay, FaultPoints faults,
                           ResolutionProperties resolution, Clock clock) {
         this.payments = payments;
         this.ledger = ledger;
         this.internalAccounts = internalAccounts;
         this.participants = participants;
         this.tx = tx;
-        this.router = router;
+        this.outbox = outbox;
+        this.relay = relay;
+        this.faults = faults;
         this.resolution = resolution;
         this.clock = clock;
     }
@@ -99,7 +106,9 @@ public class PaymentService {
             record(id, result, PaymentState.ACCEPTED, "funds moved to in-transit");
             Payment payment = payments.find(id).orElseThrow();
             if (payment.state() == PaymentState.ACCEPTED) {
-                router.routeAfterCommit(id);
+                outbox.append(id, clock.instant());
+                relay.sendAfterCommit(id);
+                faults.reach(FaultPoints.Point.BEFORE_ACCEPT_COMMIT);
             }
             return payment;
         });

@@ -75,10 +75,10 @@ flowchart LR
     api --> ops
     payments --> ledger
     payments --> switch_api[switch: API]
+    payments --> outbox
     settlement --> ledger
     reconciliation --> ledger
     reconciliation --> payments_query[payments: read model]
-    outbox --> switch_api
 ```
 
 Rules (to be enforced by an architecture test):
@@ -86,6 +86,7 @@ Rules (to be enforced by an architecture test):
 - `ledger` depends on nothing else in Settle.
 - Only `payments` and `settlement` may write ledger entries, and only through the ledger's public interface.
 - `switch` never touches ledger tables.
+- `outbox` stores and hands out events and knows nothing about payments or banks. The relay that acts on them lives in `payments`, because the result of a send is a payment transition.
 - No module reads another module's tables directly.
 
 ## Payment flow (off-us, happy path)
@@ -114,7 +115,7 @@ sequenceDiagram
     R->>S: Send instruction
     S->>B: pacs.008-like instruction (attempt n)
     B-->>S: 202 received
-    S->>P: ACCEPTED → ROUTED (attempt recorded)
+    R->>P: ACCEPTED → ROUTED, event delivered (one DB transaction)
     B->>API: pacs.002-like status report (ACCEPTED)
     API->>P: Apply report (deduplicated by message id)
     Note over P,L: One DB transaction
@@ -132,14 +133,14 @@ Each failure below has a defined response. The full list, with tests, is in [TES
 |---|---|
 | Client retries the same request | Idempotency key returns the original response; no new payment or entry |
 | Two concurrent requests with the same key | Unique constraint lets one win; the other gets `409 in progress` and retries later |
-| Process crashes after commit, before sending | Outbox row is still there; the relay sends it after restart |
+| Process crashes after commit, before sending | Outbox row is still there; the relay sends it after restart ([design](design/outbox.md)) |
 | Process crashes before commit | Nothing happened; the client's retry creates the payment once |
-| Participant times out, drops the connection or returns an error | Payment → `UNKNOWN`; the resolver sends status enquiries and acts only on evidence. Never reverse on timeout alone ([design](design/failure-handling.md)) |
+| Participant times out, drops the connection or returns an error | Payment → `UNKNOWN`; the relay resends the same instruction until it expires, and the resolver sends status enquiries and acts only on evidence. Never reverse on timeout alone ([design](design/failure-handling.md)) |
 | Participant sends the same report twice | Inbound message id dedup; the second is acknowledged with no effect |
 | Reports arrive out of order | State machine rejects illegal transitions; late reports for terminal payments are recorded and ignored, and flagged as conflicts if they contradict the outcome |
 | Participant definitively rejects | Explicit reversal entry: debit in-transit, credit customer; payment → `REVERSED` |
 | Serialization failure or deadlock | Transaction retried with bounded backoff; lock ordering minimises deadlocks |
-| Message cannot be delivered after N attempts | Event moves to dead letter; operator repair action is itself audited |
+| Message cannot be delivered after N attempts or before it expires | Event moves to dead letter; operator repair action is itself audited |
 
 ## Deployment view
 

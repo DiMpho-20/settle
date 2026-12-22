@@ -18,8 +18,9 @@ sequenceDiagram
     Note over API,L: Transaction 1 (with the idempotency key)
     API->>P: RECEIVED → ACCEPTED
     P->>L: PAYMENT_ACCEPTED: debit payer, credit in-transit
+    P->>P: Outbox event: send the instruction
     API-->>C: 202 Accepted (state ACCEPTED)
-    Note over S: After commit
+    Note over S: After commit, the outbox relay claims the event
     S->>S: Transaction 2: store instruction (stable message id)
     S->>B: POST /instructions (pacs.008-like), attempt recorded
     B-->>S: 202 received
@@ -85,11 +86,11 @@ JSON, structured after a small subset of ISO 20022. Field names follow the ISO e
 
 Status and reason codes are taken from the ISO 20022 external code sets; real schemes use more of them and attach scheme-specific rules.
 
-## Known gap until Phase 6
+## Crashes and failed sends
 
-Transactions 1 and 2–3 are separate. If Settle crashes after transaction 1 commits but before the instruction is sent, the payment stays `ACCEPTED` with the payer's money in transit and nothing tells the beneficiary bank. Such a payment is listed as unresolved. Phase 6 closes the gap with a transactional outbox written in transaction 1.
+Transactions 1 and 2–3 are separate, so a crash can fall between them. The outbox event written in transaction 1 survives it, and the relay sends the instruction afterwards ([outbox.md](outbox.md)).
 
-A send that fails is a different case: the instruction is stored, so its outcome can be asked about. The payment moves to `UNKNOWN` and is resolved as described in [failure-handling.md](failure-handling.md). It is not resent.
+If a send fails, the payment moves to `UNKNOWN`. Settle resends the same instruction until it expires, and asks the bank about it ([failure-handling.md](failure-handling.md)).
 
 ## Ordering and duplicates
 

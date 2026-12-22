@@ -106,7 +106,7 @@ public class InvariantChecker {
                      WHERE log.to_state IS DISTINCT FROM p.state
                     """),
             // Reports recorded before V10 have no reported_status and are taken as evidence.
-            new Check("P5", "payment has a final outcome without evidence from the beneficiary bank", """
+            new Check("P5", "payment has a final outcome without evidence from the beneficiary bank or an operator", """
                     SELECT 'payment ' || p.id || ' is ' || p.state
                       FROM payment p
                      WHERE p.state IN ('CLEARED', 'SETTLED', 'REVERSED')
@@ -124,6 +124,29 @@ public class InvariantChecker {
                                                    WHERE d.message_id = i.message_id AND d.outcome = 'DELIVERED')
                                   AND NOT EXISTS (SELECT 1 FROM inbound_message m
                                                    WHERE m.payment_id = p.id AND m.outcome = 'APPLIED')))
+                       AND NOT EXISTS (
+                               SELECT 1 FROM operator_action o
+                                WHERE o.payment_id = p.id
+                                  AND o.action = CASE WHEN p.state = 'REVERSED' THEN 'REVERSE' ELSE 'CLEAR' END)
+                    """),
+            new Check("M1", "accepted off-us payment has no outbox event to send it", """
+                    SELECT 'payment ' || p.id || ' is ' || p.state
+                      FROM payment p
+                     WHERE p.creditor_agent IS NOT NULL AND p.state NOT IN ('RECEIVED', 'REJECTED')
+                       AND NOT EXISTS (SELECT 1 FROM outbox_event e
+                                        WHERE e.payment_id = p.id AND e.event_type = 'SEND_INSTRUCTION')
+                    """),
+            new Check("M1", "instruction exists for a payment that was never accepted", """
+                    SELECT 'instruction ' || i.message_id || ' for payment ' || p.id || ', ' || p.state
+                      FROM payment_instruction i JOIN payment p ON p.id = i.payment_id
+                     WHERE p.state IN ('RECEIVED', 'REJECTED', 'COMPLETED')
+                    """),
+            new Check("M2", "payment had more than one final report applied", """
+                    SELECT 'payment ' || payment_id || ': ' || count(*)
+                      FROM inbound_message
+                     WHERE outcome = 'APPLIED' AND coalesce(reported_status, '') <> 'PDNG'
+                     GROUP BY payment_id
+                    HAVING count(*) > 1
                     """),
             // The entries each state implies (types sorted). SETTLED gains settlement entries in Phase 8.
             new Check("P4", "payment state does not match its ledger entries", """

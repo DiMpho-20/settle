@@ -36,15 +36,21 @@ class ArchitectureTest {
             .that().resideInAPackage("dev.settle.core.payments..")
             .should().onlyDependOnClassesThat()
             .resideInAnyPackage("dev.settle.core.payments..", "dev.settle.core.ledger..", "dev.settle.core.db..",
-                    "dev.settle.core.paymentswitch..", "dev.settle.messages..", "java..", "org.springframework..",
-                    "org.slf4j..", "tools.jackson..");
+                    "dev.settle.core.paymentswitch..", "dev.settle.core.outbox..", "dev.settle.core.faults..",
+                    "dev.settle.messages..", "java..", "org.springframework..", "org.slf4j..", "tools.jackson..");
 
     @ArchTest
     static final ArchRule switchNeverTouchesLedgerOrPayments = classes()
             .that().resideInAPackage("dev.settle.core.paymentswitch..")
             .should().onlyDependOnClassesThat()
-            .resideInAnyPackage("dev.settle.core.paymentswitch..", "dev.settle.core.db..", "dev.settle.messages..",
-                    "java..", "org.springframework..", "org.slf4j..", "tools.jackson..");
+            .resideInAnyPackage("dev.settle.core.paymentswitch..", "dev.settle.core.db..", "dev.settle.core.faults..",
+                    "dev.settle.messages..", "java..", "org.springframework..", "org.slf4j..", "tools.jackson..");
+
+    @ArchTest
+    static final ArchRule outboxDoesNotKnowWhatItCarries = classes()
+            .that().resideInAnyPackage("dev.settle.core.outbox..", "dev.settle.core.faults..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.outbox..", "dev.settle.core.faults..", "java..", "org.springframework..");
 
     @ArchTest
     static final ArchRule idempotencyKnowsNothingAboutPayments = classes()

@@ -7,11 +7,13 @@ import dev.settle.core.support.Await;
 import dev.settle.core.support.IntegrationTest;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
 @IntegrationTest
@@ -53,6 +55,24 @@ class OperationsApiTest {
     void negativeAgeIs400() {
         assertThat(http.get().uri("/ops/unresolved-payments?olderThanSeconds=-1").retrieve().toBodilessEntity()
                 .getStatusCode().value()).isEqualTo(400);
+    }
+
+    @Test
+    void repairNeedsANameAndAReasonAndASafeMoment() {
+        String payment = (String) settle.payOffUs(settle.openAccount("10.00"), "OPSTEST", "X-1", "Bob", "4.00").get("id");
+        Await.until(() -> "UNKNOWN".equals(settle.paymentState(payment)));
+
+        assertThat(resolve(payment, Map.of("outcome", "REVERSED", "operator", "thandi"))).isEqualTo(422);
+        assertThat(resolve(payment, Map.of("operator", "thandi", "reason", "r"))).isEqualTo(400);
+        assertThat(resolve(payment, Map.of("outcome", "REVERSED", "operator", "thandi", "reason", "r"))).isEqualTo(409);
+        assertThat(resolve(UUID.randomUUID().toString(),
+                Map.of("outcome", "REVERSED", "operator", "thandi", "reason", "r"))).isEqualTo(404);
+        assertThat(settle.paymentState(payment)).isEqualTo("UNKNOWN");
+    }
+
+    private int resolve(String payment, Map<String, Object> body) {
+        return http.post().uri("/ops/payments/{id}/resolution", payment).contentType(MediaType.APPLICATION_JSON)
+                .body(body).retrieve().toBodilessEntity().getStatusCode().value();
     }
 
     @SuppressWarnings("unchecked")

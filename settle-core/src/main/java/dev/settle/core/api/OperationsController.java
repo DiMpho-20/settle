@@ -1,18 +1,27 @@
 package dev.settle.core.api;
 
+import dev.settle.core.payments.OperatorAction;
+import dev.settle.core.payments.OperatorAction.Justification;
+import dev.settle.core.payments.PaymentRepairs;
+import dev.settle.core.payments.PaymentRepairs.Resolution;
 import dev.settle.core.payments.UnresolvedPayment;
 import dev.settle.core.payments.UnresolvedPayments;
-import dev.settle.core.paymentswitch.InboundMessageLog;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Read-only views for operators: what is stuck, and what other banks contradict. */
+/**
+ * For operators: what is stuck, what was given up on, what other banks contradict, and the few
+ * actions that are safe to take about it. Contract: docs/design/outbox.md.
+ */
 @RestController
 @RequestMapping("/ops")
 class OperationsController {
@@ -34,12 +43,45 @@ class OperationsController {
         }
     }
 
-    private final UnresolvedPayments unresolved;
-    private final InboundMessageLog inbound;
+    record DeadLetter(long eventId, UUID paymentId, String paymentState, int attempts, String error, Instant createdAt,
+                      Instant diedAt) {
 
-    OperationsController(UnresolvedPayments unresolved, InboundMessageLog inbound) {
+        static DeadLetter from(PaymentRepairs.DeadLetter letter) {
+            var event = letter.event();
+            return new DeadLetter(event.id(), event.paymentId(), letter.paymentState().name(), event.attempts(),
+                    event.lastError(), event.createdAt(), event.finishedAt());
+        }
+    }
+
+    record ConflictingReport(String messageId, UUID paymentId, String bankCode, String reportedStatus, String detail,
+                             Instant receivedAt, String reviewedBy, String review) {
+
+        static ConflictingReport from(PaymentRepairs.ReportConflict conflict) {
+            var report = conflict.report();
+            var review = conflict.review();
+            return new ConflictingReport(report.messageId(), report.paymentId(), report.participantCode(),
+                    report.reportedStatus(), report.detail(), report.receivedAt(),
+                    review == null ? null : review.operator(), review == null ? null : review.reason());
+        }
+    }
+
+    record ActionRequest(String operator, String reason) {
+
+        Justification justification() {
+            return new Justification(operator, reason);
+        }
+    }
+
+    record ResolutionRequest(Resolution outcome, String operator, String reason) {}
+
+    record Queued(long eventId, String status) {}
+
+    private final UnresolvedPayments unresolved;
+    private final PaymentRepairs repairs;
+
+    OperationsController(UnresolvedPayments unresolved, PaymentRepairs repairs) {
         this.unresolved = unresolved;
-        this.inbound = inbound;
+        this.repairs = repairs;
     }
 
     /** In-flight payments at least {@code olderThanSeconds} old, oldest first (at most 100). */
@@ -51,9 +93,46 @@ class OperationsController {
         return unresolved.olderThan(Duration.ofSeconds(olderThanSeconds), MAX_ROWS).stream().map(Unresolved::from).toList();
     }
 
+    /** Instructions Settle stopped trying to deliver, newest first (at most 100). */
+    @GetMapping("/dead-letters")
+    List<DeadLetter> deadLetters() {
+        return repairs.deadLetters(MAX_ROWS).stream().map(DeadLetter::from).toList();
+    }
+
+    /** Queues a dead letter again. 409 if that could not help or would not be safe. */
+    @PostMapping("/dead-letters/{eventId}/retry")
+    Queued retry(@PathVariable long eventId, @RequestBody ActionRequest request) {
+        return repairs.retryDelivery(eventId, request.justification())
+                .map(event -> new Queued(event.id(), event.status().name()))
+                .orElseThrow(() -> new NotFoundException("no outbox event " + eventId));
+    }
+
+    /** Ends an UNKNOWN payment on the operator's word. 409 while its instruction could still arrive. */
+    @PostMapping("/payments/{id}/resolution")
+    PaymentResponse resolve(@PathVariable UUID id, @RequestBody ResolutionRequest request) {
+        if (request.outcome() == null) {
+            throw new BadRequestException("outcome must be CLEARED or REVERSED");
+        }
+        return repairs.resolve(id, request.outcome(), new Justification(request.operator(), request.reason()))
+                .map(PaymentResponse::from)
+                .orElseThrow(() -> new NotFoundException("No payment " + id));
+    }
+
+    @GetMapping("/payments/{id}/actions")
+    List<OperatorAction> actions(@PathVariable UUID id) {
+        return repairs.actionsOn(id);
+    }
+
     /** Status reports that contradicted a payment's final outcome, newest first (at most 100). */
     @GetMapping("/conflicting-reports")
-    List<InboundMessageLog.Conflict> conflictingReports() {
-        return inbound.conflicts(MAX_ROWS);
+    List<ConflictingReport> conflictingReports() {
+        return repairs.conflicts(MAX_ROWS).stream().map(ConflictingReport::from).toList();
+    }
+
+    /** Records that someone has dealt with a contradictory report. Moves no money. */
+    @PostMapping("/conflicting-reports/{messageId}/review")
+    OperatorAction review(@PathVariable String messageId, @RequestBody ActionRequest request) {
+        return repairs.reviewConflict(messageId, request.justification())
+                .orElseThrow(() -> new NotFoundException("no conflicting report " + messageId));
     }
 }
