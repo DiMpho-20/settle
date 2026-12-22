@@ -50,6 +50,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.CONFLICT, "repair-not-allowed", e.getMessage());
     }
 
+    @ExceptionHandler(BankUnavailableException.class)
+    ProblemDetail bankUnavailable(BankUnavailableException e) {
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, "bank-unavailable", e.getMessage());
+    }
+
     @ExceptionHandler(NotFoundException.class)
     ProblemDetail notFound(NotFoundException e) {
         return problem(HttpStatus.NOT_FOUND, "not-found", e.getMessage());

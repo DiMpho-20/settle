@@ -62,4 +62,9 @@ class ArchitectureTest {
     static final ArchRule nothingOutsideTheLedgerUsesItsRepository = noClasses()
             .that().resideOutsideOfPackage("dev.settle.core.ledger..")
             .should().dependOnClassesThat().haveSimpleName("LedgerRepository");
+
+    @ArchTest
+    static final ArchRule onlyTheApiUsesTheConsole = noClasses()
+            .that().resideOutsideOfPackages("dev.settle.core.console..", "dev.settle.core.api..")
+            .should().dependOnClassesThat().resideInAPackage("dev.settle.core.console..");
 }

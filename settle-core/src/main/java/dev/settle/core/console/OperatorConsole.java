@@ -1,0 +1,140 @@
+package dev.settle.core.console;
+
+import dev.settle.core.payments.PaymentState;
+import dev.settle.core.payments.ResolutionProperties;
+import dev.settle.core.payments.UnresolvedPayment;
+import dev.settle.core.payments.UnresolvedPayments;
+import dev.settle.core.paymentswitch.PaymentSwitch;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+/** Reads what the operator console shows. */
+@Component
+public class OperatorConsole {
+
+    static final int MAX_OPEN = 100;
+    static final int MAX_FINISHED = 20;
+
+    private final JdbcClient jdbc;
+    private final UnresolvedPayments unresolved;
+    private final PaymentSwitch paymentSwitch;
+    private final ResolutionProperties resolution;
+    private final Clock clock;
+
+    OperatorConsole(JdbcClient jdbc, UnresolvedPayments unresolved, PaymentSwitch paymentSwitch,
+                    ResolutionProperties resolution, Clock clock) {
+        this.jdbc = jdbc;
+        this.unresolved = unresolved;
+        this.paymentSwitch = paymentSwitch;
+        this.resolution = resolution;
+        this.clock = clock;
+    }
+
+    /** Unreviewed conflicts first, then payments in flight, oldest first. */
+    public Desk desk() {
+        Instant now = clock.instant();
+        List<Desk.Item> open = new ArrayList<>(conflicts());
+        unresolved.olderThan(Duration.ZERO, MAX_OPEN).forEach(payment -> inFlight(payment, now).ifPresent(open::add));
+        return new Desk(now, inTransit(), open, finished());
+    }
+
+    /** Everything recorded about a payment, in order. Empty if there is no such payment. */
+    public Optional<History> history(UUID paymentId) {
+        return summary(paymentId).map(payment -> new History(payment, events(paymentId)));
+    }
+
+    public record History(PaymentSummary payment, List<PaymentEvent> events) {}
+
+    private Optional<Desk.Item> inFlight(UnresolvedPayment open, Instant now) {
+        UUID id = open.payment().id();
+        Optional<Instant> expiry = paymentSwitch.expiryOf(id);
+        boolean unknown = open.payment().state() == PaymentState.UNKNOWN;
+        Instant resolvableFrom = unknown ? expiry.map(e -> e.plus(resolution.clockSkewMargin())).orElse(null) : null;
+        boolean canResolve = unknown && (resolvableFrom == null || !now.isBefore(resolvableFrom));
+        boolean canStillArrive = expiry.map(now::isBefore).orElse(true);
+        // Empty if the payment ended since it was listed; it is then among the finished ones.
+        return summary(id).map(payment -> new Desk.Item(payment, open.explanation(), open.nextCheckAt(), canResolve,
+                resolvableFrom, canStillArrive ? deadLetterOf(id).orElse(null) : null, null));
+    }
+
+    private Optional<Long> deadLetterOf(UUID paymentId) {
+        return jdbc.sql("SELECT id FROM outbox_event WHERE payment_id = ? AND status = 'DEAD'")
+                .param(paymentId).query(Long.class).optional();
+    }
+
+    private List<Desk.Item> conflicts() {
+        return jdbc.sql("""
+                        SELECT s.*, m.message_id, m.participant_code, m.reported_status, m.detail, m.received_at
+                          FROM inbound_message m
+                          JOIN (%s) s ON s.id = m.payment_id
+                         WHERE m.outcome = 'CONFLICT'
+                           AND NOT EXISTS (SELECT 1 FROM operator_action o WHERE o.message_id = m.message_id)
+                         ORDER BY m.received_at
+                         LIMIT ?
+                        """.formatted(PaymentSummary.SELECT))
+                .param(MAX_OPEN)
+                .query((rs, row) -> new Desk.Item(PaymentSummary.MAPPER.mapRow(rs, row), rs.getString("detail"), null,
+                        false, null, null, new Desk.Conflict(rs.getString("message_id"), rs.getString("participant_code"),
+                                rs.getString("reported_status"), rs.getTimestamp("received_at").toInstant())))
+                .list();
+    }
+
+    private List<Desk.Amount> inTransit() {
+        return jdbc.sql("""
+                        SELECT currency, sum(amount)::bigint AS total FROM payment
+                         WHERE next_check_at IS NOT NULL GROUP BY currency ORDER BY currency
+                        """)
+                .query((rs, row) -> new Desk.Amount(
+                        PaymentSummary.major(rs.getLong("total"), rs.getString("currency")), rs.getString("currency")))
+                .list();
+    }
+
+    private List<PaymentSummary> finished() {
+        return jdbc.sql(PaymentSummary.SELECT + " WHERE p.next_check_at IS NULL ORDER BY p.updated_at DESC, p.id LIMIT ?")
+                .param(MAX_FINISHED).query(PaymentSummary.MAPPER).list();
+    }
+
+    private Optional<PaymentSummary> summary(UUID paymentId) {
+        return jdbc.sql(PaymentSummary.SELECT + " WHERE p.id = ?")
+                .param(paymentId).query(PaymentSummary.MAPPER).optional();
+    }
+
+    private List<PaymentEvent> events(UUID paymentId) {
+        // A delivery is recorded when it ends, an enquiry with the time it was asked.
+        return jdbc.sql("""
+                        SELECT CASE a.kind WHEN 'ENQUIRY' THEN a.attempted_at
+                                    ELSE a.attempted_at - a.duration_ms * interval '1 millisecond' END AS at,
+                               CASE a.kind WHEN 'ENQUIRY' THEN 'ENQUIRY' ELSE 'DELIVERY' END AS kind,
+                               a.outcome AS what, a.duration_ms::bigint AS duration_ms, NULL AS outcome,
+                               a.detail, NULL AS operator, lpad(a.id::text, 20, '0') AS seq
+                          FROM payment_attempt a JOIN payment_instruction i ON i.message_id = a.message_id
+                         WHERE i.payment_id = :id
+                        UNION ALL
+                        SELECT received_at, 'REPORT', coalesce(reported_status, message_type), NULL, outcome, detail, NULL, message_id
+                          FROM inbound_message WHERE payment_id = :id
+                        UNION ALL
+                        SELECT occurred_at, 'STATE', to_state, NULL, NULL, cause, NULL, lpad(id::text, 20, '0')
+                          FROM payment_transition WHERE payment_id = :id
+                        UNION ALL
+                        SELECT performed_at, 'OPERATOR', action, NULL, NULL, reason, operator, lpad(id::text, 20, '0')
+                          FROM operator_action WHERE payment_id = :id
+                         ORDER BY at, seq
+                        """)
+                .param("id", paymentId)
+                .query((rs, row) -> new PaymentEvent(rs.getTimestamp("at").toInstant(),
+                        PaymentEvent.Kind.valueOf(rs.getString("kind")), rs.getString("what"),
+                        rs.getObject("duration_ms", Long.class), rs.getString("outcome"), rs.getString("detail"),
+                        rs.getString("operator")))
+                .list().stream() // not .stream(), which holds a connection until it is closed
+                .sorted(Comparator.comparing(PaymentEvent::at).thenComparing(PaymentEvent::kind)) // stable
+                .toList();
+    }
+}

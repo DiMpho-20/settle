@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Failure lab · Settle</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="console.css">
+</head>
+<body>
+<div class="app">
+  <nav class="menu" aria-label="Main">
+    <div class="brand">Settle</div>
+    <a href="desk.html"><span>Operator desk</span><span id="count"></span></a>
+    <a href="lab.html" aria-current="page"><span>Failure lab</span></a>
+    <a href="/swagger-ui.html"><span>API docs</span></a>
+    <p>Simulator. No real banks and no real money.</p>
+  </nav>
+  <section class="faults" aria-label="Choose a failure">
+    <h1>Break the bank. Watch the money.</h1>
+    <div class="faults-list" id="faults"></div>
+    <p class="small muted">While a run lasts, the failure affects every payment to SIMA.</p>
+  </section>
+  <main class="run">
+    <p class="notice" id="notice" role="alert" hidden></p>
+    <h2 id="title">Choose a failure to run it</h2>
+    <p class="muted" id="subtitle">Settle makes a real payment of R250.00 to the simulated bank, SIMA.</p>
+    <div class="sides"><span>Settle</span><span>SIMA</span></div>
+    <div class="chart" id="chart"></div>
+    <p class="small muted">This is what Settle has recorded. A dashed red line is a message that got no answer.</p>
+  </main>
+  <section class="result" id="result" aria-live="polite" aria-label="Result">
+    <div class="verdict" id="verdict">Ready</div>
+    <p class="why" id="why">When a run ends, both sides' books are compared here.</p>
+    <div id="evidence" hidden>
+      <h2>What the books say</h2>
+      <ul id="books"></ul>
+      <h2>Still true after the run</h2>
+      <ul id="checks"></ul>
+      <a href="desk.html" id="to-desk" hidden>See it on the desk</a>
+    </div>
+    <div class="naive" id="naive-box" hidden><div><strong>What a simpler system does</strong><p id="naive"></p></div></div>
+  </section>
+</div>
+<script type="module" src="lab.js"></script>
+</body>
+</html>
