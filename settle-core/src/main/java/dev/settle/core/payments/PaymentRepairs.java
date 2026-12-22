@@ -1,0 +1,151 @@
+package dev.settle.core.payments;
+
+import dev.settle.core.db.TransactionRunner;
+import dev.settle.core.outbox.Outbox;
+import dev.settle.core.outbox.OutboxEvent;
+import dev.settle.core.payments.OperatorAction.Justification;
+import dev.settle.core.paymentswitch.InboundMessageLog;
+import dev.settle.core.paymentswitch.PaymentSwitch;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+
+/**
+ * What an operator can do when Settle stops by itself. Every action is refused if it could move
+ * money twice, goes through the same ledger entries and transitions as automatic processing, and
+ * commits together with a record of who did it and why.
+ */
+@Service
+public class PaymentRepairs {
+
+    private static final Logger log = LoggerFactory.getLogger(PaymentRepairs.class);
+
+    /** Reason code on a payment reversed by a person. */
+    static final String OPERATOR = "OPERATOR";
+
+    public enum Resolution { CLEARED, REVERSED }
+
+    public record DeadLetter(OutboxEvent event, PaymentState paymentState) {}
+
+    /** {@code review} is null until someone has looked at the report. */
+    public record ReportConflict(InboundMessageLog.Conflict report, OperatorAction review) {}
+
+    private final PaymentRepository payments;
+    private final PaymentOutcomes outcomes;
+    private final PaymentSwitch paymentSwitch;
+    private final InboundMessageLog inbound;
+    private final Outbox outbox;
+    private final OperatorActionLog actions;
+    private final TransactionRunner tx;
+    private final ResolutionProperties resolution;
+    private final Clock clock;
+
+    PaymentRepairs(PaymentRepository payments, PaymentOutcomes outcomes, PaymentSwitch paymentSwitch,
+                   InboundMessageLog inbound, Outbox outbox, OperatorActionLog actions, TransactionRunner tx,
+                   ResolutionProperties resolution, Clock clock) {
+        this.payments = payments;
+        this.outcomes = outcomes;
+        this.paymentSwitch = paymentSwitch;
+        this.inbound = inbound;
+        this.outbox = outbox;
+        this.actions = actions;
+        this.tx = tx;
+        this.resolution = resolution;
+        this.clock = clock;
+    }
+
+    public List<DeadLetter> deadLetters(int limit) {
+        return outbox.deadLetters(limit).stream()
+                .map(event -> new DeadLetter(event, payments.find(event.paymentId()).orElseThrow().state()))
+                .toList();
+    }
+
+    public List<ReportConflict> conflicts(int limit) {
+        return inbound.conflicts(limit).stream()
+                .map(report -> new ReportConflict(report, actions.reviewOf(report.messageId()).orElse(null)))
+                .toList();
+    }
+
+    public List<OperatorAction> actionsOn(UUID paymentId) {
+        return actions.forPayment(paymentId);
+    }
+
+    /**
+     * Queues a dead letter again. Refused once its instruction has expired: the bank would reject
+     * it, and a fresh instruction could be paid as well as the first. Empty if there is no such event.
+     */
+    public Optional<OutboxEvent> retryDelivery(long eventId, Justification by) {
+        return tx.run(status -> outbox.find(eventId).map(event -> {
+            Payment payment = payments.lock(event.paymentId()).orElseThrow();
+            if (!payment.state().isInFlight()) {
+                throw new RepairNotAllowedException("payment is already " + payment.state());
+            }
+            boolean expired = paymentSwitch.expiryOf(payment.id()).map(e -> !clock.instant().isBefore(e)).orElse(false);
+            if (expired) {
+                throw new RepairNotAllowedException("the instruction has expired and the bank would refuse it; "
+                        + "the payment is resolved by enquiry instead");
+            }
+            if (!outbox.revive(eventId, clock.instant())) {
+                throw new RepairNotAllowedException("event " + eventId + " is not a dead letter");
+            }
+            actions.record(OperatorAction.Type.RETRY_DELIVERY, payment.id(), null, by);
+            log.info("Delivery of payment {} retried by {}", payment.id(), by.operator());
+            return outbox.find(eventId).orElseThrow();
+        }));
+    }
+
+    /**
+     * Ends a payment on a person's word, for example after calling the bank. Allowed only while it
+     * is UNKNOWN and only once its instruction can no longer arrive, so the bank cannot act after
+     * the decision. Empty if there is no such payment.
+     */
+    public Optional<Payment> resolve(UUID paymentId, Resolution to, Justification by) {
+        return tx.run(status -> payments.lock(paymentId).map(payment -> {
+            if (payment.state() != PaymentState.UNKNOWN) {
+                throw new RepairNotAllowedException("only an UNKNOWN payment can be resolved by hand; this one is "
+                        + payment.state());
+            }
+            Optional<Instant> settled = paymentSwitch.expiryOf(paymentId).map(e -> e.plus(resolution.clockSkewMargin()));
+            if (settled.isPresent() && clock.instant().isBefore(settled.get())) {
+                throw new RepairNotAllowedException("the instruction can still arrive until " + settled.get());
+            }
+            String cause = "resolved by operator " + by.operator().trim();
+            switch (to) {
+                case CLEARED -> {
+                    outcomes.clear(payment, cause);
+                    actions.record(OperatorAction.Type.CLEAR, paymentId, null, by);
+                }
+                case REVERSED -> {
+                    outcomes.reverse(payment, OPERATOR, by.reason().trim(), cause);
+                    actions.record(OperatorAction.Type.REVERSE, paymentId, null, by);
+                }
+            }
+            log.warn("Payment {} {} by operator {}", paymentId, to, by.operator());
+            return payments.find(paymentId).orElseThrow();
+        }));
+    }
+
+    /**
+     * Notes that a person has dealt with a contradictory report. It moves no money: the payment
+     * already has a final outcome, and correcting that takes a new payment. Empty if there is no
+     * such conflict.
+     */
+    public Optional<OperatorAction> reviewConflict(String messageId, Justification by) {
+        return inbound.find(messageId).filter(entry -> entry.outcome() == InboundMessageLog.Outcome.CONFLICT).map(entry -> {
+            try {
+                return tx.run(status -> {
+                    actions.record(OperatorAction.Type.REVIEW_CONFLICT, entry.paymentId(), messageId, by);
+                    return actions.reviewOf(messageId).orElseThrow();
+                });
+            } catch (DuplicateKeyException e) {
+                throw new RepairNotAllowedException("report " + messageId + " was already reviewed");
+            }
+        });
+    }
+}

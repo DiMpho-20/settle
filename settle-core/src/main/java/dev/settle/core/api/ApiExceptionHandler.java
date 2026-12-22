@@ -3,6 +3,7 @@ package dev.settle.core.api;
 import dev.settle.core.idempotency.IdempotencyInProgressException;
 import dev.settle.core.idempotency.IdempotencyKeyReusedException;
 import dev.settle.core.payments.PaymentValidationException;
+import dev.settle.core.payments.RepairNotAllowedException;
 import java.net.URI;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -42,6 +43,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .header(HttpHeaders.RETRY_AFTER, "1")
                 .body(problem(HttpStatus.CONFLICT, "idempotency-request-in-progress", e.getMessage()));
+    }
+
+    @ExceptionHandler(RepairNotAllowedException.class)
+    ProblemDetail repairNotAllowed(RepairNotAllowedException e) {
+        return problem(HttpStatus.CONFLICT, "repair-not-allowed", e.getMessage());
     }
 
     @ExceptionHandler(NotFoundException.class)

@@ -24,21 +24,26 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.client.RestClient;
 
 /**
- * Settle against a bank that misbehaves, over HTTP and with the background resolver running. Each
+ * Settle against a bank that misbehaves, over HTTP and with the relay and resolver running. Each
  * test compares both sides: what Settle's ledger says and what the bank actually credited.
  * Deadlines are shortened to keep the tests fast.
  */
 @IntegrationTest
 @TestPropertySource(properties = {
         "settle.resolution.enabled=true",
+        "settle.outbox.enabled=true",
+        "settle.outbox.poll-interval=50ms",
+        "settle.outbox.claim-lease=800ms",
+        "settle.outbox.first-retry-delay=200ms",
+        "settle.outbox.max-retry-delay=400ms",
         "settle.switch.request-timeout=400ms",
         "settle.resolution.sweep-interval=50ms",
         "settle.resolution.instruction-lifetime=1500ms",
-        "settle.resolution.clock-skew-margin=200ms",
+        "settle.resolution.clock-skew-margin=400ms",
         "settle.resolution.report-deadline=700ms",
         "settle.resolution.first-enquiry-delay=100ms",
         "settle.resolution.max-enquiry-delay=300ms"})
-@DirtiesContext // stops the background resolver before other tests run
+@DirtiesContext // stops the background loops before other tests run
 class FailureScenariosTest {
 
     static final AtomicInteger BANKS = new AtomicInteger();
@@ -88,6 +93,20 @@ class FailureScenariosTest {
     }
 
     @Test
+    void lostInstructionIsResentAndPaidOnce() {
+        bank.behave(Map.of("instructionFault", "LOSE", "holdMillis", 1_000));
+        String payment = pay("25.00");
+        awaitState(payment, "UNKNOWN");
+
+        bank.behave(Map.of());
+
+        awaitState(payment, "CLEARED");
+        assertThat(deliveries(payment)).startsWith("TIMEOUT");
+        assertPaidOnce(payment);
+        Await.until(() -> outboxStatus(payment).equals("DELIVERED"));
+    }
+
+    @Test
     void timeoutAndThePaymentNeverArrived() {
         bank.behave(Map.of("instructionFault", "LOSE", "holdMillis", 1_000));
 
@@ -98,6 +117,9 @@ class FailureScenariosTest {
         awaitState(payment, "REVERSED");
         assertThat(transitions(payment)).containsExactly("RECEIVED", "ACCEPTED", "UNKNOWN", "REVERSED");
         assertRefundedOnce(payment);
+        assertThat(outboxStatus(payment)).isEqualTo("DEAD");
+        assertThat(ops("/ops/dead-letters")).anySatisfy(row -> assertThat(row)
+                .containsEntry("paymentId", payment).containsEntry("paymentState", "REVERSED"));
     }
 
     @Test
@@ -310,11 +332,23 @@ class FailureScenariosTest {
         return strings("SELECT outcome FROM inbound_message WHERE payment_id = ?::uuid ORDER BY received_at", payment);
     }
 
+    private String outboxStatus(String payment) {
+        return strings("SELECT status FROM outbox_event WHERE payment_id = ?::uuid", payment).getFirst();
+    }
+
+    private List<String> deliveries(String payment) {
+        return attempts(payment, "INSTRUCTION");
+    }
+
     private List<String> enquiries(String payment) {
+        return attempts(payment, "ENQUIRY");
+    }
+
+    private List<String> attempts(String payment, String kind) {
         return strings("""
                 SELECT a.outcome FROM payment_attempt a JOIN payment_instruction i ON i.message_id = a.message_id
-                 WHERE i.payment_id = ?::uuid AND a.kind = 'ENQUIRY' ORDER BY a.id
-                """, payment);
+                 WHERE i.payment_id = ?::uuid AND a.kind = '%s' ORDER BY a.id
+                """.formatted(kind), payment);
     }
 
     private List<String> strings(String sql, String payment) {
