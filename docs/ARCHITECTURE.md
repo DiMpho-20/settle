@@ -134,9 +134,9 @@ Each failure below has a defined response. The full list, with tests, is in [TES
 | Two concurrent requests with the same key | Unique constraint lets one win; the other gets `409 in progress` and retries later |
 | Process crashes after commit, before sending | Outbox row is still there; the relay sends it after restart |
 | Process crashes before commit | Nothing happened; the client's retry creates the payment once |
-| Participant times out | Payment → `UNKNOWN`; sweeper sends a status enquiry; resolve on answer. Never reverse on timeout alone |
+| Participant times out, drops the connection or returns an error | Payment → `UNKNOWN`; the resolver sends status enquiries and acts only on evidence. Never reverse on timeout alone ([design](design/failure-handling.md)) |
 | Participant sends the same report twice | Inbound message id dedup; the second is acknowledged with no effect |
-| Reports arrive out of order | State machine rejects illegal transitions; late reports for terminal payments are recorded and ignored |
+| Reports arrive out of order | State machine rejects illegal transitions; late reports for terminal payments are recorded and ignored, and flagged as conflicts if they contradict the outcome |
 | Participant definitively rejects | Explicit reversal entry: debit in-transit, credit customer; payment → `REVERSED` |
 | Serialization failure or deadlock | Transaction retried with bounded backoff; lock ordering minimises deadlocks |
 | Message cannot be delivered after N attempts | Event moves to dead letter; operator repair action is itself audited |

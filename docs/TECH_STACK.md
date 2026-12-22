@@ -49,7 +49,7 @@ Communication with simulated banks is HTTP with JSON: instructions and enquiries
 ## Testing tools
 
 - **Testcontainers** runs real PostgreSQL (and Toxiproxy) in tests and CI.
-- **jqwik** provides property-based and stateful testing on JUnit 5. Its maintenance activity will be checked when adopted; the seeded chaos harness does not depend on it.
+- **jqwik** (planned, not yet a dependency) for property-based and stateful testing on JUnit 5. The property tests so far use a seeded `Random` that prints its seed for replay.
 - **Toxiproxy** injects latency, connection drops and partitions on network links.
 - **ArchUnit** enforces module boundaries as tests.
 

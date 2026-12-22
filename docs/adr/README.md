@@ -12,5 +12,6 @@ Each ADR records one significant decision: its context, the decision, the altern
 | [0006](0006-postgres-outbox-no-broker.md) | PostgreSQL outbox and work queue instead of a message broker | Proposed |
 | [0007](0007-explicit-sql-over-orm.md) | Explicit SQL with Flyway instead of an ORM | Proposed |
 | [0008](0008-concurrency-control-policy.md) | Concurrency control policy for ledger postings | Proposed |
+| [0009](0009-refund-only-on-evidence.md) | Refund an unacknowledged payment only on evidence, using instruction expiry | Proposed |
 
 "Proposed" ADRs become "Accepted" once reviewed. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.

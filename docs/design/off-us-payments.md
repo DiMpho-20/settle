@@ -40,8 +40,9 @@ If the beneficiary bank rejects the payment (for example an unknown account), tr
 | `RECEIVED → ACCEPTED` | `PAYMENT_ACCEPTED` | Payer (customer liability) | Payments in transit |
 | `RECEIVED → REJECTED` | none | | |
 | `ACCEPTED → ROUTED` | none | | |
-| `ROUTED → CLEARED` | `PAYMENT_CLEARED` | Payments in transit | Due to participant *X* |
-| `ROUTED → REVERSED` | `PAYMENT_REVERSED` | Payments in transit | Payer |
+| `ACCEPTED` or `ROUTED → UNKNOWN`, `UNKNOWN → ROUTED` | none | | |
+| `ROUTED` or `UNKNOWN → CLEARED` | `PAYMENT_CLEARED` | Payments in transit | Due to participant *X* |
+| `ROUTED` or `UNKNOWN → REVERSED` | `PAYMENT_REVERSED` | Payments in transit | Payer |
 
 At most one entry of each type exists per payment, enforced by the unique index on `(entry_type, reference)` (P1). The invariant checker verifies that each payment's entries match its state (P4).
 
@@ -69,6 +70,7 @@ JSON, structured after a small subset of ISO 20022. Field names follow the ISO e
 | `debtorName`, `debtorAccount`, `debtorAgent` | Payer and the home institution's bank code |
 | `creditorName`, `creditorAccount`, `creditorAgent` | Beneficiary and their bank code |
 | `remittanceInformation` | The payment reference |
+| `expiryDateTime` | The receiver must reject the instruction if it first arrives at or after this instant. Settle's own addition ([failure handling](failure-handling.md)) |
 
 ### Payment status report (inspired by pacs.002)
 
@@ -77,18 +79,21 @@ JSON, structured after a small subset of ISO 20022. Field names follow the ISO e
 | `messageId` | Unique per report; Settle deduplicates on it |
 | `creationDateTime` | When the participant created the report |
 | `originalMessageId`, `originalEndToEndId` | The instruction and payment it answers |
-| `transactionStatus` | `ACSC` (accepted, settlement completed on the beneficiary side) or `RJCT` (rejected) |
-| `statusReason` | For `RJCT`: e.g. `AC01` (incorrect account number), `AM04` (insufficient funds), `NARR` (other, see text) |
+| `transactionStatus` | `ACSC` (accepted, settlement completed on the beneficiary side), `RJCT` (rejected) or `PDNG` (received, not decided) |
+| `statusReason` | For `RJCT`: e.g. `AC01` (incorrect account number), `AM04` (insufficient funds), `TM01` (arrived after its expiry), `NARR` (other, see text) |
 | `additionalInformation` | Free text |
 
 Status and reason codes are taken from the ISO 20022 external code sets; real schemes use more of them and attach scheme-specific rules.
 
 ## Known gap until Phase 6
 
-Transactions 1 and 2–3 are separate. If Settle crashes after transaction 1 commits but before the instruction is sent, the payment stays `ACCEPTED` with the payer's money in transit and nothing tells the beneficiary bank. Likewise a failed HTTP send is recorded as an attempt and not retried. Phase 5 makes these failures happen on purpose and shows the stuck payments; Phase 6 closes the gap with a transactional outbox written in transaction 1.
+Transactions 1 and 2–3 are separate. If Settle crashes after transaction 1 commits but before the instruction is sent, the payment stays `ACCEPTED` with the payer's money in transit and nothing tells the beneficiary bank. Such a payment is listed as unresolved. Phase 6 closes the gap with a transactional outbox written in transaction 1.
+
+A send that fails is a different case: the instruction is stored, so its outcome can be asked about. The payment moves to `UNKNOWN` and is resolved as described in [failure-handling.md](failure-handling.md). It is not resent.
 
 ## Ordering and duplicates
 
 - The beneficiary bank may call back before Settle has recorded `ROUTED`. A status report for an `ACCEPTED` payment is evidence the instruction arrived, so Settle records `ACCEPTED → ROUTED → CLEARED` in one transaction; the switch's own `ACCEPTED → ROUTED` update then matches no row and does nothing.
 - Every inbound report is inserted into `inbound_message` by `messageId` before it is applied. A duplicate hits the primary key and is acknowledged without effect (M2).
-- A report for a payment already in a terminal state is recorded with outcome `IGNORED` and changes nothing.
+- A report for a payment that already has a final outcome changes nothing. It is recorded as `IGNORED`, or as `CONFLICT` if it contradicts that outcome.
+- An interim `PDNG` report never moves a payment backwards from a final outcome, whatever order the reports arrive in.

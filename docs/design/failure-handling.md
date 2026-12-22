@@ -1,0 +1,87 @@
+# When the other bank does not answer
+
+Phase 5 design: what Settle does when it cannot tell whether an off-us payment happened. The happy path is in [off-us-payments.md](off-us-payments.md); the refund rule is recorded as [ADR-0009](../adr/0009-refund-only-on-evidence.md).
+
+## The rule
+
+**A timeout says nothing about the payment.** The instruction may have been lost, or the bank may have credited the beneficiary and only its answer was lost. Refunding the payer in the second case pays the same money twice. So a payment ends only on evidence from the beneficiary's bank:
+
+| Evidence | Outcome |
+|---|---|
+| `ACSC`, reported or in answer to an enquiry | `CLEARED` |
+| `RJCT`, reported or in answer to an enquiry | `REVERSED` |
+| "Never received", **asked after the instruction expired**, from a bank that never showed it had the instruction | `REVERSED`, reason `NOT_RECEIVED` |
+| `PDNG`: received, not decided | `ROUTED`, keep waiting |
+| Timeout, dropped connection, error response, unreadable answer | none; ask again later |
+
+The invariant checker verifies this for every payment in the database (P5).
+
+## Why "never received" needs an expiry
+
+"I have not received it" is only true at the moment it is said. An instruction delayed in the network can arrive a second later and be credited, after Settle has refunded the payer.
+
+Each instruction therefore carries an `expiryDateTime` (20 s after it is created). The receiving bank must reject an instruction that first arrives at or after that instant (`RJCT`, `TM01`). Once it has passed, "never received" also means "never will be". Because the two banks' clocks differ, Settle adds a margin (5 s) before it believes the answer. The time that counts is when the question was asked, not when the answer came.
+
+Two more conditions keep weak evidence out:
+
+- A `404` counts only if its body names the instruction asked about. A wrong URL or a proxy also answers `404`.
+- If the bank acknowledged the instruction, or ever reported on it, and later says it never received it, its statements contradict each other. Settle does not pick one: the payment stays `UNKNOWN` and is shown to operators.
+
+## How a payment is resolved
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as Settle
+    participant B as Beneficiary bank
+    S->>B: POST /instructions (expires at T)
+    Note over S: no usable answer: ACCEPTED → UNKNOWN
+    loop until there is evidence (waits 3 s, 6 s, 12 s … 60 s)
+        S->>B: GET /instructions/{messageId}
+        B-->>S: status report, "never received", or nothing
+    end
+    Note over S: CLEARED or REVERSED, with its ledger entry
+```
+
+A payment enters `UNKNOWN` when:
+
+- the send did not end in a 2xx. Settle does not try to tell a refused connection from a dropped one: the way out is the same, and a wrong guess would cost money;
+- it is `ROUTED` and no final report came within the report deadline (30 s);
+- it is `ACCEPTED` with a stored instruction but no recorded outcome after 30 s, because Settle stopped while sending.
+
+The `PaymentResolver` runs every second. It claims due payments with `FOR UPDATE SKIP LOCKED` and sets their next check in the same short transaction. That is also the claim: if Settle dies mid-enquiry, the payment comes due again. No transaction is open while Settle waits for a bank.
+
+An answer goes through the same handler as a report the bank sends by itself, and carries the same message id. If both arrive, the second is a duplicate (M2).
+
+`payment.next_check_at` drives all of this. A `CHECK` constraint requires it exactly while a payment is `ACCEPTED`, `ROUTED` or `UNKNOWN`, so the database rejects a payment that waits on another bank with nobody due to look at it.
+
+## What operators see
+
+- `GET /ops/unresolved-payments?olderThanSeconds=60`: payments still in flight, oldest first, with the last delivery and enquiry outcome, the next check and a plain explanation.
+- `GET /ops/conflicting-reports`: reports that contradicted a final outcome (`ACSC` after a reversal, `RJCT` after clearing). They change nothing, are stored with outcome `CONFLICT`, and need a person.
+
+## Making the bank misbehave
+
+`PUT /admin/behaviour` on the simulator applies to every instruction received until it is changed. `{}` restores good behaviour. The settings are deliberate rather than random, so a scenario reproduces exactly; random mixes belong to the Phase 7 chaos runs.
+
+| Field | Effect |
+|---|---|
+| `instructionFault: "LOSE"` | The instruction never reaches the bank; the caller times out |
+| `instructionFault: "WITHHOLD_ACK"` | Processed, but the acknowledgement comes too late |
+| `instructionFault: "ARRIVE_LATE"` | Reaches the bank only after `holdMillis` |
+| `instructionFault: "CRASH_BEFORE_PROCESSING"`, `"CRASH_AFTER_PROCESSING"` | The process halts at that point |
+| `processingMillis` | Takes this long to decide; reports `PDNG` meanwhile |
+| `rejectReason` | Rejects everything with this reason |
+| `reportCopies` | Sends each final report this many times; `0` sends none |
+| `reorderReports` | The `PDNG` report arrives after the final one |
+| `contradictReport` | A second report claims the opposite outcome |
+| `enquiriesUnavailable` | Enquiries get `503` |
+
+The faults affect the network and the process, never the bank's books. With `SIM_JOURNAL` set, the bank writes every instruction and decision to a file before acting on it and recovers from that file after a crash. Compose does this.
+
+## Limits
+
+- **Nothing is resent.** A payment whose instruction was lost is refunded, not retried, and a crash before the instruction is stored still leaves a payment `ACCEPTED` with nothing sent. It is listed as unresolved. Phase 6 adds the outbox, retries and dead letters.
+- **Contradictions have no repair action yet.** Audited manual repair is also Phase 6.
+- **The rule trusts the bank to honour expiry** and assumes clocks within the margin. A bank that breaks either can cause a double payment, which would surface as a conflicting report and, from Phase 8, in reconciliation.
+- Instructions sent before migration V10 have no expiry, so "never received" never reverses them.
