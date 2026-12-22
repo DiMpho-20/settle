@@ -10,7 +10,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param sweepInterval pause between two sweeps for payments that are due a check
  * @param instructionLifetime how long after creation an instruction may still be accepted
  * @param clockSkewMargin how far the banks' clocks may disagree; added to an instruction's expiry
- *     before "never received" is believed
+ *     before "never received" is believed. At least the switch's request timeout
  * @param reportDeadline how long an accepted or acknowledged payment may go without news
  * @param firstEnquiryDelay wait after the first enquiry; doubles with each further one
  * @param maxEnquiryDelay upper limit for that wait

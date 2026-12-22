@@ -8,6 +8,7 @@ import dev.settle.core.ledger.Account;
 import dev.settle.core.ledger.JournalEntryRequest;
 import dev.settle.core.ledger.Ledger;
 import dev.settle.core.ledger.Money;
+import dev.settle.core.outbox.Outbox;
 import dev.settle.core.paymentswitch.EnquiryResult.Outcome;
 import dev.settle.core.paymentswitch.InstructionLog;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
@@ -45,6 +46,7 @@ class UnknownOutcomeTest {
     @Autowired PaymentService payments;
     @Autowired PaymentRepository repository;
     @Autowired InternalAccounts internalAccounts;
+    @Autowired Outbox outbox;
     @Autowired Ledger ledger;
     @Autowired TransactionRunner tx;
     @Autowired PaymentResolver resolver;
@@ -311,7 +313,7 @@ class UnknownOutcomeTest {
         sweep();
 
         assertThat(state(payment)).isEqualTo(PaymentState.ACCEPTED);
-        assertThat(find(payment).explanation()).contains("may never have been sent");
+        assertThat(find(payment).explanation()).contains("not sent yet");
     }
 
     @Test
@@ -365,6 +367,7 @@ class UnknownOutcomeTest {
     /**
      * The state a crash between accepting and routing leaves behind: the accepting transaction, as
      * PaymentService commits it, with or without a stored instruction and no delivery outcome.
+     * The relay does not run in these tests.
      */
     private Payment acceptedWithoutDeliveryOutcome(boolean instructionStored) {
         UUID id = UUID.randomUUID();
@@ -377,6 +380,7 @@ class UnknownOutcomeTest {
                     .debit(alice.id(), 1_000)
                     .credit(internalAccounts.inTransit(ZAR), 1_000)
                     .build());
+            outbox.append(id, clock.instant());
             return repository.transition(id, PaymentState.RECEIVED, PaymentState.ACCEPTED, "funds moved to in-transit",
                     entry, null, clock.instant().plusSeconds(30));
         });

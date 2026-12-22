@@ -43,7 +43,14 @@ settle:
     # What happens to payments whose outcome is unknown. See docs/design/failure-handling.md.
     sweep-interval: 1s
     instruction-lifetime: ${SETTLE_INSTRUCTION_LIFETIME:20s}
-    clock-skew-margin: 5s
+    clock-skew-margin: 5s     # at least switch.request-timeout
     report-deadline: ${SETTLE_REPORT_DEADLINE:30s}
     first-enquiry-delay: 3s   # doubles after each enquiry, up to the maximum
     max-enquiry-delay: 1m
+  outbox:
+    # Delivery of instructions. See docs/design/outbox.md.
+    poll-interval: 500ms
+    claim-lease: 5s           # longer than switch.request-timeout
+    first-retry-delay: 1s     # doubles after each attempt, up to the maximum
+    max-retry-delay: 5s
+    max-attempts: 10

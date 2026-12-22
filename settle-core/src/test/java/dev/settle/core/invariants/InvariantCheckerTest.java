@@ -206,6 +206,60 @@ class InvariantCheckerTest {
         assertThat(details(violations, "P5")).hasSize(1);
     }
 
+    @Test
+    void detectsAnAcceptedPaymentThatNothingWillSend() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            UUID payment = UUID.randomUUID();
+            jdbc.sql("""
+                    INSERT INTO payment (id, state, payer_account_id, creditor_agent, creditor_account, amount,
+                                         currency, next_check_at)
+                    VALUES (?, 'ACCEPTED', ?, 'SIMA', 'B-1', 100, 'ZAR', now())
+                    """).params(payment, account(jdbc, "ZAR")).update();
+        });
+        assertThat(details(violations, "M1")).hasSize(1);
+    }
+
+    @Test
+    void detectsAnInstructionForAPaymentThatWasRejected() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            UUID payment = payment(jdbc, "REJECTED", account(jdbc, "ZAR"), account(jdbc, "ZAR"), 100);
+            jdbc.sql("""
+                    INSERT INTO payment_instruction (message_id, payment_id, participant_code, payload)
+                    VALUES (?, ?, 'SIMA', '{}')
+                    """).params(UUID.randomUUID(), payment).update();
+        });
+        assertThat(details(violations, "M1")).hasSize(1);
+    }
+
+    @Test
+    void detectsTwoFinalReportsAppliedToOnePayment() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            UUID payment = payment(jdbc, "CLEARED", account(jdbc, "ZAR"), account(jdbc, "ZAR"), 100);
+            for (int i = 0; i < 2; i++) {
+                jdbc.sql("""
+                        INSERT INTO inbound_message (message_id, participant_code, message_type, payload, payment_id,
+                                                     reported_status, outcome)
+                        VALUES (?, 'SIMA', 'PaymentStatusReport', '{}', ?, 'ACSC', 'APPLIED')
+                        """).params("RPT-" + UUID.randomUUID(), payment).update();
+            }
+        });
+        assertThat(details(violations, "M2")).hasSize(1);
+    }
+
+    @Test
+    void anOperatorsDecisionIsEvidenceOnlyForTheOutcomeTheyChose() throws Exception {
+        assertThat(clearedByOperator("CLEAR")).isEmpty();
+        assertThat(clearedByOperator("REVERSE")).hasSize(1);
+    }
+
+    private static List<String> clearedByOperator(String action) throws Exception {
+        return details(withPlantedState(jdbc -> {
+            UUID payment = payment(jdbc, "CLEARED", account(jdbc, "ZAR"), account(jdbc, "ZAR"), 100);
+            jdbc.sql("INSERT INTO operator_action (action, payment_id, operator, reason) VALUES (?, ?, 'x', 'y')")
+                    .params(action, payment).update();
+        }), "P5");
+    }
+
     /** P5 violations for a REVERSED payment whose only evidence is one enquiry, asked relative to expiry. */
     private static List<String> reversedAfter(String enquiryOutcome, String askedAfterExpiry, boolean acknowledged)
             throws Exception {

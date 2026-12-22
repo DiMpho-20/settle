@@ -10,13 +10,14 @@ import org.springframework.context.annotation.Import;
 
 /**
  * Boots the application against a shared PostgreSQL Testcontainer and runs the invariant checker
- * after every test. The background resolver is off, so that a test decides when payments are
- * checked by calling {@code PaymentResolver.sweep()}.
+ * after every test. The background loops are off, so that a test decides when to call
+ * {@code InstructionRelay.poll()} and {@code PaymentResolver.sweep()}. New payments are still sent
+ * once right after they are accepted.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "settle.resolution.enabled=false")
-@Import({PostgresTestcontainer.class, LedgerFixtures.class, MutableClock.class})
+        properties = {"settle.resolution.enabled=false", "settle.outbox.enabled=false"})
+@Import({PostgresTestcontainer.class, LedgerFixtures.class, MutableClock.class, SimulatedCrashes.class})
 @ExtendWith(InvariantCheckExtension.class)
 public @interface IntegrationTest {}

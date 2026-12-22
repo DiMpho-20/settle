@@ -39,6 +39,11 @@ public class PaymentResolver {
 
     PaymentResolver(PaymentRepository payments, PaymentSwitch paymentSwitch, StatusReportHandler reports,
                     PaymentOutcomes outcomes, TransactionRunner tx, ResolutionProperties properties, Clock clock) {
+        // Otherwise a send could still be waiting for its answer when "never received" is believed.
+        if (properties.clockSkewMargin().compareTo(paymentSwitch.requestTimeout()) < 0) {
+            throw new IllegalArgumentException(
+                    "settle.resolution.clock-skew-margin must be at least settle.switch.request-timeout");
+        }
         this.payments = payments;
         this.paymentSwitch = paymentSwitch;
         this.reports = reports;
@@ -79,8 +84,8 @@ public class PaymentResolver {
                 case ROUTED -> payments.transition(payment.id(), PaymentState.ROUTED, PaymentState.UNKNOWN,
                         "no final status report before the deadline", null, null);
                 case ACCEPTED -> {
-                    // Without a stored instruction nothing was sent: that is the gap the outbox
-                    // closes, not an unknown outcome. The payment stays visible as unresolved.
+                    // Without a stored instruction nothing was sent, so there is nothing to ask:
+                    // the outbox still has it to send, or an operator has a dead letter.
                     if (paymentSwitch.hasInstruction(payment.id())) {
                         payments.transition(payment.id(), PaymentState.ACCEPTED, PaymentState.UNKNOWN,
                                 "no delivery outcome recorded before the deadline", null, null);

@@ -1,6 +1,7 @@
 package dev.settle.core.payments;
 
 import dev.settle.core.db.TransactionRunner;
+import dev.settle.core.faults.FaultPoints;
 import dev.settle.core.paymentswitch.InboundMessageLog;
 import dev.settle.core.paymentswitch.InboundMessageLog.Outcome;
 import dev.settle.core.paymentswitch.InstructionLog;
@@ -49,16 +50,19 @@ public class StatusReportHandler {
     private final PaymentOutcomes outcomes;
     private final TransactionRunner tx;
     private final ResolutionProperties resolution;
+    private final FaultPoints faults;
     private final Clock clock;
 
     StatusReportHandler(PaymentRepository payments, InstructionLog instructions, InboundMessageLog inbound,
-                        PaymentOutcomes outcomes, TransactionRunner tx, ResolutionProperties resolution, Clock clock) {
+                        PaymentOutcomes outcomes, TransactionRunner tx, ResolutionProperties resolution,
+                        FaultPoints faults, Clock clock) {
         this.payments = payments;
         this.instructions = instructions;
         this.inbound = inbound;
         this.outcomes = outcomes;
         this.tx = tx;
         this.resolution = resolution;
+        this.faults = faults;
         this.clock = clock;
     }
 
@@ -114,6 +118,7 @@ public class StatusReportHandler {
             case PDNG -> stillProcessing(payment, cause);
         };
         record(report, participantCode, payload, paymentId, Outcome.APPLIED, null);
+        faults.reach(FaultPoints.Point.BEFORE_REPORT_COMMIT);
         log.info("Payment {} {} by {}", paymentId, next, report.messageId());
         return new Handled(Result.APPLIED, paymentId, next, null);
     }

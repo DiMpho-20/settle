@@ -16,7 +16,7 @@ public record UnresolvedPayment(Payment payment, Duration age, Instant nextCheck
     /** Why the payment is still open, in words an operator can act on. */
     public String explanation() {
         if (delivery == null && payment.state() == PaymentState.ACCEPTED) {
-            return "no delivery attempt recorded; the instruction may never have been sent";
+            return "not sent yet; if it stays here, look for its dead letter";
         }
         if (lastEnquiry == null) {
             return "waiting for the beneficiary bank";
