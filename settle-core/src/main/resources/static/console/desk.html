@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Operator desk · Settle</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="console.css">
+</head>
+<body>
+<div class="app">
+  <nav class="menu" aria-label="Main">
+    <div class="brand">Settle</div>
+    <a href="desk.html" aria-current="page"><span>Operator desk</span><span id="count"></span></a>
+    <a href="lab.html"><span>Failure lab</span></a>
+    <a href="/swagger-ui.html"><span>API docs</span></a>
+    <p>Simulator. No real banks and no real money.</p>
+  </nav>
+  <main class="work">
+    <p class="notice" id="notice" role="alert" hidden></p>
+    <h1 id="heading">Loading</h1>
+    <p class="muted" id="transit"></p>
+    <div class="queue" id="attention"></div>
+    <section id="moving-section" hidden>
+      <h2>On their way</h2>
+      <div class="queue" id="moving"></div>
+    </section>
+    <h2>Finished lately</h2>
+    <div class="scroll"><table><tbody id="finished"></tbody></table></div>
+  </main>
+  <aside class="detail" aria-label="Selected payment">
+    <p class="muted" id="nothing-selected">Choose a payment to see what happened to it.</p>
+    <div id="selected" hidden>
+      <span class="pill" id="state"></span>
+      <div class="sum" id="amount"></div>
+      <p class="parties" id="parties"></p>
+      <ol class="steps" id="steps"></ol>
+      <div class="info" id="info" hidden><strong id="info-title"></strong><p id="info-text"></p></div>
+      <form class="action" id="action" hidden>
+        <h2 id="action-title"></h2>
+        <p id="action-text"></p>
+        <fieldset class="choice" id="choice" aria-label="What happened">
+          <button type="button" value="CLEARED">The bank paid it</button>
+          <button type="button" value="REVERSED">Refund it</button>
+        </fieldset>
+        <label for="operator">Your name</label>
+        <input id="operator" maxlength="100" autocomplete="off">
+        <label for="reason">Reason</label>
+        <textarea id="reason" rows="2" maxlength="500" placeholder="How do you know?"></textarea>
+        <button class="submit" id="submit"></button>
+        <p class="error" id="error" role="alert" hidden></p>
+        <p class="small">Your name and reason are stored permanently.</p>
+      </form>
+    </div>
+  </aside>
+</div>
+<script type="module" src="desk.js"></script>
+</body>
+</html>

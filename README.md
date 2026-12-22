@@ -80,6 +80,7 @@ This section will grow to hold the invariant test results, chaos run summaries (
 - Payments whose outcome is unknown stay `UNKNOWN` until the beneficiary bank gives evidence. Settle asks with status enquiries and refunds only when the instruction was rejected or can no longer arrive.
 - A simulated participant bank that runs as its own service and loses, delays, duplicates, reorders, rejects, contradicts or crashes on request.
 - Operator endpoints for unresolved payments, dead letters and contradictory reports, with a few safe repair actions that record who did what and why.
+- An operator console in the browser: a desk for payments that need a person, and a failure lab that breaks the simulated bank and compares both sides' books.
 - An invariant checker that runs after every integration test, covering the ledger and payment lifecycle.
 
 Not there yet: random fault injection (Phase 7), and settlement and reconciliation (Phase 8). Operator endpoints have no authentication. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/ROADMAP.md).
@@ -116,5 +117,7 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh   # point the demo at the new
 Running settle-core from your IDE instead of Docker? Start only the database with `docker compose up postgres`; the application's default connection string points at `localhost:5433`.
 
 With the stack running, `./scripts/demo.sh` creates synthetic accounts, makes a payment, retries it, reuses the key with a different amount and attempts an overdraft. It then pays an account at Simulated Bank A, which clears, and an account that bank does not have, which is reversed back to the payer. It prints what happens at each step. `./scripts/demo-failures.sh` then makes the bank lose an answer, lose instructions and crash, and shows how each payment is resolved. The API is documented at http://localhost:8080/swagger-ui.html.
+
+Open http://localhost:8080 for the [operator console](docs/design/operator-console.md). Start in the failure lab: choose a failure, watch the messages, and see whether the money moved once.
 
 Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`. The concurrency benchmark runs with `./mvnw -pl settle-core test -Pbenchmark`.

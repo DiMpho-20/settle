@@ -1,0 +1,45 @@
+# Operator console
+
+Two pages at `http://localhost:8080/console/`. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
+
+## Operator desk
+
+Lists what needs a person, what is on its way, and what finished lately. Choosing a payment shows everything recorded about it.
+
+| Shown as | When | The operator can |
+|---|---|---|
+| Conflict | A bank contradicted a final outcome, and nobody has reviewed it | Record a review. It moves no money |
+| Unknown, "You can decide" | The instruction can no longer arrive | Mark it as paid, or refund it |
+| Unknown, "Next check" | The instruction could still arrive | Wait; the desk says from when a decision is allowed |
+| "You can retry" | Delivery was given up, and the instruction has not expired | Send it again under the same id |
+
+Every action needs a name and a reason. The rules are Settle's, described in [outbox.md](outbox.md#what-operators-can-do); the page only shows them.
+
+## Failure lab
+
+Each run is real. The page opens an account with R250.00, makes SIMA fail in the chosen way, pays account B-200 and draws what Settle records until the payment ends. Then it returns SIMA to normal.
+
+The verdict is not scripted. It compares three independent things:
+
+- how much SIMA's own books say it paid;
+- how much the payer has left;
+- the invariant checker, run on the whole database.
+
+If they do not agree on "paid once" or "refunded once", the page says something is wrong.
+
+## Endpoints added for it
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /ops/desk` | Open items with what may be done about each, money in transit, and the last 20 finished payments |
+| `GET /ops/payments/{id}/history` | States, deliveries, enquiries, reports and operator actions, in order |
+| `GET /ops/invariants` | Runs the invariant checker now |
+| `PUT /sim/banks/{code}/scenario` | Makes a simulated bank fail in a named way; `NORMAL` stops it |
+| `GET /sim/banks/{code}/accounts/{account}` | What the bank's own books say |
+
+## Limits
+
+- **No login**, like the rest of `/ops`.
+- A lab run changes how SIMA treats **every** payment until it ends, so two people should not run it at once. Another payment to B-200 during a run can produce a false alarm.
+- `GET /ops/invariants` reads every table. That is fine for a simulator's data and would not be for a large database.
+- A status report delivered twice is stored once, so the history cannot show the second copy.
