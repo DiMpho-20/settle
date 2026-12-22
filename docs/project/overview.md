@@ -19,7 +19,7 @@ Settle is a simulator that implements these techniques end to end and *proves* t
 3. Guarantee exactly-once **financial effects** over at-least-once **message delivery**.
 4. Handle ambiguous outcomes (timeouts) without guessing, using status enquiry before reversal.
 5. Settle and reconcile repeatably and explainably.
-6. Write the correctness rules down as an [invariants specification](INVARIANTS.md) and back every rule with tests that a naive implementation fails.
+6. Write the correctness rules down as an [invariants specification](../architecture/invariants.md) and back every rule with tests that a naive implementation fails.
 7. Make failures observable and every payment traceable end to end.
 
 ## Scope
@@ -45,7 +45,7 @@ Settle is a simulator that implements these techniques end to end and *proves* t
 
 ## Simplification to be aware of
 
-In reality the switch operator and the banks are different organisations with separate ledgers. Settle collapses the home institution and the switch into one deployable to keep the scope achievable, while keeping them as separate modules with separate ledger accounts. This is recorded in [ADR-0002](adr/0002-modular-monolith-with-separate-simulators.md).
+In reality the switch operator and the banks are different organisations with separate ledgers. Settle collapses the home institution and the switch into one deployable to keep the scope achievable, while keeping them as separate modules with separate ledger accounts. This is recorded in [ADR-0002](../adr/0002-modular-monolith-with-separate-simulators.md).
 
 ## Intended users
 

@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the components of Settle, what each is responsible for and how a payment flows through them. Entity definitions live in [DOMAIN_MODEL.md](DOMAIN_MODEL.md); technology choices live in [TECH_STACK.md](TECH_STACK.md).
+This document describes the components of Settle, what each is responsible for and how a payment flows through them. Entity definitions live in [the domain model](domain-model.md); technology choices live in [the technology stack](tech-stack.md).
 
 ## Guiding principles
 
@@ -62,8 +62,8 @@ flowchart TB
 | **Settlement** | Closes a cycle at cut-off, computes net positions per participant, posts settlement entries | Change payment history |
 | **Reconciliation** | Matches participant statements against Settle's records, explains each match, queues exceptions | Auto-correct the ledger (corrections are explicit, audited entries) |
 | **Workers** | Background loops that claim work from PostgreSQL (`FOR UPDATE SKIP LOCKED`): outbox relay, timeout and enquiry sweeper, settlement scheduler | Hold state in memory that is not also in the database |
-| **Invariant checker** | Runs the SQL checks in [INVARIANTS.md](INVARIANTS.md) against any database, live or after tests | Modify data |
-| **Console** | Read-only views for the [operator console](design/operator-console.md), whose pages Settle serves itself | Change anything, or decide what is safe |
+| **Invariant checker** | Runs the SQL checks in [the invariants specification](invariants.md) against any database, live or after tests | Modify data |
+| **Console** | Read-only views for the [operator console](../design/operator-console.md), whose pages Settle serves itself | Change anything, or decide what is safe |
 | **Simulated banks** | Separate processes that hold their own small ledger of beneficiary accounts, respond to instructions and enquiries, emit statements, and misbehave on command (delay, duplicate, reorder, reject, time out, crash) | Share Settle's database |
 
 Workers run inside the core process at first. Because they only coordinate through PostgreSQL, they can be started as a separate process from the same codebase (a different profile) without design changes.
@@ -89,7 +89,7 @@ Rules (to be enforced by an architecture test):
 - Only `payments` and `settlement` may write ledger entries, and only through the ledger's public interface.
 - `switch` never touches ledger tables.
 - `outbox` stores and hands out events and knows nothing about payments or banks. The relay that acts on them lives in `payments`, because the result of a send is a payment transition.
-- No module reads another module's tables directly. Two read-only exceptions look across all of them: the invariant checker, and `console`, whose views join payments with their deliveries and enquiries. Only the API uses `console` ([ADR-0010](adr/0010-operator-console-as-static-pages.md)).
+- No module reads another module's tables directly. Two read-only exceptions look across all of them: the invariant checker, and `console`, whose views join payments with their deliveries and enquiries. Only the API uses `console` ([ADR-0010](../adr/0010-operator-console-as-static-pages.md)).
 
 ## Payment flow (off-us, happy path)
 
@@ -106,7 +106,7 @@ sequenceDiagram
     participant B as Simulated bank
 
     C->>API: POST /payments (Idempotency-Key)
-    API->>API: Look up key; same key + same fingerprint → return stored response
+    API->>API: Look up key, same key + same fingerprint → return stored response
     API->>P: Create payment
     Note over P,O: One DB transaction
     P->>L: Debit customer, credit in-transit (locks accounts in fixed order)
@@ -129,15 +129,15 @@ The client gets `202 Accepted` once the payment is durably accepted and funds ar
 
 ## Failure handling
 
-Each failure below has a defined response. The full list, with tests, is in [TESTING_STRATEGY.md](TESTING_STRATEGY.md).
+Each failure below has a defined response. The full list, with tests, is in [the testing strategy](../testing/strategy.md).
 
 | Failure | What Settle does |
 |---|---|
 | Client retries the same request | Idempotency key returns the original response; no new payment or entry |
 | Two concurrent requests with the same key | Unique constraint lets one win; the other gets `409 in progress` and retries later |
-| Process crashes after commit, before sending | Outbox row is still there; the relay sends it after restart ([design](design/outbox.md)) |
+| Process crashes after commit, before sending | Outbox row is still there; the relay sends it after restart ([design](../design/outbox.md)) |
 | Process crashes before commit | Nothing happened; the client's retry creates the payment once |
-| Participant times out, drops the connection or returns an error | Payment → `UNKNOWN`; the relay resends the same instruction until it expires, and the resolver sends status enquiries and acts only on evidence. Never reverse on timeout alone ([design](design/failure-handling.md)) |
+| Participant times out, drops the connection or returns an error | Payment → `UNKNOWN`; the relay resends the same instruction until it expires, and the resolver sends status enquiries and acts only on evidence. Never reverse on timeout alone ([design](../design/failure-handling.md)) |
 | Participant sends the same report twice | Inbound message id dedup; the second is acknowledged with no effect |
 | Reports arrive out of order | State machine rejects illegal transitions; late reports for terminal payments are recorded and ignored, and flagged as conflicts if they contradict the outcome |
 | Participant definitively rejects | Explicit reversal entry: debit in-transit, credit customer; payment → `REVERSED` |

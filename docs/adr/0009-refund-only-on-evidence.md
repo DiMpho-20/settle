@@ -5,7 +5,7 @@
 
 ## Context
 
-When a send times out, Settle does not know whether the beneficiary's bank has the instruction. It can ask, but "I never received it" describes the present: an instruction still in the network can arrive after the answer. Refunding on that answer can pay both the payer and the beneficiary. [DOMAIN_MODEL.md](../DOMAIN_MODEL.md) left open when "not received" may count as a rejection.
+When a send times out, Settle does not know whether the beneficiary's bank has the instruction. It can ask, but "I never received it" describes the present: an instruction still in the network can arrive after the answer. Refunding on that answer can pay both the payer and the beneficiary. [The domain model](../architecture/domain-model.md) left open when "not received" may count as a rejection.
 
 ## Decision
 

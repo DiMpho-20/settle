@@ -32,7 +32,7 @@ flowchart LR
 | **7. Invariant checker and chaos** | Proof under random failure | SQL invariant checker (CLI and post-test hook); fault points inside Settle; Toxiproxy scenarios; jqwik stateful properties; seeded chaos runner; nightly CI job | Chaos runs with recorded seeds end with zero violations; results published in README | 30 |
 | **8. Settlement and reconciliation** | Prove independent records agree | Settlement cycles and cut-off; net positions and settlement entries; camt.053-like statements from simulators; matching rules with reasons; exception queue | S1–S3 and V3 tests pass, including cut-off boundaries and injected mismatches; reruns post nothing | 35 |
 | **9. Observability and load** | Make behaviour visible and measured | Correlation ids end to end; metrics; OpenTelemetry tracing; load tests | Honest throughput and latency numbers published with hardware details | 20 |
-| **10. Extensions** | Depth where interest leads | Multi-currency and FX; account partitioning with consistency analysis; rules-based limits/fraud engine; ~~minimal operator console~~ (built after Phase 6, see [ADR-0010](adr/0010-operator-console-as-static-pages.md)) | Each scoped and approved separately | — |
+| **10. Extensions** | Depth where interest leads | Multi-currency and FX; account partitioning with consistency analysis; rules-based limits/fraud engine; ~~minimal operator console~~ (built after Phase 6, see [ADR-0010](../adr/0010-operator-console-as-static-pages.md)) | Each scoped and approved separately | — |
 
 ## Sprint plan
 
@@ -46,7 +46,7 @@ flowchart LR
 | 6 | `sprint-6` | Phase 7 invariant checker and chaos | ~30 |
 | 7–8 | `sprint-7`, `sprint-8` | Phase 8 settlement and reconciliation, Phase 9 observability and load | ~55 |
 
-At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1–4 are merged and Sprint 5 is in review.
+At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1–5 are merged.
 
 ## Why this order
 
@@ -55,8 +55,4 @@ At this pace the first demonstrable milestone (end of Phase 3) lands after Sprin
 - Failure simulation (5) comes before the outbox (6) on purpose: building the failure scenarios first shows concretely which messages get lost without an outbox, which motivates and tests the fix.
 - Settlement comes after chaos testing because it relies on payment states and ledger entries already being trustworthy.
 
-## Working practices
-
-- One branch per sprint (`sprint-1`, `sprint-2`, …), with commits that reference their issue numbers. The sprint's pull request merges into `main` when CI is green and the work is reviewed. Large sprints can merge mid-sprint and continue on the same branch.
-- After each feature: run the relevant tests, run quality checks, update docs, commit, push, report the commit hash.
-- Each phase starts with a short design note or ADR and ends with the invariant-to-test table in [TESTING_STRATEGY.md](TESTING_STRATEGY.md) updated.
+How each sprint is planned, reviewed and recorded is in [Methodology](../project/methodology.md).

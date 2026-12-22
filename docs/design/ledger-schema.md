@@ -1,6 +1,6 @@
 # Ledger schema design
 
-Physical design for the Phase 1 ledger core. Concepts are defined in [DOMAIN_MODEL.md](../DOMAIN_MODEL.md); the rules enforced here are in [INVARIANTS.md](../INVARIANTS.md).
+Physical design for the Phase 1 ledger core. Concepts are defined in [the domain model](../architecture/domain-model.md); the rules enforced here are in [the invariants specification](../architecture/invariants.md).
 
 All tables live in the `settle` schema. Migrations run as the schema owner; the application connects as `settle_app`, a role with only the privileges it needs.
 

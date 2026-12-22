@@ -1,6 +1,6 @@
 # Testing strategy
 
-Testing is the centre of Settle. The goal is not coverage for its own sake but **evidence** that each invariant in [INVARIANTS.md](INVARIANTS.md) holds, including under concurrency and injected failure.
+Testing is the centre of Settle. The goal is not coverage for its own sake but **evidence** that each invariant in [the invariants specification](../architecture/invariants.md) holds, including under concurrency and injected failure.
 
 ## Principles
 

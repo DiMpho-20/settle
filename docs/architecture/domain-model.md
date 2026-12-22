@@ -80,7 +80,7 @@ Rules:
 
 - Only the transitions shown are legal. Everything else is rejected and logged.
 - `REJECTED`, `REVERSED`, `COMPLETED` and `SETTLED` are terminal.
-- `UNKNOWN` is resolved only by **evidence** (a status report or an enquiry answer). "Not received" counts as a rejection only if asked after the instruction expired, from a bank that never showed it had it ([ADR-0009](adr/0009-refund-only-on-evidence.md)). Once the instruction can no longer arrive, an operator may also decide, with their name and reason recorded ([design](design/outbox.md#what-operators-can-do)).
+- `UNKNOWN` is resolved only by **evidence** (a status report or an enquiry answer). "Not received" counts as a rejection only if asked after the instruction expired, from a bank that never showed it had it ([ADR-0009](../adr/0009-refund-only-on-evidence.md)). Once the instruction can no longer arrive, an operator may also decide, with their name and reason recorded ([design](../design/outbox.md#what-operators-can-do)).
 - Refunds or recalls *after* `CLEARED` are new payments in the opposite direction, linked to the original, not edits to it (later extension).
 
 ## Entities
@@ -151,7 +151,7 @@ Settle uses JSON messages whose fields follow a small, recognisable subset of IS
 | Payment status request (enquiry) | pacs.028 | Settle → participant |
 | Statement | camt.053 | participant → Settle |
 
-Field mappings are in the [off-us design](design/off-us-payments.md#messages). A status enquiry is a plain `GET` by message id rather than a message of its own. Settle does not claim compliance with either ISO 20022 or ISO 8583.
+Field mappings are in the [off-us design](../design/off-us-payments.md#messages). A status enquiry is a plain `GET` by message id rather than a message of its own. Settle does not claim compliance with either ISO 20022 or ISO 8583.
 
 ## Glossary
 
