@@ -144,32 +144,66 @@ class StatusReportTest {
     }
 
     @Test
-    void reportForAnAcceptedPaymentRecordsRoutedThenCleared() {
-        bank.respondWith(500);
-        Account alice = fixtures.customer(ZAR, 10_000);
-        Payment payment = submit(alice, 1_000);
-        Await.until(() -> instructions.forPayment(payment.id())
-                .map(i -> !instructions.attempts(i.messageId()).isEmpty()).orElse(false));
+    void reportThatOvertakesTheAcknowledgementRecordsRoutedThenCleared() {
+        bank.delay(1_000);
+        Payment payment = submit(fixtures.customer(ZAR, 10_000), 1_000);
+        Await.until(() -> !bank.received().isEmpty());
         assertThat(state(payment)).isEqualTo(PaymentState.ACCEPTED);
 
         handle(acsc(payment));
+        Await.until(() -> !instructions.attempts(instructions.forPayment(payment.id()).orElseThrow().messageId()).isEmpty());
 
         assertThat(transitions(payment)).containsExactly("RECEIVED", "ACCEPTED", "ROUTED", "CLEARED");
     }
 
     @Test
-    void lateReportAfterAFinalOutcomeIsIgnored() {
+    void reportForAnUnknownOutcomeResolvesIt() {
+        bank.respondWith(500);
+        Payment payment = submit(fixtures.customer(ZAR, 10_000), 1_000);
+        Await.until(() -> state(payment) == PaymentState.UNKNOWN);
+
+        handle(acsc(payment));
+
+        assertThat(transitions(payment)).containsExactly("RECEIVED", "ACCEPTED", "UNKNOWN", "CLEARED");
+    }
+
+    @Test
+    void contradictoryReportAfterAFinalOutcomeChangesNothingAndIsFlagged() {
         Account alice = fixtures.customer(ZAR, 10_000);
         Payment payment = routed(alice, 1_000);
         handle(acsc(payment));
 
         Handled late = handle(rjct(payment, StatusReason.NARRATIVE));
 
-        assertThat(late.result()).isEqualTo(Result.IGNORED);
+        assertThat(late.result()).isEqualTo(Result.CONFLICT);
         assertThat(late.detail()).contains("CLEARED");
         assertThat(state(payment)).isEqualTo(PaymentState.CLEARED);
         assertThat(entryTypes(payment)).containsExactly("PAYMENT_ACCEPTED", "PAYMENT_CLEARED");
-        assertThat(inboundOutcome(late)).isEqualTo("IGNORED");
+        assertThat(inboundOutcome(late)).isEqualTo("CONFLICT");
+    }
+
+    @Test
+    void lateReportThatAgreesWithTheFinalOutcomeIsIgnored() {
+        Payment payment = routed(fixtures.customer(ZAR, 10_000), 1_000);
+        handle(acsc(payment));
+
+        assertThat(handle(acsc(payment)).result()).isEqualTo(Result.IGNORED);
+        assertThat(handle(report(payment, TransactionStatus.PDNG, null)).result()).isEqualTo(Result.IGNORED);
+        assertThat(state(payment)).isEqualTo(PaymentState.CLEARED);
+        assertThat(entryTypes(payment)).containsExactly("PAYMENT_ACCEPTED", "PAYMENT_CLEARED");
+    }
+
+    @Test
+    void pendingReportMovesNoMoneyAndDoesNotEndThePayment() {
+        Account alice = fixtures.customer(ZAR, 10_000);
+        Payment payment = routed(alice, 1_000);
+
+        Handled handled = handle(report(payment, TransactionStatus.PDNG, null));
+
+        assertThat(handled.result()).isEqualTo(Result.APPLIED);
+        assertThat(state(payment)).isEqualTo(PaymentState.ROUTED);
+        assertThat(fixtures.holderBalance(alice)).isEqualTo(9_000);
+        assertThat(entryTypes(payment)).containsExactly("PAYMENT_ACCEPTED");
     }
 
     @Test

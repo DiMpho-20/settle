@@ -7,13 +7,14 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 /** Delivers status reports to Settle asynchronously, retrying a few times if Settle is unreachable. */
 @Component
-public class StatusReportSender {
+public class StatusReportSender implements DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(StatusReportSender.class);
     static final int MAX_ATTEMPTS = 5;
@@ -29,8 +30,18 @@ public class StatusReportSender {
         this.bank = bank;
     }
 
-    public void sendLater(PaymentStatusReport report) {
-        schedule(report, settings.reportDelay(), 1);
+    public void sendLater(PaymentStatusReport report, Duration delay) {
+        schedule(report, delay, 1);
+    }
+
+    void runLater(Runnable task, Duration delay) {
+        scheduler.schedule(task, delay.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    /** Pending work dies with the bank, as it would in a crash. */
+    @Override
+    public void destroy() {
+        scheduler.shutdownNow();
     }
 
     private void schedule(PaymentStatusReport report, Duration delay, int attempt) {

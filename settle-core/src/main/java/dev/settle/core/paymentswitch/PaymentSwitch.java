@@ -1,6 +1,9 @@
 package dev.settle.core.paymentswitch;
 
 import dev.settle.messages.CreditTransferInstruction;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import org.slf4j.Logger;
@@ -20,13 +23,15 @@ public class PaymentSwitch {
 
     private final ParticipantRegistry participants;
     private final InstructionLog instructions;
+    private final InboundMessageLog inbound;
     private final ParticipantClient client;
     private final JsonMapper json;
 
     public PaymentSwitch(ParticipantRegistry participants, InstructionLog instructions,
-                         ParticipantClient client, JsonMapper json) {
+                         InboundMessageLog inbound, ParticipantClient client, JsonMapper json) {
         this.participants = participants;
         this.instructions = instructions;
+        this.inbound = inbound;
         this.client = client;
         this.json = json;
     }
@@ -42,8 +47,9 @@ public class PaymentSwitch {
                 .orElseThrow(() -> new IllegalArgumentException("unknown participant " + participantCode));
         StoredInstruction stored = instructions.forPayment(paymentId).orElseGet(() -> {
             UUID messageId = UUID.randomUUID();
-            String payload = json.writeValueAsString(build.apply(messageId));
-            return instructions.storeOnce(new StoredInstruction(messageId, paymentId, participantCode, payload));
+            CreditTransferInstruction instruction = build.apply(messageId);
+            return instructions.storeOnce(new StoredInstruction(messageId, paymentId, participantCode,
+                    json.writeValueAsString(instruction), instruction.expiryDateTime()));
         });
         DeliveryResult result = client.send(participant, stored.messageId(), stored.payload());
         instructions.recordAttempt(result);
@@ -54,5 +60,57 @@ public class PaymentSwitch {
                     participantCode, result.outcome(), result.detail());
         }
         return result;
+    }
+
+    /**
+     * Asks the payment's bank what happened to its instruction and records the attempt. Empty if no
+     * instruction exists, so there is nothing to ask about.
+     *
+     * @param askedAt when the question was put, recorded with its answer
+     */
+    public Optional<EnquiryResult> enquire(UUID paymentId, Instant askedAt) {
+        return instructions.forPayment(paymentId).map(stored -> {
+            Participant participant = participants.find(stored.participantCode()).orElseThrow();
+            EnquiryResult result = client.enquire(participant, stored.messageId());
+            instructions.recordEnquiry(result, askedAt);
+            log.info("Enquiry about instruction {} for payment {} to {}: {} {}", stored.messageId(), paymentId,
+                    stored.participantCode(), result.outcome(), result.detail());
+            return result;
+        });
+    }
+
+    public boolean hasInstruction(UUID paymentId) {
+        return instructions.forPayment(paymentId).isPresent();
+    }
+
+    /** The code of the bank the payment's instruction went to. */
+    public String participantOf(UUID paymentId) {
+        return instructions.forPayment(paymentId).orElseThrow().participantCode();
+    }
+
+    /** When the bank must stop accepting the payment's instruction; empty if it never has to. */
+    public Optional<Instant> expiryOf(UUID paymentId) {
+        return instructions.forPayment(paymentId).map(StoredInstruction::expiresAt);
+    }
+
+    /** Whether the bank has ever shown that it has the payment's instruction: by acknowledging it or reporting on it. */
+    public boolean wasReceived(UUID paymentId) {
+        return deliveryOf(paymentId).filter(outcome -> outcome == DeliveryResult.Outcome.DELIVERED).isPresent()
+                || inbound.anyAbout(paymentId);
+    }
+
+    /** DELIVERED if any attempt was, otherwise the outcome of the latest one; empty if none was made. */
+    public Optional<DeliveryResult.Outcome> deliveryOf(UUID paymentId) {
+        return instructions.forPayment(paymentId).flatMap(stored -> {
+            var attempts = instructions.attempts(stored.messageId());
+            return attempts.stream().filter(DeliveryResult::delivered).findFirst()
+                    .or(() -> attempts.isEmpty() ? Optional.empty() : Optional.of(attempts.getLast()))
+                    .map(DeliveryResult::outcome);
+        });
+    }
+
+    public Optional<EnquiryResult.Outcome> lastEnquiryAbout(UUID paymentId) {
+        return instructions.forPayment(paymentId).map(stored -> instructions.enquiries(stored.messageId()))
+                .filter(outcomes -> !outcomes.isEmpty()).map(List::getLast);
     }
 }

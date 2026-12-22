@@ -12,7 +12,7 @@ COPY participant-simulator/src participant-simulator/src
 RUN ./mvnw -B -pl participant-simulator -am package -DskipTests
 
 FROM eclipse-temurin:25-jre
-RUN useradd --system --uid 10001 sim
+RUN useradd --system --uid 10001 sim && mkdir /data && chown sim /data
 USER sim
 WORKDIR /app
 COPY --from=build /workspace/participant-simulator/target/participant-simulator-*-exec.jar app.jar

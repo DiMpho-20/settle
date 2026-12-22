@@ -46,7 +46,7 @@ flowchart LR
 | 6 | `sprint-6` | Phase 7 invariant checker and chaos | ~30 |
 | 7–8 | `sprint-7`, `sprint-8` | Phase 8 settlement and reconciliation, Phase 9 observability and load | ~55 |
 
-At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Only Sprints 1–2 are broken into issues; later sprints are epics until they get closer.
+At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1–3 are merged and Sprint 4 is in review.
 
 ## Why this order
 

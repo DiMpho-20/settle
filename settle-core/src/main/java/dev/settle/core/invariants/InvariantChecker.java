@@ -77,7 +77,55 @@ public class InvariantChecker {
                      GROUP BY reference
                     HAVING bool_or(entry_type = 'PAYMENT_CLEARED') AND bool_or(entry_type = 'PAYMENT_REVERSED')
                     """),
-            // The entries each state implies (types sorted). SETTLED gains settlement entries in Phase 7.
+            // The legal moves are written out again here so that a mistake in PaymentState is caught too.
+            new Check("P3", "payment made an illegal transition", """
+                    SELECT 'payment ' || payment_id || ': ' || coalesce(from_state, 'nothing') || ' -> ' || to_state
+                      FROM payment_transition
+                     WHERE coalesce(from_state, '') || '>' || to_state NOT IN (
+                               '>RECEIVED',
+                               'RECEIVED>REJECTED', 'RECEIVED>COMPLETED', 'RECEIVED>ACCEPTED',
+                               'ACCEPTED>ROUTED', 'ACCEPTED>UNKNOWN',
+                               'ROUTED>UNKNOWN', 'ROUTED>CLEARED', 'ROUTED>REVERSED',
+                               'UNKNOWN>ROUTED', 'UNKNOWN>CLEARED', 'UNKNOWN>REVERSED',
+                               'CLEARED>SETTLED')
+                    """),
+            new Check("P3", "payment transition log has a gap or does not end in the current state", """
+                    WITH log AS (
+                        SELECT payment_id, from_state, to_state,
+                               lag(to_state) OVER w AS previous, lead(to_state) OVER w AS next
+                          FROM payment_transition
+                        WINDOW w AS (PARTITION BY payment_id ORDER BY id))
+                    SELECT 'payment ' || payment_id || ': ' || coalesce(previous, 'nothing') || ' followed by a move from '
+                           || coalesce(from_state, 'nothing')
+                      FROM log
+                     WHERE from_state IS DISTINCT FROM previous
+                    UNION ALL
+                    SELECT 'payment ' || p.id || ' is ' || p.state || ', log ends in ' || coalesce(log.to_state, 'nothing')
+                      FROM payment p
+                      LEFT JOIN log ON log.payment_id = p.id AND log.next IS NULL
+                     WHERE log.to_state IS DISTINCT FROM p.state
+                    """),
+            // Reports recorded before V10 have no reported_status and are taken as evidence.
+            new Check("P5", "payment has a final outcome without evidence from the beneficiary bank", """
+                    SELECT 'payment ' || p.id || ' is ' || p.state
+                      FROM payment p
+                     WHERE p.state IN ('CLEARED', 'SETTLED', 'REVERSED')
+                       AND NOT EXISTS (
+                               SELECT 1 FROM inbound_message m
+                                WHERE m.payment_id = p.id AND m.outcome = 'APPLIED'
+                                  AND coalesce(m.reported_status, '') IN
+                                      ('', CASE WHEN p.state = 'REVERSED' THEN 'RJCT' ELSE 'ACSC' END))
+                       AND NOT (p.state = 'REVERSED' AND EXISTS (
+                               SELECT 1 FROM payment_instruction i
+                                 JOIN payment_attempt a ON a.message_id = i.message_id
+                                WHERE i.payment_id = p.id AND a.kind = 'ENQUIRY' AND a.outcome = 'NOT_RECEIVED'
+                                  AND a.attempted_at >= i.expires_at
+                                  AND NOT EXISTS (SELECT 1 FROM payment_attempt d
+                                                   WHERE d.message_id = i.message_id AND d.outcome = 'DELIVERED')
+                                  AND NOT EXISTS (SELECT 1 FROM inbound_message m
+                                                   WHERE m.payment_id = p.id AND m.outcome = 'APPLIED')))
+                    """),
+            // The entries each state implies (types sorted). SETTLED gains settlement entries in Phase 8.
             new Check("P4", "payment state does not match its ledger entries", """
                     WITH entries AS (
                         SELECT reference, string_agg(entry_type, ',' ORDER BY entry_type) AS types

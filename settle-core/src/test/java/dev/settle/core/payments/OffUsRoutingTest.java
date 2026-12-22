@@ -7,12 +7,12 @@ import dev.settle.core.ledger.Money;
 import dev.settle.core.paymentswitch.DeliveryResult.Outcome;
 import dev.settle.core.paymentswitch.InstructionLog;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
+import dev.settle.core.paymentswitch.PaymentSwitch;
 import dev.settle.core.paymentswitch.StoredInstruction;
 import dev.settle.core.support.Await;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.LedgerFixtures;
 import dev.settle.core.support.StubParticipant;
-import java.time.Duration;
 import java.util.Currency;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +26,7 @@ class OffUsRoutingTest {
 
     @Autowired PaymentService payments;
     @Autowired OffUsRouter router;
+    @Autowired PaymentSwitch paymentSwitch;
     @Autowired InstructionLog instructions;
     @Autowired ParticipantRegistry participants;
     @Autowired LedgerFixtures fixtures;
@@ -66,13 +67,12 @@ class OffUsRoutingTest {
     }
 
     @Test
-    void refusedInstructionLeavesThePaymentAcceptedAndRecordsTheAttempt() {
+    void errorResponseLeavesTheOutcomeUnknownAndRecordsTheAttempt() {
         bank.respondWith(503);
         Payment payment = submit(100);
 
-        Await.until(() -> attemptCount(payment) == 1);
+        Await.until(() -> state(payment) == PaymentState.UNKNOWN);
 
-        assertThat(state(payment)).isEqualTo(PaymentState.ACCEPTED);
         var attempt = instructions.attempts(messageId(payment)).getFirst();
         assertThat(attempt.outcome()).isEqualTo(Outcome.HTTP_ERROR);
         assertThat(attempt.httpStatus()).isEqualTo(503);
@@ -85,36 +85,35 @@ class OffUsRoutingTest {
         Await.until(() -> attemptCount(payment) == 1);
 
         bank.respondWith(202);
-        var result = router.route(payment.id()).orElseThrow();
+        var result = paymentSwitch.dispatch(payment.id(), bank.code(), id -> {
+            throw new AssertionError("a stored instruction must not be rebuilt");
+        });
 
         assertThat(result.messageId()).isEqualTo(messageId(payment));
         assertThat(instructions.attempts(messageId(payment))).extracting(a -> a.outcome())
                 .containsExactly(Outcome.HTTP_ERROR, Outcome.DELIVERED);
         assertThat(bank.received()).hasSize(2).allSatisfy(body ->
                 assertThat(body).contains("\"messageId\":\"" + result.messageId() + "\""));
-        assertThat(state(payment)).isEqualTo(PaymentState.ROUTED);
     }
 
     @Test
-    void slowParticipantIsRecordedAsATimeout() {
+    void slowParticipantIsATimeoutAndLeavesTheOutcomeUnknown() {
         bank.delay(3_000);
         Payment payment = submit(100);
 
-        Await.until(Duration.ofSeconds(10), () -> attemptCount(payment) == 1);
+        Await.until(() -> state(payment) == PaymentState.UNKNOWN);
 
         assertThat(instructions.attempts(messageId(payment)).getFirst().outcome()).isEqualTo(Outcome.TIMEOUT);
-        assertThat(state(payment)).isEqualTo(PaymentState.ACCEPTED);
     }
 
     @Test
-    void unreachableParticipantIsAConnectionError() {
+    void unreachableParticipantIsAConnectionErrorAndLeavesTheOutcomeUnknown() {
         bank.close();
         Payment payment = submit(100);
 
-        Await.until(() -> attemptCount(payment) == 1);
+        Await.until(() -> state(payment) == PaymentState.UNKNOWN);
 
         assertThat(instructions.attempts(messageId(payment)).getFirst().outcome()).isEqualTo(Outcome.CONNECTION_ERROR);
-        assertThat(state(payment)).isEqualTo(PaymentState.ACCEPTED);
     }
 
     @Test

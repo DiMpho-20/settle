@@ -63,7 +63,7 @@ stateDiagram-v2
     RECEIVED --> COMPLETED: on-us transfer posted
     ACCEPTED --> ROUTED: instruction delivered to participant
     ACCEPTED --> UNKNOWN: delivery outcome unknown
-    ROUTED --> UNKNOWN: no status report before deadline
+    ROUTED --> UNKNOWN: no final report before deadline
     UNKNOWN --> ROUTED: enquiry shows still processing
     ROUTED --> CLEARED: participant accepted
     UNKNOWN --> CLEARED: enquiry shows accepted
@@ -80,7 +80,7 @@ Rules:
 
 - Only the transitions shown are legal. Everything else is rejected and logged.
 - `REJECTED`, `REVERSED`, `COMPLETED` and `SETTLED` are terminal.
-- `UNKNOWN` is resolved only by **evidence** (a status report or an enquiry answer). "Not received" from an enquiry is treated as a rejection only after the instruction can no longer be delivered (attempts exhausted or deadline passed); this rule must be specified precisely before Phase 5.
+- `UNKNOWN` is resolved only by **evidence** (a status report or an enquiry answer). "Not received" counts as a rejection only if asked after the instruction expired, from a bank that never showed it had it ([ADR-0009](adr/0009-refund-only-on-evidence.md)).
 - Refunds or recalls *after* `CLEARED` are new payments in the opposite direction, linked to the original, not edits to it (later extension).
 
 ## Entities
@@ -95,7 +95,7 @@ Rules:
 | **Account balance** (cache) | Current balance and version per account, updated in the same transaction as postings; always rebuildable from postings | One per account |
 | **Payment** | The business request to move money from a payer account to a beneficiary, with its lifecycle state | Created via an idempotency key; has instructions, transitions, journal entries, at most one reversal |
 | **Payment transition** | Audit row for each state change: from, to, cause, time | Belongs to a payment |
-| **Payment instruction** | The interbank message (pacs.008-like) that the switch sends to the beneficiary's participant. Has a stable message id so the participant can deduplicate | Belongs to a payment; has attempts |
+| **Payment instruction** | The interbank message (pacs.008-like) that the switch sends to the beneficiary's participant. Has a stable message id so the participant can deduplicate, and an expiry after which the participant must refuse it | Belongs to a payment; has attempts |
 | **Payment attempt** | One delivery try of an instruction or enquiry, with its outcome (delivered, timeout, connection error, response code) and timing | Belongs to an instruction |
 | **Payment switch** | The module that routes instructions to participants by beneficiary bank code. A component rather than a stored entity; its routing table is data | Uses participants |
 | **Participant** (simulated bank) | An external institution reachable through the switch, with a bank code, endpoint, settlement accounts and a behaviour profile | Has due-to/due-from accounts, instructions, statements |
@@ -151,7 +151,7 @@ Settle uses JSON messages whose fields follow a small, recognisable subset of IS
 | Payment status request (enquiry) | pacs.028 | Settle → participant |
 | Statement | camt.053 | participant → Settle |
 
-Field mappings will be documented when the switch is built (Phase 4). Settle does not claim compliance with either ISO 20022 or ISO 8583.
+Field mappings are in the [off-us design](design/off-us-payments.md#messages). A status enquiry is a plain `GET` by message id rather than a message of its own. Settle does not claim compliance with either ISO 20022 or ISO 8583.
 
 ## Glossary
 

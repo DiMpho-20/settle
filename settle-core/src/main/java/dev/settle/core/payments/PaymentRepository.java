@@ -3,7 +3,11 @@ package dev.settle.core.payments;
 import dev.settle.core.ledger.AccountId;
 import dev.settle.core.ledger.JournalEntryId;
 import dev.settle.core.ledger.Money;
+import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.Instant;
 import java.util.Currency;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.RowMapper;
@@ -26,7 +30,8 @@ class PaymentRepository {
                 rs.getString("reference"),
                 rs.getString("rejection_reason"),
                 entry == null ? null : new JournalEntryId(entry),
-                rs.getTimestamp("created_at").toInstant());
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getInt("enquiry_count"));
     };
 
     private final JdbcClient jdbc;
@@ -63,9 +68,12 @@ class PaymentRepository {
      * Moves a payment from {@code from} to {@code to}, but only if it is still in {@code from}.
      * The conditional update makes a concurrent or repeated transition a no-op that the caller
      * can detect, instead of a silent overwrite.
+     *
+     * <p>{@code nextCheck} is when the resolver should look at the payment if nothing else happens;
+     * null keeps the current time. It is cleared once the payment no longer waits on another bank.
      */
     boolean transition(UUID id, PaymentState from, PaymentState to, String cause,
-                       JournalEntryId entry, String rejectionReason) {
+                       JournalEntryId entry, String rejectionReason, Instant nextCheck) {
         if (!from.canTransitionTo(to)) {
             throw new IllegalStateException("Illegal payment transition " + from + " -> " + to);
         }
@@ -74,12 +82,15 @@ class PaymentRepository {
                            SET state = :to,
                                journal_entry_id = coalesce(:entry, journal_entry_id),
                                rejection_reason = coalesce(:reason, rejection_reason),
+                               next_check_at = CASE WHEN :inFlight THEN coalesce(:nextCheck, next_check_at) END,
                                updated_at = now()
                          WHERE id = :id AND state = :from
                         """)
                 .param("to", to.name())
                 .param("entry", entry == null ? null : entry.value())
                 .param("reason", rejectionReason)
+                .param("inFlight", to.isInFlight())
+                .param("nextCheck", nextCheck == null ? null : Timestamp.from(nextCheck), Types.TIMESTAMP)
                 .param("id", id)
                 .param("from", from.name())
                 .update();
@@ -89,10 +100,61 @@ class PaymentRepository {
         return updated == 1;
     }
 
+    boolean transition(UUID id, PaymentState from, PaymentState to, String cause,
+                       JournalEntryId entry, String rejectionReason) {
+        return transition(id, from, to, cause, entry, rejectionReason, null);
+    }
+
+    /**
+     * Locks up to {@code limit} payments that are due a check, skipping any that another
+     * transaction holds.
+     */
+    List<Payment> lockDue(Instant now, int limit) {
+        return jdbc.sql("""
+                        SELECT * FROM payment
+                         WHERE next_check_at <= ?
+                         ORDER BY next_check_at
+                         LIMIT ?
+                           FOR UPDATE SKIP LOCKED
+                        """)
+                .params(Timestamp.from(now), limit)
+                .query(PAYMENT)
+                .list();
+    }
+
+    void scheduleEnquiry(UUID id, int enquiryCount, Instant nextCheck) {
+        jdbc.sql("UPDATE payment SET enquiry_count = ?, next_check_at = ? WHERE id = ?")
+                .params(enquiryCount, Timestamp.from(nextCheck), id)
+                .update();
+    }
+
+    void checkNoLaterThan(UUID id, Instant latest) {
+        jdbc.sql("UPDATE payment SET next_check_at = least(next_check_at, ?) WHERE id = ?")
+                .params(Timestamp.from(latest), id)
+                .update();
+    }
+
+    /** A payment still waiting on another bank, with when it is next checked. */
+    record InFlight(Payment payment, Instant nextCheckAt) {}
+
+    /** Payments created before {@code createdBefore} that still wait on another bank, oldest first. */
+    List<InFlight> inFlight(Instant createdBefore, int limit) {
+        return jdbc.sql("""
+                        SELECT * FROM payment
+                         WHERE next_check_at IS NOT NULL AND created_at <= ?
+                         ORDER BY created_at
+                         LIMIT ?
+                        """)
+                .params(Timestamp.from(createdBefore), limit)
+                .query((rs, row) -> new InFlight(PAYMENT.mapRow(rs, row), rs.getTimestamp("next_check_at").toInstant()))
+                .list();
+    }
+
     Optional<Payment> find(UUID id) {
         return jdbc.sql("""
                         SELECT id, state, payer_account_id, payee_account_id, creditor_agent, creditor_account,
-                               creditor_name, amount, currency, reference, rejection_reason, journal_entry_id, created_at
+                               creditor_name, amount, currency, reference, rejection_reason, journal_entry_id,
+                               created_at, enquiry_count
                           FROM payment WHERE id = ?
                         """)
                 .param(id)
@@ -104,7 +166,8 @@ class PaymentRepository {
     Optional<Payment> lock(UUID id) {
         return jdbc.sql("""
                         SELECT id, state, payer_account_id, payee_account_id, creditor_agent, creditor_account,
-                               creditor_name, amount, currency, reference, rejection_reason, journal_entry_id, created_at
+                               creditor_name, amount, currency, reference, rejection_reason, journal_entry_id,
+                               created_at, enquiry_count
                           FROM payment WHERE id = ? FOR UPDATE
                         """)
                 .param(id)

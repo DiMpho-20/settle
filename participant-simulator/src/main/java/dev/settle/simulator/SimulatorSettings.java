@@ -9,6 +9,7 @@ public class SimulatorSettings {
 
     private volatile String settleUrl;
     private volatile Duration reportDelay;
+    private volatile Behaviour behaviour = Behaviour.WELL_BEHAVED;
 
     public SimulatorSettings(SimulatorProperties properties) {
         this.settleUrl = properties.settleUrl();
@@ -21,6 +22,14 @@ public class SimulatorSettings {
 
     public Duration reportDelay() {
         return reportDelay;
+    }
+
+    public Behaviour behaviour() {
+        return behaviour;
+    }
+
+    public void behave(Behaviour behaviour) {
+        this.behaviour = behaviour;
     }
 
     public void update(String settleUrl, Long reportDelayMillis) {

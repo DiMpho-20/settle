@@ -31,6 +31,12 @@ class PaymentStateTest {
     }
 
     @Test
+    void onlyPaymentsWaitingOnAnotherBankAreInFlight() {
+        assertThat(PaymentState.values()).filteredOn(PaymentState::isInFlight)
+                .containsExactly(ACCEPTED, ROUTED, UNKNOWN);
+    }
+
+    @Test
     void cannotSkipStraightToSettlement() {
         assertThat(RECEIVED.canTransitionTo(SETTLED)).isFalse();
         assertThat(ROUTED.canTransitionTo(SETTLED)).isFalse();

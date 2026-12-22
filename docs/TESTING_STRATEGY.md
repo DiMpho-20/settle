@@ -25,6 +25,10 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 | Regression | A test for every bug found, named after the issue | JUnit | Every push |
 | Load | Throughput and latency percentiles under concurrent load | Gatling or k6 (decided in Phase 9) | On demand; results published with hardware |
 
+## Failure scenarios with a real participant
+
+`FailureScenariosTest` runs Settle and the simulated bank as two applications over HTTP, tells the bank which fault to commit and compares both sides afterwards: Settle's entries and balances, and what the bank actually credited. Tests of deadlines use a clock they can move (`MutableClock`), so only the end-to-end tests wait for real time.
+
 ## Fault injection inside Settle
 
 Business steps call named **fault points** (for example `after-ledger-commit-before-outbox-send`). In production profile they do nothing. In test profile a scenario can make a fault point throw, stall or terminate the process. This makes "crash between step A and step B" a precise, repeatable test rather than a hope.
@@ -49,9 +53,12 @@ Business steps call named **fault points** (for example `after-ledger-commit-bef
 | Crash after ledger commit, before message send | Outbox delivers after restart; exactly one instruction effect | M1, P1, V2 |
 | Crash before commit | No trace; client retry succeeds once | P1, P2 |
 | Participant timeout, payment actually succeeded | `UNKNOWN` → enquiry → `CLEARED`; no reversal | P1, P3, V1 |
-| Participant timeout, payment never arrived | `UNKNOWN` → enquiry → `REVERSED`; customer refunded exactly once | P1, P4, V1 |
+| Participant timeout, payment never arrived | `UNKNOWN` → enquiry after expiry → `REVERSED`; customer refunded exactly once | P1, P4, P5, V1 |
+| Instruction arrives after an enquiry said it had not | Not refunded early; `CLEARED` when it is processed | P1, P5 |
+| Instruction arrives after the refund | Refused by the participant as expired; no credit | P1, P5 |
+| Participant crashes before or after crediting | `UNKNOWN` until it recovers, then the true outcome | P1, P5, V1 |
 | Duplicate status report | Second has no effect | M2, P1 |
-| Rejection arrives after acceptance (reordered) | Terminal state kept; anomaly recorded for operators | P3 |
+| Rejection arrives after acceptance (reordered) | Terminal state kept; recorded as `CONFLICT` and shown to operators | P3 |
 | Serialization failure under SERIALIZABLE | Retried with backoff; succeeds or fails cleanly | L1–L6 |
 | Database connection dropped mid-transaction | Transaction rolled back; retry is idempotent | P1, M1 |
 | Payment cleared one millisecond either side of cut-off | Falls in exactly one, correct cycle | S3 |
@@ -73,10 +80,12 @@ Maintained here as tests are written. Every row must link at least one test befo
 | L4, L6 under concurrency | `HotAccountConcurrencyTest` (naive implementation fails), `OppositeDirectionConcurrencyTest`, `TransactionRunnerTest` |
 | P1 | `PaymentServiceTest` (one entry per payment and type, enforced by a unique index), `IdempotencyApiTest`, `StatusReportTest` (redelivered and concurrent duplicate reports), `InvariantCheckerTest`; checker runs after every integration test |
 | P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest` |
-| P3 | `PaymentStateTest`; transitions are conditional updates logged append-only |
+| P3 | `PaymentStateTest`, `MessageOrderPropertyTest` (random event orders against a model), `InvariantCheckerTest` (illegal, missing and inconsistent transitions); checker runs after every integration test |
 | P4 | `StatusReportTest`, `EndToEndTest` (settle-core and the simulator over HTTP), `InvariantCheckerTest` (state vs entries, entry amounts, orphan entries); checker runs after every integration test |
+| P5 | `UnknownOutcomeTest`, `MessageOrderPropertyTest`, `FailureScenariosTest`, `InvariantCheckerTest`; checker runs after every integration test |
 | M2 | `StatusReportTest` (each inbound report applied at most once, by message id), `SimulatedBankHttpTest` (participant side) |
 | M1 | Phase 6 |
 | S1–S3, V3 | Phase 8 |
-| V1–V2 | Phases 5–7 |
+| V1 | `FailureScenariosTest` (payments reach a final state once the bank recovers); random faults in Phase 7 |
+| V2 | Phases 6–7 |
 | O1 | Phase 9 |

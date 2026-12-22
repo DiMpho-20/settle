@@ -8,7 +8,8 @@ import java.util.UUID;
 
 /**
  * A payment and its lifecycle state. Exactly one of {@code payee} (on-us) or {@code beneficiary}
- * (off-us) is set. {@code journalEntryId} is the entry that first moved the payer's money.
+ * (off-us) is set. {@code journalEntryId} is the latest entry that moved its money, and
+ * {@code enquiryCount} how often the beneficiary bank has been asked about it.
  */
 public record Payment(
         UUID id,
@@ -20,7 +21,8 @@ public record Payment(
         String reference,
         String rejectionReason,
         JournalEntryId journalEntryId,
-        Instant createdAt) {
+        Instant createdAt,
+        int enquiryCount) {
 
     public boolean isOffUs() {
         return beneficiary != null;

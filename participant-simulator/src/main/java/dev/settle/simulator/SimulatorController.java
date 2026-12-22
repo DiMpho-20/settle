@@ -1,7 +1,7 @@
 package dev.settle.simulator;
 
 import dev.settle.messages.CreditTransferInstruction;
-import dev.settle.messages.PaymentStatusReport;
+import dev.settle.messages.InstructionNotReceived;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,36 +17,39 @@ class SimulatorController {
     record Settings(String settleUrl, Long reportDelayMillis) {}
 
     private final SimulatedBank bank;
-    private final StatusReportSender sender;
+    private final InstructionProcessor processor;
     private final SimulatorSettings settings;
 
-    SimulatorController(SimulatedBank bank, StatusReportSender sender, SimulatorSettings settings) {
+    SimulatorController(SimulatedBank bank, InstructionProcessor processor, SimulatorSettings settings) {
         this.bank = bank;
-        this.sender = sender;
+        this.processor = processor;
         this.settings = settings;
     }
 
     /**
-     * Receives an instruction and acknowledges it immediately; the outcome follows later as a
-     * status report. A duplicate (same message id) is acknowledged but has no further effect.
+     * Receives an instruction and acknowledges it once it is recorded; the outcome follows later as
+     * a status report. A duplicate (same message id) is acknowledged but has no further effect.
      */
     @PostMapping("/instructions")
     ResponseEntity<Map<String, String>> receive(@RequestBody CreditTransferInstruction instruction) {
         if (!bank.bankCode().equals(instruction.creditorAgent())) {
             return ResponseEntity.badRequest().body(Map.of("error", "not the creditor agent"));
         }
-        SimulatedBank.Result result = bank.receive(instruction);
-        if (result.firstDelivery()) {
-            sender.sendLater(result.report());
-        }
-        return ResponseEntity.accepted().body(Map.of("messageId", instruction.messageId(),
-                "duplicate", Boolean.toString(!result.firstDelivery())));
+        return processor.accept(instruction)
+                .map(first -> ResponseEntity.accepted().body(Map.of("messageId", instruction.messageId(),
+                        "duplicate", Boolean.toString(!first))))
+                .orElseGet(() -> ResponseEntity.status(504).build());
     }
 
-    /** Status enquiry for one instruction (used for timeout handling from Phase 5). */
+    /** Status enquiry: the decision, PDNG while undecided, or a 404 naming an instruction never received. */
     @GetMapping("/instructions/{messageId}")
-    ResponseEntity<PaymentStatusReport> status(@PathVariable String messageId) {
-        return ResponseEntity.of(bank.statusOf(messageId));
+    ResponseEntity<Object> status(@PathVariable String messageId) {
+        if (settings.behaviour().enquiriesUnavailable()) {
+            return ResponseEntity.status(503).build();
+        }
+        return bank.statusOf(messageId)
+                .map(report -> ResponseEntity.ok((Object) report))
+                .orElseGet(() -> ResponseEntity.status(404).body(new InstructionNotReceived(messageId)));
     }
 
     @GetMapping("/accounts/{account}")
@@ -60,5 +63,12 @@ class SimulatorController {
     ResponseEntity<Void> settings(@RequestBody Settings update) {
         settings.update(update.settleUrl(), update.reportDelayMillis());
         return ResponseEntity.noContent().build();
+    }
+
+    /** Replaces the bank's behaviour. An empty object restores a well-behaved bank. */
+    @PutMapping("/admin/behaviour")
+    ResponseEntity<Behaviour> behaviour(@RequestBody Behaviour behaviour) {
+        settings.behave(behaviour);
+        return ResponseEntity.ok(behaviour);
     }
 }

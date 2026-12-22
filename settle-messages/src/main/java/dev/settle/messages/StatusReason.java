@@ -7,6 +7,8 @@ public final class StatusReason {
     public static final String INCORRECT_ACCOUNT_NUMBER = "AC01";
     /** InsufficientFunds. */
     public static final String INSUFFICIENT_FUNDS = "AM04";
+    /** InvalidCutOffTime: the instruction arrived after its expiry, so it was not processed. */
+    public static final String EXPIRED = "TM01";
     /** Narrative: see additional information. */
     public static final String NARRATIVE = "NARR";
 

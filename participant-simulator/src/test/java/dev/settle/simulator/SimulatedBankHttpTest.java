@@ -50,6 +50,7 @@ class SimulatedBankHttpTest {
 
     @AfterEach
     void tearDown() {
+        behave(Map.of());
         settleStub.stop(0);
     }
 
@@ -97,6 +98,77 @@ class SimulatedBankHttpTest {
                 .getStatusCode().value()).isEqualTo(404);
     }
 
+    @Test
+    void anInstructionNeverReceivedIsNamedInThe404() {
+        var response = http.get().uri("/instructions/{id}", "MSG-lost").retrieve().toEntity(String.class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(404);
+        assertThat(response.getBody()).isEqualTo("{\"originalMessageId\":\"MSG-lost\"}");
+    }
+
+    @Test
+    void lostInstructionLeavesNoTraceAtTheBank() {
+        behave(Map.of("instructionFault", "LOSE", "holdMillis", 1));
+        var instruction = instruction("B-100", "1.00");
+        long before = balance("B-100");
+
+        assertThat(send(instruction)).isEqualTo(504);
+
+        assertThat(enquire(instruction.messageId())).contains("originalMessageId").doesNotContain("transactionStatus");
+        assertThat(balance("B-100")).isEqualTo(before);
+    }
+
+    @Test
+    void slowProcessingReportsPendingFirstThenTheOutcome() throws Exception {
+        behave(Map.of("processingMillis", 300));
+        var instruction = instruction("B-100", "1.00");
+
+        assertThat(send(instruction)).isEqualTo(202);
+
+        assertThat(enquire(instruction.messageId())).contains("\"PDNG\"");
+        awaitReports(2);
+        assertThat(reports.get(0)).contains("\"PDNG\"");
+        assertThat(reports.get(1)).contains("\"ACSC\"");
+        assertThat(enquire(instruction.messageId())).contains("\"ACSC\"");
+    }
+
+    @Test
+    void repeatedReportsShareOneMessageIdAndContradictionsDoNot() throws Exception {
+        behave(Map.of("reportCopies", 2, "contradictReport", true));
+
+        send(instruction("B-100", "1.00"));
+
+        awaitReports(3);
+        assertThat(reports.get(0)).isEqualTo(reports.get(1)).contains("\"ACSC\"");
+        assertThat(reports.get(2)).contains("\"RJCT\"");
+    }
+
+    @Test
+    void forcedRejectionCreditsNobody() throws Exception {
+        behave(Map.of("rejectReason", "NARR"));
+        long before = balance("B-100");
+
+        send(instruction("B-100", "1.00"));
+
+        awaitReports(1);
+        assertThat(reports.getFirst()).contains("\"RJCT\"", "\"NARR\"");
+        assertThat(balance("B-100")).isEqualTo(before);
+    }
+
+    private int send(CreditTransferInstruction instruction) {
+        return http.post().uri("/instructions").contentType(MediaType.APPLICATION_JSON).body(instruction)
+                .retrieve().toBodilessEntity().getStatusCode().value();
+    }
+
+    private String enquire(String messageId) {
+        return http.get().uri("/instructions/{id}", messageId).retrieve().body(String.class);
+    }
+
+    private void behave(Map<String, Object> behaviour) {
+        http.put().uri("/admin/behaviour").contentType(MediaType.APPLICATION_JSON).body(behaviour)
+                .retrieve().toBodilessEntity();
+    }
+
     private long balance(String account) {
         Map<?, ?> body = http.get().uri("/accounts/{a}", account).retrieve().body(Map.class);
         return ((Number) body.get("balanceMinorUnits")).longValue();
@@ -111,6 +183,7 @@ class SimulatedBankHttpTest {
 
     private static CreditTransferInstruction instruction(String account, String amount) {
         return new CreditTransferInstruction("MSG-" + UUID.randomUUID(), Instant.now(), UUID.randomUUID().toString(),
-                amount, "ZAR", "Alice", "CUST-1", "SETTLE", "Bob", account, "SIMA", null);
+                amount, "ZAR", "Alice", "CUST-1", "SETTLE", "Bob", account, "SIMA", null,
+                Instant.now().plusSeconds(20));
     }
 }

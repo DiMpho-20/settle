@@ -19,3 +19,5 @@ sim:
   settle-url: ${SIM_SETTLE_URL:http://localhost:8080}
   report-delay: ${SIM_REPORT_DELAY:100ms}
   accounts: [B-100, B-200, B-300]
+  # Where the bank keeps its books across restarts. Empty means in memory only.
+  journal: ${SIM_JOURNAL:}
