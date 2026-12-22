@@ -108,7 +108,8 @@ public class OffUsRouter implements DisposableBean {
                 payment.beneficiary().name(),
                 payment.beneficiary().accountNumber(),
                 payment.beneficiary().bankCode(),
-                payment.reference());
+                payment.reference(),
+                null);
     }
 
     @Override

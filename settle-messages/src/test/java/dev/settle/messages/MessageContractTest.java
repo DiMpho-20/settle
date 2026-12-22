@@ -16,17 +16,46 @@ class MessageContractTest {
     @Test
     void instructionRoundTripsWithStableFieldNamesAndStringAmounts() {
         var instruction = new CreditTransferInstruction("msg-1", Instant.parse("2027-01-05T09:30:00Z"), "pay-1",
-                "120.50", "ZAR", "Alice", "CUST-1", "SETTLE", "Bob", "B-100", "SIMA", "invoice 7");
+                "120.50", "ZAR", "Alice", "CUST-1", "SETTLE", "Bob", "B-100", "SIMA", "invoice 7",
+                Instant.parse("2027-01-05T09:30:20Z"));
 
         String wire = json.writeValueAsString(instruction);
         JsonNode node = json.readTree(wire);
 
         assertThat(node.propertyNames()).containsExactlyInAnyOrder("messageId", "creationDateTime", "endToEndId",
                 "amount", "currency", "debtorName", "debtorAccount", "debtorAgent", "creditorName",
-                "creditorAccount", "creditorAgent", "remittanceInformation");
+                "creditorAccount", "creditorAgent", "remittanceInformation", "expiryDateTime");
         assertThat(node.get("amount").isString()).isTrue();
         assertThat(node.get("creationDateTime").asString()).isEqualTo("2027-01-05T09:30:00Z");
         assertThat(json.readValue(wire, CreditTransferInstruction.class)).isEqualTo(instruction);
+    }
+
+    @Test
+    void anInstructionExpiresAtItsExpiryInstantAndNeverWithoutOne() {
+        Instant expiry = Instant.parse("2027-01-05T09:30:20Z");
+
+        assertThat(expiring(expiry).expiredAt(expiry.minusMillis(1))).isFalse();
+        assertThat(expiring(expiry).expiredAt(expiry)).isTrue();
+        assertThat(expiring(null).expiredAt(Instant.MAX)).isFalse();
+    }
+
+    @Test
+    void onlyPendingIsNotFinal() {
+        assertThat(TransactionStatus.values()).filteredOn(s -> !s.isFinal()).containsExactly(TransactionStatus.PDNG);
+    }
+
+    @Test
+    void notReceivedAnswerNamesTheInstruction() {
+        String wire = json.writeValueAsString(new InstructionNotReceived("msg-1"));
+
+        assertThat(wire).isEqualTo("{\"originalMessageId\":\"msg-1\"}");
+        assertThatThrownBy(() -> json.readValue("{\"error\":\"Not Found\"}", InstructionNotReceived.class))
+                .isInstanceOf(tools.jackson.core.JacksonException.class);
+    }
+
+    private static CreditTransferInstruction expiring(Instant expiry) {
+        return new CreditTransferInstruction("m", Instant.EPOCH, "e", "1.00", "ZAR", null, null, null, null,
+                "B-100", "SIMA", null, expiry);
     }
 
     @Test

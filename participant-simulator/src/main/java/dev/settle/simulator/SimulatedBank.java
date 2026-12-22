@@ -6,81 +6,141 @@ import dev.settle.messages.StatusReason;
 import dev.settle.messages.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.stereotype.Component;
 
 /**
- * The simulated bank's state: its beneficiary accounts and the instructions it has processed.
+ * The simulated bank's books: its beneficiary accounts, the instructions it has received and what
+ * it decided about each.
  *
- * <p>State is in memory: a restart forgets everything. That is enough for a well-behaved
- * participant; failure behaviour (and persistence, if needed) arrives in Phase 5.
+ * <p>It makes two promises Settle relies on. An instruction has one effect however often it
+ * arrives, and an instruction that first arrives at or after its expiry is never credited. Both
+ * hold across a crash when a journal file is configured ({@link BankJournal}). How the bank
+ * misbehaves on the network ({@link Behaviour}) never changes these books.
  */
 @Component
 public class SimulatedBank {
 
     private final String bankCode;
-    private final Set<String> accounts = ConcurrentHashMap.newKeySet();
-    private final Map<String, AtomicLong> balances = new ConcurrentHashMap<>();
-    private final Map<String, PaymentStatusReport> processed = new ConcurrentHashMap<>();
+    private final BankJournal journal;
+    private final Map<String, Long> balances = new HashMap<>();
+    private final Map<String, CreditTransferInstruction> pending = new LinkedHashMap<>();
+    private final Map<String, PaymentStatusReport> decided = new HashMap<>();
 
-    public SimulatedBank(SimulatorProperties properties) {
+    SimulatedBank(SimulatorProperties properties, BankJournal journal) {
         this.bankCode = properties.bankCode();
-        properties.accounts().forEach(this::openAccount);
+        this.journal = journal;
+        properties.accounts().forEach(account -> balances.put(account, 0L));
+        journal.recovered().forEach(this::replay);
     }
 
     public String bankCode() {
         return bankCode;
     }
 
-    public void openAccount(String account) {
-        accounts.add(account);
-        balances.putIfAbsent(account, new AtomicLong());
+    /** Records the instruction unless it was seen before. Returns whether this was the first delivery. */
+    public synchronized boolean receive(CreditTransferInstruction instruction) {
+        String id = instruction.messageId();
+        if (pending.containsKey(id) || decided.containsKey(id)) {
+            return false;
+        }
+        if (instruction.expiredAt(Instant.now())) {
+            // Decided on arrival: expiry is about when the instruction got here, not when it is processed.
+            decide(report(instruction, TransactionStatus.RJCT, StatusReason.EXPIRED,
+                    "arrived after " + instruction.expiryDateTime()));
+            return true;
+        }
+        journal.received(instruction);
+        pending.put(id, instruction);
+        return true;
     }
 
     /**
-     * Processes an instruction at most once per message id. Returns the status report for it and
-     * whether this call was the first to see it.
+     * Decides a received instruction, crediting the beneficiary if it is accepted. Deciding again
+     * returns the first decision.
+     *
+     * @param forcedRejection status reason to reject with whatever the instruction says, or null
      */
-    public Result receive(CreditTransferInstruction instruction) {
-        boolean[] first = {false};
-        PaymentStatusReport report = processed.computeIfAbsent(instruction.messageId(), id -> {
-            first[0] = true;
-            return decide(instruction);
-        });
-        return new Result(report, first[0]);
+    public synchronized PaymentStatusReport process(String messageId, String forcedRejection) {
+        CreditTransferInstruction instruction = pending.get(messageId);
+        if (instruction == null) {
+            return Optional.ofNullable(decided.get(messageId))
+                    .orElseThrow(() -> new IllegalArgumentException("never received " + messageId));
+        }
+        PaymentStatusReport report = forcedRejection == null ? assess(instruction)
+                : report(instruction, TransactionStatus.RJCT, forcedRejection, "simulated rejection");
+        decide(report);
+        if (report.transactionStatus() == TransactionStatus.ACSC) {
+            credit(instruction);
+        }
+        pending.remove(messageId);
+        return report;
     }
 
-    public Optional<PaymentStatusReport> statusOf(String messageId) {
-        return Optional.ofNullable(processed.get(messageId));
+    /**
+     * What the bank knows about an instruction: its decision, PDNG while undecided, or empty if it
+     * never arrived. A decision is always the same report, with the same message id. Each PDNG is a
+     * new message, because it is only true at the time it is given.
+     */
+    public synchronized Optional<PaymentStatusReport> statusOf(String messageId) {
+        CreditTransferInstruction waiting = pending.get(messageId);
+        if (waiting != null) {
+            return Optional.of(report(waiting, TransactionStatus.PDNG, null, null));
+        }
+        return Optional.ofNullable(decided.get(messageId));
     }
 
-    public Optional<Long> balanceOf(String account) {
-        return Optional.ofNullable(balances.get(account)).map(AtomicLong::get);
+    /** Instructions received but not decided, for example because the bank crashed in between. */
+    synchronized List<String> undecided() {
+        return List.copyOf(pending.keySet());
     }
 
-    private PaymentStatusReport decide(CreditTransferInstruction instruction) {
-        if (!accounts.contains(instruction.creditorAccount())) {
+    public synchronized Optional<Long> balanceOf(String account) {
+        return Optional.ofNullable(balances.get(account));
+    }
+
+    private PaymentStatusReport assess(CreditTransferInstruction instruction) {
+        if (!balances.containsKey(instruction.creditorAccount())) {
             return report(instruction, TransactionStatus.RJCT, StatusReason.INCORRECT_ACCOUNT_NUMBER,
                     "no account " + instruction.creditorAccount() + " at " + bankCode);
         }
         if (!"ZAR".equals(instruction.currency())) {
             return report(instruction, TransactionStatus.RJCT, StatusReason.NARRATIVE, "only ZAR is supported");
         }
-        long minorUnits = new BigDecimal(instruction.amount()).movePointRight(2).longValueExact();
-        balances.get(instruction.creditorAccount()).addAndGet(minorUnits);
         return report(instruction, TransactionStatus.ACSC, null, null);
     }
 
-    private PaymentStatusReport report(CreditTransferInstruction instruction, TransactionStatus status,
-                                       String reason, String info) {
+    private void decide(PaymentStatusReport report) {
+        journal.decided(report);
+        decided.put(report.originalMessageId(), report);
+    }
+
+    private void credit(CreditTransferInstruction instruction) {
+        long minorUnits = new BigDecimal(instruction.amount()).movePointRight(2).longValueExact();
+        balances.merge(instruction.creditorAccount(), minorUnits, Long::sum);
+    }
+
+    private void replay(BankJournal.Line line) {
+        if (line.received() != null) {
+            pending.put(line.received().messageId(), line.received());
+            return;
+        }
+        PaymentStatusReport report = line.decided();
+        decided.put(report.originalMessageId(), report);
+        CreditTransferInstruction instruction = pending.remove(report.originalMessageId());
+        if (report.transactionStatus() == TransactionStatus.ACSC) {
+            credit(instruction);
+        }
+    }
+
+    static PaymentStatusReport report(CreditTransferInstruction instruction, TransactionStatus status,
+                                      String reason, String info) {
         return new PaymentStatusReport("RPT-" + UUID.randomUUID(), Instant.now(), instruction.messageId(),
                 instruction.endToEndId(), status, reason, info);
     }
-
-    public record Result(PaymentStatusReport report, boolean firstDelivery) {}
 }
