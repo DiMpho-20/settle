@@ -121,3 +121,7 @@ With the stack running, `./scripts/demo.sh` creates synthetic accounts, makes a 
 Open http://localhost:8080 for the [operator console](docs/design/operator-console.md). Start in the failure lab: choose a failure, watch the messages, and see whether the money moved once.
 
 Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`. The concurrency benchmark runs with `./mvnw -pl settle-core test -Pbenchmark`.
+
+## Deployment
+
+Settle can run online on Render with an operator login in front of it: `render.yaml` describes the app, the private simulated bank and PostgreSQL 18. See [docs/deployment.md](docs/deployment.md) for costs, what protects the public deployment, and the first-deployment steps.
