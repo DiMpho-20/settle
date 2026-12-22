@@ -19,7 +19,7 @@ When a send times out, Settle does not know whether the beneficiary's bank has t
 - **Refund after a long enough timeout.** Simple, and wrong whenever the bank did credit the beneficiary.
 - **Refund on the first "never received".** Loses money when an instruction arrives late. `FailureScenariosTest` reproduces this case.
 - **Ask the bank to cancel the instruction**, so it refuses it if it arrives later. Needs no synchronised clocks, but adds a message type with its own unknown outcomes. The better choice if clock trust became a problem.
-- **Resend until acknowledged.** Safe, because the bank deduplicates by message id, and it completes more payments. It belongs with the outbox in Phase 6, and still needs an expiry to know when to stop.
+- **Resend until acknowledged.** Safe, because the bank deduplicates by message id, and it completes more payments. Added with the outbox in Phase 6, alongside this rule: it still needs an expiry to know when to stop, and evidence once it has.
 
 ## Consequences
 

@@ -64,7 +64,7 @@ stateDiagram-v2
     ACCEPTED --> ROUTED: instruction delivered to participant
     ACCEPTED --> UNKNOWN: delivery outcome unknown
     ROUTED --> UNKNOWN: no final report before deadline
-    UNKNOWN --> ROUTED: enquiry shows still processing
+    UNKNOWN --> ROUTED: resend acknowledged, or enquiry shows still processing
     ROUTED --> CLEARED: participant accepted
     UNKNOWN --> CLEARED: enquiry shows accepted
     ROUTED --> REVERSED: participant rejected
@@ -80,7 +80,7 @@ Rules:
 
 - Only the transitions shown are legal. Everything else is rejected and logged.
 - `REJECTED`, `REVERSED`, `COMPLETED` and `SETTLED` are terminal.
-- `UNKNOWN` is resolved only by **evidence** (a status report or an enquiry answer). "Not received" counts as a rejection only if asked after the instruction expired, from a bank that never showed it had it ([ADR-0009](adr/0009-refund-only-on-evidence.md)).
+- `UNKNOWN` is resolved only by **evidence** (a status report or an enquiry answer). "Not received" counts as a rejection only if asked after the instruction expired, from a bank that never showed it had it ([ADR-0009](adr/0009-refund-only-on-evidence.md)). Once the instruction can no longer arrive, an operator may also decide, with their name and reason recorded ([design](design/outbox.md#what-operators-can-do)).
 - Refunds or recalls *after* `CLEARED` are new payments in the opposite direction, linked to the original, not edits to it (later extension).
 
 ## Entities

@@ -31,7 +31,7 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 
 ## Fault injection inside Settle
 
-Business steps call named **fault points** (for example `after-ledger-commit-before-outbox-send`). In production profile they do nothing. In test profile a scenario can make a fault point throw, stall or terminate the process. This makes "crash between step A and step B" a precise, repeatable test rather than a hope.
+Business steps call named **fault points** (`FaultPoints`, for example `AFTER_ACCEPT_COMMIT`). In production they do nothing. In tests, `SimulatedCrashes` makes one stop its thread with an error that no application code handles, so open transactions roll back and nothing later runs, as in a crash. This makes "crash between step A and step B" a precise, repeatable test rather than a hope.
 
 ## Chaos run methodology
 
@@ -51,6 +51,12 @@ Business steps call named **fault points** (for example `after-ledger-commit-bef
 | Same request sent twice concurrently | One proceeds; other gets "in progress" then the stored result | P2 |
 | Same key, different body | Rejected with a clear error | P2 |
 | Crash after ledger commit, before message send | Outbox delivers after restart; exactly one instruction effect | M1, P1, V2 |
+| Crash after the bank answered, before that is recorded | Sent again under the same message id; one effect | M1, P1 |
+| Crash while applying a status report | Rolled back; the redelivery applies it once | M2, P1 |
+| Instruction lost, then resent | `UNKNOWN` → `CLEARED`; paid once | M1, P1, P5 |
+| Bank unreachable until the instruction expires | Dead letter; never sent after expiry | V2, P5 |
+| Several relays at once | Each event sent once | M1 |
+| Operator refunds while the instruction can still arrive | Refused | P5 |
 | Crash before commit | No trace; client retry succeeds once | P1, P2 |
 | Participant timeout, payment actually succeeded | `UNKNOWN` → enquiry → `CLEARED`; no reversal | P1, P3, V1 |
 | Participant timeout, payment never arrived | `UNKNOWN` → enquiry after expiry → `REVERSED`; customer refunded exactly once | P1, P4, P5, V1 |
@@ -82,10 +88,10 @@ Maintained here as tests are written. Every row must link at least one test befo
 | P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest` |
 | P3 | `PaymentStateTest`, `MessageOrderPropertyTest` (random event orders against a model), `InvariantCheckerTest` (illegal, missing and inconsistent transitions); checker runs after every integration test |
 | P4 | `StatusReportTest`, `EndToEndTest` (settle-core and the simulator over HTTP), `InvariantCheckerTest` (state vs entries, entry amounts, orphan entries); checker runs after every integration test |
-| P5 | `UnknownOutcomeTest`, `MessageOrderPropertyTest`, `FailureScenariosTest`, `InvariantCheckerTest`; checker runs after every integration test |
-| M2 | `StatusReportTest` (each inbound report applied at most once, by message id), `SimulatedBankHttpTest` (participant side) |
-| M1 | Phase 6 |
+| P5 | `UnknownOutcomeTest`, `MessageOrderPropertyTest`, `FailureScenariosTest`, `DeliveryRetryTest` (operator decisions), `InvariantCheckerTest`; checker runs after every integration test |
+| M2 | `StatusReportTest` (each inbound report applied at most once, by message id), `CrashBetweenStepsTest`, `InvariantCheckerTest`, `SimulatedBankHttpTest` (participant side) |
+| M1 | `CrashBetweenStepsTest`, `DeliveryRetryTest` (database refuses an accepted payment without an event), `InvariantCheckerTest`; checker runs after every integration test |
 | S1–S3, V3 | Phase 8 |
 | V1 | `FailureScenariosTest` (payments reach a final state once the bank recovers); random faults in Phase 7 |
-| V2 | Phases 6–7 |
+| V2 | `DeliveryRetryTest` (every event ends delivered or as a dead letter operators can see); random faults in Phase 7 |
 | O1 | Phase 9 |

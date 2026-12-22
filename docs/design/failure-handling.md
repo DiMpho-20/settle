@@ -14,7 +14,7 @@ Phase 5 design: what Settle does when it cannot tell whether an off-us payment h
 | `PDNG`: received, not decided | `ROUTED`, keep waiting |
 | Timeout, dropped connection, error response, unreadable answer | none; ask again later |
 
-The invariant checker verifies this for every payment in the database (P5).
+The invariant checker verifies this for every payment in the database (P5). When the bank cannot be brought to give evidence, an operator may decide instead, once the instruction can no longer arrive; that is recorded with a name and a reason ([outbox.md](outbox.md#what-operators-can-do)).
 
 ## Why "never received" needs an expiry
 
@@ -43,6 +43,8 @@ sequenceDiagram
     Note over S: CLEARED or REVERSED, with its ledger entry
 ```
 
+Meanwhile the outbox relay keeps resending the same instruction until it expires ([outbox.md](outbox.md#retries-and-dead-letters)). If the bank acknowledges a resend, the payment goes back to `ROUTED`.
+
 A payment enters `UNKNOWN` when:
 
 - the send did not end in a 2xx. Settle does not try to tell a refused connection from a dropped one: the way out is the same, and a wrong guess would cost money;
@@ -58,7 +60,9 @@ An answer goes through the same handler as a report the bank sends by itself, an
 ## What operators see
 
 - `GET /ops/unresolved-payments?olderThanSeconds=60`: payments still in flight, oldest first, with the last delivery and enquiry outcome, the next check and a plain explanation.
-- `GET /ops/conflicting-reports`: reports that contradicted a final outcome (`ACSC` after a reversal, `RJCT` after clearing). They change nothing, are stored with outcome `CONFLICT`, and need a person.
+- `GET /ops/conflicting-reports`: reports that contradicted a final outcome (`ACSC` after a reversal, `RJCT` after clearing). They change nothing, are stored with outcome `CONFLICT`, and need a person. A review can be recorded against each.
+
+Instructions Settle gave up on, and the actions operators can take, are in [outbox.md](outbox.md#what-operators-can-do).
 
 ## Making the bank misbehave
 
@@ -81,7 +85,5 @@ The faults affect the network and the process, never the bank's books. With `SIM
 
 ## Limits
 
-- **Nothing is resent.** A payment whose instruction was lost is refunded, not retried, and a crash before the instruction is stored still leaves a payment `ACCEPTED` with nothing sent. It is listed as unresolved. Phase 6 adds the outbox, retries and dead letters.
-- **Contradictions have no repair action yet.** Audited manual repair is also Phase 6.
 - **The rule trusts the bank to honour expiry** and assumes clocks within the margin. A bank that breaks either can cause a double payment, which would surface as a conflicting report and, from Phase 8, in reconciliation.
 - Instructions sent before migration V10 have no expiry, so "never received" never reverses them.

@@ -10,8 +10,9 @@ When Settle commits a payment state change it must also send a message to a part
 ## Decision
 
 - Use a **transactional outbox**: the outgoing message is inserted into an `outbox_event` table in the same transaction as the state change.
+- As built, the row says *what* to send; the message itself is created and stored at the first send, because it carries a short expiry ([design](../design/outbox.md)).
 - An **outbox relay** worker claims events with `SELECT … FOR UPDATE SKIP LOCKED`, sends them over HTTP, and marks them sent. Delivery is at least once; receivers deduplicate by message id.
-- Failed deliveries retry with exponential backoff and move to a **dead-letter** state after a limit, visible to operators.
+- Failed deliveries retry with exponential backoff and move to a **dead-letter** state after a limit, or when the message expires, visible to operators.
 - Other background work (timeout sweeps, status enquiries, settlement) uses the same claim-by-`SKIP LOCKED` pattern. `LISTEN/NOTIFY` may be added to reduce polling latency.
 - Inbound messages are recorded by message id before processing to make consumers idempotent.
 
