@@ -65,7 +65,7 @@ Simulated banks run as **separate processes** because failure between processes 
 - Off-us payments run end to end against a separate simulated bank over HTTP: accepted payments clear, rejected ones are reversed back to the payer, and a status report delivered ten times at once is applied once. After every test the checker confirms each payment's state matches its ledger entries (P1, P4).
 - Settle is stopped between every two steps of sending an instruction and of applying a report. Each time nothing is lost and the money moves once (M1, M2, P1).
 - Twelve failure scenarios run Settle against a misbehaving bank and compare both sides' books: lost instructions, lost answers, late arrivals, duplicate, reordered and contradictory reports, and a bank that crashes before or after crediting. Each payment ends in one correct outcome, and no timeout causes a refund (P5).
-- [Chaos runs](docs/design/chaos-testing.md#results): in eight minutes of random faults, Settle was killed 50 times, the bank 55 times and connections were broken 198 times while clients made 8,646 payments. Every payment ended once, every balance added up, and the bank had credited exactly what Settle cleared. Seeds are published so the runs can be repeated.
+- [Chaos runs](docs/design/chaos-testing.md#results): in eight minutes of random faults, Settle was killed 50 times, the bank 55 times, and connections were cut, refused or slowed 198 times, while clients made 8,646 payments. Every payment ended once, every balance added up, and the bank had credited exactly what Settle cleared. Seeds are published so the runs can be repeated.
 
 Load test numbers will follow with Phase 9.
 
