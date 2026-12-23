@@ -28,7 +28,7 @@ watch_payment() { # watch_payment <payment id> : prints each state it is seen in
   for _ in $(seq 1 240); do
     state=$(curl -fsS "$BASE/payments/$1" | json_field state)
     if [ "$state" != "$last" ]; then echo "   $(date +%T) $state (Alice has R$(alice_balance))"; last="$state"; fi
-    case "$state" in CLEARED|REVERSED) return ;; esac
+    case "$state" in CLEARED|SETTLED|REVERSED) return ;; esac
     sleep 0.25
   done
   echo "   still $state after a minute"
