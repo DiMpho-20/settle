@@ -44,6 +44,14 @@ The first build downloads the JDK image and the Maven dependencies, which can ta
 
 `demo-failures.sh` makes the bank lose an answer, lose an instruction and crash, and shows how each payment ends.
 
+`demo-settlement.sh` settles with the bank and then compares its statement with Settle's records. Settlement normally happens once a day at 17:00, so this demo needs a stack with short cycles and a fresh database. The first command deletes the existing books:
+
+```bash
+docker compose down -v
+SETTLE_CYCLE_LENGTH=20s docker compose up --build
+./scripts/demo-settlement.sh    # in a second terminal
+```
+
 You can also break the bank yourself in the [failure lab](http://localhost:8080/console/lab.html).
 
 ## Running the tests
@@ -109,6 +117,7 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh
 | `SETTLE_SIMA_URL` | `http://localhost:8090` | Where Simulated Bank A listens |
 | `SETTLE_INSTRUCTION_LIFETIME` | `20s` | How long an instruction may be processed after it is created |
 | `SETTLE_REPORT_DEADLINE` | `30s` | How long to wait for a report before asking |
+| `SETTLE_CYCLE_LENGTH` | empty | Settle every so often, for example `20s`, instead of daily at 17:00 Johannesburg time. For demonstrations |
 
 The login and token used online are off by default. They are in the [deployment configuration](deployment.md#configuration-reference). The remaining settings, for retries and enquiries, are commented in `settle-core/src/main/resources/application.yaml`.
 

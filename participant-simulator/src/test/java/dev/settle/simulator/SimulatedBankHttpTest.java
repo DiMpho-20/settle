@@ -3,6 +3,7 @@ package dev.settle.simulator;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
+import dev.settle.messages.BankStatement;
 import dev.settle.messages.CreditTransferInstruction;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -158,6 +159,64 @@ class SimulatedBankHttpTest {
         awaitReports(1);
         assertThat(reports.getFirst()).contains("\"RJCT\"", "\"NARR\"");
         assertThat(balance("B-100")).isEqualTo(before);
+    }
+
+    @Test
+    void theStatementListsWhatWasCredited() throws Exception {
+        Instant from = Instant.now();
+        var first = instruction("B-100", "1.50");
+        var second = instruction("B-200", "2.00");
+        send(first);
+        send(second);
+        send(instruction("NO-SUCH-ACCOUNT", "9.00"));
+        awaitReports(3);
+
+        BankStatement statement = statement(from);
+
+        assertThat(statement.servicer()).isEqualTo("SIMA");
+        assertThat(statement.entries()).extracting(BankStatement.Entry::originalMessageId)
+                .containsExactly(first.messageId(), second.messageId());
+        assertThat(statement.numberOfEntries()).isEqualTo(2);
+        assertThat(statement.sum()).isEqualTo("3.50");
+        assertThat(balance("B-100")).isGreaterThanOrEqualTo(150);
+    }
+
+    @Test
+    void aStatementCanBeWrongWhileTheBooksStayRight() throws Exception {
+        Instant from = Instant.now();
+        var instruction = instruction("B-100", "1.50");
+        send(instruction);
+        awaitReports(1);
+        long booked = balance("B-100");
+
+        behave(Map.of("statementFault", "OMIT_LINE"));
+        assertThat(statement(from).entries()).isEmpty();
+        behave(Map.of("statementFault", "REPEAT_LINE"));
+        assertThat(statement(from).sum()).isEqualTo("3.00");
+        behave(Map.of("statementFault", "WRONG_AMOUNT"));
+        assertThat(statement(from).entries().getFirst().amount()).isEqualTo("1.51");
+        behave(Map.of("statementFault", "WRONG_ACCOUNT"));
+        assertThat(statement(from).entries().getFirst().creditorAccount()).isEqualTo("NOT-B-100");
+        behave(Map.of("statementFault", "INVENT_LINE"));
+        assertThat(statement(from).entries()).hasSize(2);
+        behave(Map.of("statementFault", "UNAVAILABLE"));
+        assertThat(statementStatus(from, Instant.now())).isEqualTo(503);
+
+        behave(Map.of());
+        assertThat(statement(from).entries()).singleElement()
+                .satisfies(entry -> assertThat(entry.amount()).isEqualTo("1.50"));
+        assertThat(balance("B-100")).isEqualTo(booked);
+        assertThat(statementStatus(from, Instant.now().plusSeconds(60))).as("the period is not over").isEqualTo(409);
+    }
+
+    private BankStatement statement(Instant from) {
+        return http.get().uri("/statements?currency=ZAR&from={from}&to={to}", from, Instant.now()).retrieve()
+                .body(BankStatement.class);
+    }
+
+    private int statementStatus(Instant from, Instant to) {
+        return http.get().uri("/statements?currency=ZAR&from={from}&to={to}", from, to).retrieve().toBodilessEntity()
+                .getStatusCode().value();
     }
 
     private int send(CreditTransferInstruction instruction) {

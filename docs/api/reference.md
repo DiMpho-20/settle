@@ -281,6 +281,91 @@ Records that someone has dealt with the report. It moves no money. Returns the r
 
 ---
 
+## Settlement and reconciliation
+
+How cycles and matching work is in [Settlement and reconciliation](../design/settlement.md).
+
+### `GET /ops/settlement-cycles`
+
+The last 50 cycles, newest first, in the same form as the next endpoint.
+
+### `GET /ops/settlement-cycles/{id}`
+
+One cycle: what each bank is paid, and how its statement compares.
+
+**Response `200`:**
+
+```json
+{
+  "id": 1,
+  "currency": "ZAR",
+  "businessDate": "2026-12-23",
+  "opensAt": "2026-12-23T09:24:50Z",
+  "closesAt": "2026-12-23T09:25:00Z",
+  "status": "SETTLED",
+  "settledAt": "2026-12-23T09:25:01.611771Z",
+  "journalEntryId": 4,
+  "positions": [
+    { "bankCode": "SETTLE", "payments": 1, "net": "-40.00" },
+    { "bankCode": "SIMA", "payments": 1, "net": "40.00" }
+  ],
+  "statements": [
+    {
+      "bankCode": "SIMA",
+      "receivedAt": "2026-12-23T09:25:11.630505Z",
+      "lines": 1,
+      "total": "40.01",
+      "matched": 0,
+      "exceptions": 1,
+      "openExceptions": 1
+    }
+  ]
+}
+```
+
+A positive `net` is money the bank receives. A bank missing from `statements` has not delivered a usable one yet.
+
+**Errors:** `404`
+
+### `GET /ops/reconciliation-exceptions`
+
+Differences between a bank's statement and Settle's payments, at most 100. Only open ones, unless `?includeResolved=true` is added.
+
+**Response `200`:**
+
+```json
+[
+  {
+    "id": 1,
+    "kind": "AMOUNT_MISMATCH",
+    "reason": "the bank booked 4001 minor units, the payment is 4000",
+    "bankCode": "SIMA",
+    "cycleId": 1,
+    "paymentId": "f3c33b72-e07f-4954-9889-917c1fc6e18b",
+    "paymentState": "SETTLED",
+    "paymentAmount": "40.00",
+    "entryReference": "SIMA-1",
+    "bookedAmount": "40.01",
+    "currency": "ZAR",
+    "bookedAt": "2026-12-23T09:24:52.384003Z",
+    "raisedAt": "2026-12-23T09:25:11.630505Z",
+    "resolvedBy": null,
+    "resolution": null,
+    "resolvedAt": null
+  }
+]
+```
+
+Every `kind` is explained under [Matching](../design/settlement.md#matching). `resolvedBy` is `Settle` when a later statement explained the difference.
+
+### `POST /ops/reconciliation-exceptions/{id}/resolution`
+
+Closes an exception. Takes `operator` and `reason`, moves no money, and returns the exception with `resolvedBy`, `resolution` and `resolvedAt` filled in.
+
+**Errors:** `400`, `404`, `409` (already resolved)
+
+---
+
 ## Operator console
 
 What the [console](../design/operator-console.md) reads.
@@ -400,6 +485,7 @@ A separate application at `http://localhost:8090`. When a token is set, everythi
 |---|---|
 | `POST /instructions` | Receives a payment instruction and answers `202`. The outcome follows as a status report. Message fields are in [Off-us payments](../design/off-us-payments.md#messages) |
 | `GET /instructions/{messageId}` | Status enquiry: the report, or `404` naming an instruction it never received |
+| `GET /statements?currency=&from=&to=` | What the bank booked in a period. `409` while the period is not over |
 | `GET /accounts/{account}` | An account's balance in cents. `B-100`, `B-200` and `B-300` exist |
 | `PUT /admin/settings` | Changes `settleUrl` and `reportDelayMillis` |
 | `PUT /admin/behaviour` | Chooses how it fails. The fields are in [Failure handling](../design/failure-handling.md#making-the-bank-misbehave) |

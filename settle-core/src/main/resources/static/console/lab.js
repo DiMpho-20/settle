@@ -61,7 +61,7 @@ function chartRows(events) {
     } else if (e.kind === 'STATE') {
       const [text, tone] = {
         ACCEPTED: ['Accepted. The money is in transit.'], ROUTED: ['SIMA has it.'],
-        UNKNOWN: ['Unknown. No refund yet.', 'warn'], CLEARED: ['Cleared', 'end'], REVERSED: ['Reversed. Thandi is refunded.', 'end'],
+        UNKNOWN: ['Unknown. No refund yet.', 'warn'], CLEARED: ['Cleared', 'end'], SETTLED: ['Settled with SIMA'], REVERSED: ['Reversed. Thandi is refunded.', 'end'],
       }[e.what] ?? [];
       if (text) add(at, note(text, tone));
     }
@@ -132,7 +132,7 @@ async function follow(paymentId, fault) {
     const { payment, events } = await api(`/ops/payments/${paymentId}/history`);
     const rows = chartRows(events);
     if (rows.length !== $('chart').childElementCount) $('chart').replaceChildren(...rows);
-    const ended = ['CLEARED', 'REVERSED', 'REJECTED'].includes(payment.state);
+    const ended = ['CLEARED', 'SETTLED', 'REVERSED', 'REJECTED'].includes(payment.state);
     if (ended && (!fault.conflict || events.some(e => e.outcome === 'CONFLICT'))) return;
     await pause(POLL_MS);
   }

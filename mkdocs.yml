@@ -53,6 +53,7 @@ nav:
       - Off-us Payments: design/off-us-payments.md
       - Failure Handling: design/failure-handling.md
       - Outbox: design/outbox.md
+      - Settlement and Reconciliation: design/settlement.md
       - Operator Console: design/operator-console.md
       - Chaos Testing: design/chaos-testing.md
   - Decisions:
@@ -67,3 +68,4 @@ nav:
       - "0008 Concurrency control policy for ledger postings": adr/0008-concurrency-control-policy.md
       - "0009 Refund an unacknowledged payment only on evidence, using instruction expiry": adr/0009-refund-only-on-evidence.md
       - "0010 Operator console as static pages served by Settle": adr/0010-operator-console-as-static-pages.md
+      - "0011 Payments join their settlement cycle when they clear": adr/0011-payments-join-their-settlement-cycle-when-they-clear.md

@@ -36,7 +36,8 @@ import org.springframework.web.client.RestClient;
  * keep paying, and a schedule drawn from a seed kills both processes, halts Settle between two
  * steps, breaks the network to the bank and to the database, and makes the bank misbehave. Then
  * the faults stop, Settle gets a bounded time to finish, and every record has to agree: the
- * invariants, what clients were told, and what the bank really credited.
+ * invariants, what clients were told, what the bank really credited, what Settle paid it, and the
+ * bank's own statements.
  *
  * <p>Run with {@code ./mvnw -pl settle-core -am verify -Pchaos}. Options: {@code -Dsettle.chaos.seconds},
  * {@code -Dsettle.chaos.runs} and {@code -Dsettle.seed}. A seed repeats the requests and the
@@ -219,15 +220,35 @@ class ChaosTest {
         return Duration.ofNanos(System.nanoTime() - start);
     }
 
+    /** Payments and messages in flight, then cleared payments not settled, then those not on a statement yet. */
     private static long unfinished(JdbcClient jdbc) {
-        return new InvariantChecker(jdbc).unfinishedFor(Duration.ZERO).size();
+        return inFlight(jdbc).size() + jdbc.sql("""
+                        SELECT count(*) FROM payment p
+                         WHERE p.state = 'CLEARED'
+                            OR p.state = 'SETTLED' AND NOT EXISTS (SELECT 1 FROM participant_statement s
+                                                                    WHERE s.cycle_id = p.settlement_cycle_id)
+                        """).query(Long.class).single();
+    }
+
+    /** V1 and V2. Cycles keep closing every few seconds, so V3 is given some time instead. */
+    private static List<Violation> inFlight(JdbcClient jdbc) {
+        return new InvariantChecker(jdbc).unfinishedFor(Duration.ZERO).stream()
+                .filter(violation -> !violation.invariantId().equals("V3")).toList();
     }
 
     private static List<String> whatIsWrong(JdbcClient jdbc, Workload workload, List<Long> payers, JvmProcess bank) {
         List<String> wrong = new ArrayList<>(workload.problems());
         InvariantChecker checker = new InvariantChecker(jdbc);
         checker.check().stream().map(Violation::toString).forEach(wrong::add);
-        checker.unfinishedFor(Duration.ZERO).stream().map(Violation::toString).forEach(wrong::add);
+        inFlight(jdbc).stream().map(Violation::toString).forEach(wrong::add);
+        checker.unfinishedFor(Duration.ofSeconds(10)).stream().map(Violation::toString).forEach(wrong::add);
+        // This bank's statements are right, so every difference has to have been explained by a later match.
+        jdbc.sql("""
+                        SELECT 'open exception: ' || i.result || ' for payment ' || i.payment_id || ': ' || i.reason
+                          FROM reconciliation_item i
+                         WHERE i.result <> 'MATCHED'
+                           AND NOT EXISTS (SELECT 1 FROM reconciliation_resolution r WHERE r.item_id = i.id)
+                        """).query(String.class).list().forEach(wrong::add);
 
         List<Workload.Placed> placed = workload.placed();
         long recorded = jdbc.sql("SELECT count(*) FROM payment").query(Long.class).single();
@@ -247,7 +268,7 @@ class ChaosTest {
                     expected.merge(payment.payer(), -payment.minorUnits(), Long::sum);
                     expected.merge(payment.payee(), payment.minorUnits(), Long::sum);
                 }
-                case "CLEARED" -> {
+                case "SETTLED" -> {
                     expected.merge(payment.payer(), -payment.minorUnits(), Long::sum);
                     cleared.merge(payment.bankAccount(), payment.minorUnits(), Long::sum);
                 }
@@ -263,11 +284,19 @@ class ChaosTest {
                 wrong.add("account " + payer + " has " + actual + ", its payments add up to " + amount);
             }
         });
+        long paidOut = jdbc.sql("""
+                        SELECT -coalesce(sum(b.balance), 0)::bigint FROM account a JOIN account_balance b ON b.account_id = a.id
+                         WHERE a.code = 'SETTLEMENT-ZAR'
+                        """).query(Long.class).single();
+        long owed = cleared.values().stream().mapToLong(Long::longValue).sum();
+        if (paidOut != owed) {
+            wrong.add("Settle paid the bank " + paidOut + ", its cleared payments add up to " + owed);
+        }
         cleared.forEach((account, amount) -> {
             Map<?, ?> books = RestClient.create(bank.url()).get().uri("/accounts/{a}", account).retrieve().body(Map.class);
             long credited = ((Number) books.get("balanceMinorUnits")).longValue();
             if (credited != amount) {
-                wrong.add("the bank credited " + credited + " to " + account + ", Settle cleared " + amount);
+                wrong.add("the bank credited " + credited + " to " + account + ", Settle settled " + amount);
             }
         });
         return wrong;
@@ -280,15 +309,17 @@ class ChaosTest {
                 .query((rs, row) -> states.put(rs.getString(1), rs.getLong(2))).list();
         long repeated = jdbc.sql("SELECT count(*) FROM outbox_event WHERE attempts > 1").query(Long.class).single();
         long dead = jdbc.sql("SELECT count(*) FROM outbox_event WHERE status = 'DEAD'").query(Long.class).single();
+        long cycles = jdbc.sql("SELECT count(*) FROM settlement_cycle WHERE journal_entry_id IS NOT NULL").query(Long.class).single();
+        long explained = jdbc.sql("SELECT count(*) FROM reconciliation_resolution").query(Long.class).single();
         Path summary = Path.of("target", "chaos", "summary.md");
         if (Files.notExists(summary)) {
             Files.writeString(summary, """
-                    | Seed | Faults | Payments | Client retries | Sent more than once | Dead letters | Finished after | Result |
-                    |---|---|---|---|---|---|---|---|
+                    | Seed | Faults | Payments | Client retries | Sent more than once | Dead letters | Cycles paid | Differences explained later | Finished after | Result |
+                    |---|---|---|---|---|---|---|---|---|---|
                     """);
         }
-        String row = "| %d | %s | %d: %s | %d | %d | %d | %.1f s | %s |%n".formatted(seed, faults,
-                workload.placed().size(), states, workload.retries(), repeated, dead, recovery.toMillis() / 1000.0,
+        String row = "| %d | %s | %d: %s | %d | %d | %d | %d | %d | %.1f s | %s |%n".formatted(seed, faults,
+                workload.placed().size(), states, workload.retries(), repeated, dead, cycles, explained, recovery.toMillis() / 1000.0,
                 wrong.isEmpty() ? "no violations" : wrong.size() + " problem(s)");
         Files.writeString(summary, row, StandardOpenOption.APPEND);
         System.out.print("ChaosTest " + row);
@@ -340,6 +371,9 @@ class ChaosTest {
         settings.put("settle.resolution.report-deadline", "2s");
         settings.put("settle.resolution.first-enquiry-delay", "300ms");
         settings.put("settle.resolution.max-enquiry-delay", "2s");
+        settings.put("settle.settlement.cycle-length", "3s");
+        settings.put("settle.settlement.poll-interval", "200ms");
+        settings.put("settle.reconciliation.poll-interval", "200ms");
         return new JvmProcess(CrashingSettle.class, port, settings, directory.resolve("settle.log"));
     }
 

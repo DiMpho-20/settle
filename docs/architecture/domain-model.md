@@ -50,7 +50,7 @@ Real banks have far richer charts of accounts; this is the minimum that makes th
 | Beneficiary bank rejects (reversal) | Payments in transit | Customer account |
 | On-us transfer | Payer account | Payee account |
 | Inbound payment from participant *X* | Due from participant *X* | Beneficiary customer account |
-| Settlement of cycle (net payer) | Due to *X* / Due from *X* (closing positions) | Settlement account |
+| Settlement of a cycle, one entry for all participants ([design](../design/settlement.md)) | Due to *X*, its total for the cycle | Settlement account |
 | Opening balance (tests only) | Settlement account | Funding / equity |
 
 ## Payment state machine
@@ -102,11 +102,11 @@ Rules:
 | **Idempotency key** | Client-supplied key with a fingerprint (hash of the canonical request), status (in progress, completed), stored response and expiry | Points to at most one payment |
 | **Inbound message** | Every message received from a participant, recorded by its message id before processing; enables deduplication | May relate to a payment |
 | **Outbox event** | A message to send, written in the same transaction as the state change that requires it. Tracks attempts, next retry time and dead-letter status | References its aggregate (e.g. payment) |
-| **Settlement cycle** | A business-day window closed at cut-off, with status and the net position per participant | Has positions; one settlement journal entry |
+| **Settlement cycle** | The time from one cut-off to the next in one currency, with its status and the net position per participant. A payment joins its cycle when it clears | Has positions; one settlement journal entry |
 | **Settlement position** | Net amount owed to or by one participant for one cycle | Belongs to a cycle and a participant |
 | **Participant statement** | A camt.053-like statement received from a participant for a cycle | Has statement lines |
-| **Reconciliation record** | The result of matching one statement line or one Settle record: matched, unmatched or mismatched, with the rule, tolerance and reason applied | Links statement line and payment/posting; may raise an exception |
-| **Reconciliation exception** | An unresolved difference awaiting an operator; resolutions are stored as events | Belongs to a reconciliation record |
+| **Reconciliation item** | What became of one statement line or one payment: matched, or the kind of difference, with the rule that tied them and the reason | Links statement line and payment; anything but a match is an exception |
+| **Reconciliation exception** | An item that is not a match, open until a person or a later match explains it. The resolution is a record of its own | Is a reconciliation item; has at most one resolution |
 | **Reversal** | The explicit record that undoes a payment's earlier financial effect: reason, initiator and the compensating journal entry. The original entry is never touched | Belongs to one payment; references original and reversing journal entries |
 
 ## Entity relationships
@@ -133,12 +133,13 @@ erDiagram
     SETTLEMENT_CYCLE ||--o| JOURNAL_ENTRY : "settled by"
     PARTICIPANT ||--o{ PARTICIPANT_STATEMENT : issues
     PARTICIPANT_STATEMENT ||--|{ STATEMENT_LINE : contains
-    STATEMENT_LINE ||--o| RECONCILIATION_RECORD : "matched in"
-    PAYMENT ||--o{ RECONCILIATION_RECORD : "matched in"
-    RECONCILIATION_RECORD ||--o| RECONCILIATION_EXCEPTION : raises
+    PAYMENT }o--o| SETTLEMENT_CYCLE : "clears in"
+    STATEMENT_LINE ||--|{ RECONCILIATION_ITEM : "judged in"
+    PAYMENT ||--o{ RECONCILIATION_ITEM : "judged in"
+    RECONCILIATION_ITEM ||--o| RESOLUTION : "closed by"
 ```
 
-The physical schema (columns, constraints, indexes) will be designed in Phase 1 and documented with the migrations.
+The physical schema of the ledger is in [Ledger schema](../design/ledger-schema.md). The columns, constraints and indexes of every table are in the migrations, in `settle-core/src/main/resources/db/migration`.
 
 ## Message formats
 
@@ -149,7 +150,7 @@ Settle uses JSON messages whose fields follow a small, recognisable subset of IS
 | Customer credit transfer instruction | pacs.008 | Settle → participant, participant → Settle |
 | Payment status report | pacs.002 | participant → Settle |
 | Payment status request (enquiry) | pacs.028 | Settle → participant |
-| Statement | camt.053 | participant → Settle |
+| Statement | camt.053 | participant → Settle, when asked |
 
 Field mappings are in the [off-us design](../design/off-us-payments.md#messages). A status enquiry is a plain `GET` by message id rather than a message of its own. Settle does not claim compliance with either ISO 20022 or ISO 8583.
 

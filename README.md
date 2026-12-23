@@ -14,7 +14,7 @@ Settle shows how a payment platform stays correct anyway, using double-entry acc
 
 > No money is created, lost or moved twice, and every balance can be proven from an immutable history, under concurrency and injected failure.
 
-Each guarantee is written down in [`docs/architecture/invariants.md`](docs/architecture/invariants.md) and is (or will be) enforced by automated tests that a naive implementation fails.
+Each guarantee is written down in [`docs/architecture/invariants.md`](docs/architecture/invariants.md) and is enforced by automated tests that a naive implementation fails.
 
 | Guarantee | Mechanism |
 |---|---|
@@ -36,13 +36,14 @@ flowchart LR
         Payments --> Ledger[Ledger module]
         Payments --> Outbox[(Outbox)]
         Relay[Outbox relay worker] --> Switch[Switch module]
-        Settlement[Settlement & reconciliation]
+        Settlement[Settlement & reconciliation] --> Payments
     end
     Ledger --> DB[(PostgreSQL)]
     Outbox --> DB
     Switch -->|pacs.008-like| BankA[Simulated bank A]
     Switch -->|pacs.008-like| BankB[Simulated bank B]
     BankA -->|pacs.002-like callbacks| API
+    Settlement -->|asks for camt.053-like statements| BankA
     BankB -->|pacs.002-like callbacks| API
 ```
 
@@ -66,26 +67,29 @@ Simulated banks run as **separate processes** because failure between processes 
 - Settle is stopped between every two steps of sending an instruction and of applying a report. Each time nothing is lost and the money moves once (M1, M2, P1).
 - Twelve failure scenarios run Settle against a misbehaving bank and compare both sides' books: lost instructions, lost answers, late arrivals, duplicate, reordered and contradictory reports, and a bank that crashes before or after crediting. Each payment ends in one correct outcome, and no timeout causes a refund (P5).
 - [Chaos runs](docs/design/chaos-testing.md#results): in eight minutes of random faults, Settle was killed 50 times, the bank 55 times, and connections were cut, refused or slowed 198 times, while clients made 8,646 payments. Every payment ended once, every balance added up, and the bank had credited exactly what Settle cleared. Seeds are published so the runs can be repeated.
+- [Settlement and reconciliation](docs/design/settlement.md): a payment cleared a nanosecond before the cut-off, or still committing when the cycle settles, lands in exactly one cycle. Eight settlers at once post one entry. Statements with missing, extra, repeated or altered lines raise exactly those exceptions and never touch the ledger. In four more chaos runs with a cut-off every three seconds, what Settle paid the bank equalled what the bank had credited, and all 673 differences caused by timing were explained by a later cycle.
 
 Load test numbers will follow with Phase 9.
 
 ## Status
 
-**Sprint 6: everything fails at random, and the books still agree.** Working today:
+**Sprint 7: banks are paid once a day, and their statements are checked against ours.** Working today:
 
 - A double-entry ledger with database-enforced invariants (balanced, single-currency, append-only entries; overdraft floors) and provable cached balances.
 - Safe concurrent transfers on hot accounts using ordered row locks, with automatic retries of deadlocks and serialization failures.
 - An idempotent payments API: retries never move money twice, including simultaneous duplicates.
-- On-us payments complete in one transaction. Off-us payments follow a state machine (`ACCEPTED → ROUTED → CLEARED`, or `REVERSED` if the beneficiary bank rejects them). The switch sends each instruction with a stable message id and records every delivery attempt; status reports are applied exactly once.
+- On-us payments complete in one transaction. Off-us payments follow a state machine (`ACCEPTED → ROUTED → CLEARED → SETTLED`, or `REVERSED` if the beneficiary bank rejects them). The switch sends each instruction with a stable message id and records every delivery attempt; status reports are applied exactly once.
 - A transactional outbox: the instruction to send commits together with the payment. A relay delivers it at least once, retries with growing delays under the same message id, and keeps what it gives up on as dead letters.
 - Payments whose outcome is unknown stay `UNKNOWN` until the beneficiary bank gives evidence. Settle asks with status enquiries and refunds only when the instruction was rejected or can no longer arrive.
 - A simulated participant bank that runs as its own service and loses, delays, duplicates, reorders, rejects, contradicts or crashes on request.
 - Operator endpoints for unresolved payments, dead letters and contradictory reports, with a few safe repair actions that record who did what and why.
 - An operator console in the browser: a desk for payments that need a person, and a failure lab that breaks the simulated bank and compares both sides' books.
+- Settlement cycles with a daily cut-off: one ledger entry pays every bank its total, and settling again posts nothing.
+- Reconciliation of each bank's own statement with Settle's payments, line by line with a reason, and an exception queue for a person to work through.
 - An invariant checker that runs after every integration test and chaos run, and from the command line against any Settle database (`--check-invariants`).
 - Seeded chaos runs that kill both processes and break the network while clients keep paying, on every push and every night.
 
-Not there yet: settlement and reconciliation (Phase 8). The operator login is off unless it is switched on, as the deployment does. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/design/roadmap.md).
+Not there yet: metrics, tracing and load tests (Phase 9), incoming payments from other banks, and settlement in the operator console. The operator login is off unless it is switched on, as the deployment does. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/design/roadmap.md).
 
 ## Repository layout
 
@@ -105,6 +109,7 @@ You need Docker. To build or test outside it, you also need JDK 25.
 docker compose up --build    # PostgreSQL, Settle on http://localhost:8080, a simulated bank on :8090
 ./scripts/demo.sh            # once the log shows "Started SettleApplication"
 ./scripts/demo-failures.sh   # the bank loses messages and crashes; Settle works out what happened
+./scripts/demo-settlement.sh # settles with the bank; needs short cycles, see docs/setup.md
 ```
 
 The operator console is at http://localhost:8080 and the interactive API docs at http://localhost:8080/swagger-ui.html. The first build can take several minutes.

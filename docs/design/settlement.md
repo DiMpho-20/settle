@@ -1,0 +1,106 @@
+# Settlement and reconciliation
+
+Phase 8 design: how Settle pays other banks for the payments they made, and how it checks its own records against theirs. The locking decision behind it is [ADR-0011](../adr/0011-payments-join-their-settlement-cycle-when-they-clear.md).
+
+## What settlement means here
+
+When a payment clears, the beneficiary has their money, but it came from their own bank. Settle still owes that bank. Those debts add up in one account per bank (`DUE-TO-SIMA-ZAR`). Once a day Settle pays each bank everything it is owed in one transfer from its account at the central bank (`SETTLEMENT-ZAR`, simulated).
+
+| | Debit | Credit |
+|---|---|---|
+| Each payment clears | Payments in transit | Due to the bank |
+| The cycle settles, one entry for all banks | Due to each bank, its total | Settlement account, the sum of them |
+
+## Cycles
+
+A cycle runs from one cut-off (included) to the next (not included). The default cut-off is 17:00 in Johannesburg, so a payment that clears at exactly 17:00:00 belongs to the next day.
+
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN: the first payment clears in it, or time reaches it
+    OPEN --> SETTLED: after the cut-off
+    SETTLED --> [*]
+```
+
+A payment gets its clearing time and cycle in the transaction that clears it. Settling, in one transaction:
+
+1. locks the cycle, which waits for payments still clearing into it;
+2. adds up what each bank is owed and stores one position per bank, and one for Settle itself with the opposite sign (S1);
+3. posts one ledger entry (S2);
+4. moves the payments to `SETTLED` and marks the cycle settled.
+
+A crash anywhere rolls all of it back and the next run starts again. Running it twice finds the cycle settled and changes nothing. A unique index on the entry's reference refuses a second one whatever the code does.
+
+Quiet days settle too, without an entry, so that a bank's statement for them is still checked. If Settle was down for some days, the next cycle covers all of them.
+
+## Statements
+
+After a cycle settles, Settle asks every bank what it booked in that period: `GET /statements?currency=ZAR&from=...&to=...`. The answer is inspired by camt.053: a header with totals, and one entry per credit with the instruction it was for, the amount, the account and the booking time. The simulated bank writes it from its own books, which Settle never writes to.
+
+A bank refuses (`409`) while the period is not over by its own clock, because more could still be booked. Settle refuses a statement for another bank, currency or period, or one whose entries do not add up to its totals. Either way it asks again every 10 seconds. It asks for a bank's oldest missing statement first.
+
+## Matching
+
+A line and a payment are tied by the **instruction's message id**, or, if the bank did not give one Settle knows, by the **payment reference** (end-to-end id). Then the amount and the account must be equal; there is no tolerance. Every line and every payment of the cycle ends up with one of these results (V3), and a reason in words:
+
+| Result | Meaning |
+|---|---|
+| `MATCHED` | Same payment, amount and account |
+| `MISSING_FROM_STATEMENT` | Settle cleared and paid for it, but the bank does not list it |
+| `UNKNOWN_PAYMENT` | The bank booked something Settle never sent |
+| `DUPLICATE_LINE` | The bank booked a payment again |
+| `AMOUNT_MISMATCH`, `WRONG_ACCOUNT` | The bank booked something other than what was instructed |
+| `REFUNDED_HERE` | The bank paid, but Settle gave the payer their money back |
+| `NOT_CLEARED_HERE` | The bank paid, but Settle does not know the outcome yet |
+
+Everything but `MATCHED` is an exception and goes to the queue. Storing the statement, its lines and the results is one transaction, at most once per bank and cycle.
+
+### Differences that are only timing
+
+A bank books a payment a moment before Settle hears of it. Around a cut-off the two can fall into different cycles, and if the report was lost, Settle may learn of it much later. So a line is compared with all payments to that bank, not only those of the cycle:
+
+- The payment has already cleared, in the next cycle: matched at once, and the reason says so.
+- The payment has not cleared yet: `NOT_CLEARED_HERE` is raised. When the payment's own cycle is reconciled, its earlier line is matched and the exception is closed automatically, with a link to that match.
+- The payment is missing, and its line is on the next statement: closed in the same way.
+
+### Exceptions never correct the ledger
+
+Reconciliation finds that two records disagree. It cannot know which is right. If it "fixed" the ledger, a bank's mistake would become Settle's. A person looks, records who they are and what they found, and the exception closes. A correction of money is a new payment. An architecture test keeps the reconciliation code away from the ledger.
+
+## Operator endpoints
+
+| Endpoint | What it does |
+|---|---|
+| `GET /ops/settlement-cycles`, `GET /ops/settlement-cycles/{id}` | Cycles with net positions and what became of each bank's statement; newest first, at most 50 |
+| `GET /ops/reconciliation-exceptions` | Open exceptions, newest first, at most 100; `?includeResolved=true` for all |
+| `POST /ops/reconciliation-exceptions/{id}/resolution` | Closes one, with `operator` and `reason`. `409` if it is already closed |
+
+A bank that is missing from a cycle's `statements` has not delivered a usable one yet; the log says why. `--check-invariants --stuck-after=...` reports it as well (V3).
+
+## Configuration
+
+| Property | Default | Meaning |
+|---|---|---|
+| `settle.settlement.cut-off`, `.zone` | `17:00`, `Africa/Johannesburg` | When a day's cycle closes |
+| `settle.settlement.cycle-length` | none | For demonstrations: close a cycle every so often instead (`SETTLE_CYCLE_LENGTH=20s`) |
+| `settle.settlement.poll-interval` | `5s` | How soon after the cut-off a cycle settles |
+| `settle.reconciliation.poll-interval` | `10s` | How often outstanding statements are asked for |
+
+A new cut-off applies from the next cycle on; the open one keeps the time it was created with.
+
+## Trying it
+
+```bash
+SETTLE_CYCLE_LENGTH=20s docker compose up --build
+./scripts/demo-settlement.sh
+```
+
+Use a fresh database for this (`docker compose down -v`), because an open daily cycle keeps its cut-off. The simulated bank writes wrong statements on request: `PUT /admin/behaviour` with `statementFault` set to `OMIT_LINE`, `REPEAT_LINE`, `WRONG_AMOUNT`, `WRONG_ACCOUNT`, `INVENT_LINE` or `UNAVAILABLE`. Its books stay right.
+
+## Limits
+
+- **Settle only sends payments**, so its positions are totals of what it owes. Netting against what banks owe Settle needs incoming payments, which do not exist yet.
+- **The central bank is an account, not a system.** The transfer always succeeds, and nothing checks that Settle has the funds.
+- **Every day is a business day.** There are no weekends or holidays.
+- **A statement is accepted once.** If a bank corrects one, a person closes the exceptions.
+- The operator console shows that a payment is settled, but does not show cycles or exceptions yet.

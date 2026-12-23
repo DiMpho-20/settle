@@ -2,7 +2,7 @@
 
 Choices are evaluated against: correctness and transactional guarantees, concurrency support, data integrity, testing ecosystem, maintainability, developer experience, deployment simplicity and relevance to backend and fintech roles. Significant decisions are recorded as [ADRs](../adr/README.md).
 
-Exact library versions are pinned when Phase 1 starts, using the latest stable releases at that time.
+Exact versions are pinned in `pom.xml` and the modules' own POMs.
 
 ## Summary
 
@@ -17,7 +17,7 @@ Exact library versions are pinned when Phase 1 starts, using the latest stable r
 | Background work | In-process workers polling PostgreSQL with `FOR UPDATE SKIP LOCKED` | [0006](../adr/0006-postgres-outbox-no-broker.md) |
 | Messaging | Transactional outbox table + relay; HTTP to simulated banks | [0006](../adr/0006-postgres-outbox-no-broker.md) |
 | Simulated banks | Small Spring Boot apps in the same repository, separate processes | [0002](../adr/0002-modular-monolith-with-separate-simulators.md) |
-| Testing | JUnit 5, AssertJ, Testcontainers, ArchUnit, seeded random tests | [chaos testing](../design/chaos-testing.md) |
+| Testing | JUnit 6, AssertJ, Testcontainers, ArchUnit, seeded random tests | [chaos testing](../design/chaos-testing.md) |
 | Containers | Docker, Docker Compose | 0002 |
 | CI | GitHub Actions | — |
 | Logging | Spring Boot structured JSON logging, correlation id in MDC | — |
@@ -58,7 +58,7 @@ Communication with simulated banks is HTTP with JSON: instructions and enquiries
 - Docker images built with Spring Boot's layered jars or buildpacks.
 - Docker Compose runs the full system locally.
 - GitHub Actions runs build, unit, integration and concurrency tests on every push and pull request (Testcontainers works on hosted Ubuntu runners). Each push also gets two short chaos runs, and a nightly workflow does ten longer ones.
-- Public hosting is optional and deferred. If needed, a single small VM running Compose is sufficient.
+- Public hosting is prepared for Render ([Deployment](../deployment.md)) but not switched on yet.
 
 ## Observability
 

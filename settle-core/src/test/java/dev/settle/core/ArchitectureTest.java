@@ -40,6 +40,26 @@ class ArchitectureTest {
                     "dev.settle.messages..", "java..", "org.springframework..", "org.slf4j..", "tools.jackson..");
 
     @ArchTest
+    static final ArchRule paymentsDoNotKnowSettlement = noClasses()
+            .that().resideInAnyPackage("dev.settle.core.payments..", "dev.settle.core.paymentswitch..")
+            .should().dependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.settlement..", "dev.settle.core.reconciliation..");
+
+    @ArchTest
+    static final ArchRule settlementDoesNotKnowReconciliation = classes()
+            .that().resideInAPackage("dev.settle.core.settlement..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.settlement..", "dev.settle.core.payments..", "dev.settle.core.ledger..",
+                    "dev.settle.core.paymentswitch..", "dev.settle.core.db..", "dev.settle.core.faults..",
+                    "java..", "org.springframework..", "org.slf4j..");
+
+    /** Reconciliation reports differences. It has no way to post a correction by itself. */
+    @ArchTest
+    static final ArchRule reconciliationCannotTouchTheLedger = noClasses()
+            .that().resideInAPackage("dev.settle.core.reconciliation..")
+            .should().dependOnClassesThat().resideInAnyPackage("dev.settle.core.ledger..");
+
+    @ArchTest
     static final ArchRule switchNeverTouchesLedgerOrPayments = classes()
             .that().resideInAPackage("dev.settle.core.paymentswitch..")
             .should().onlyDependOnClassesThat()

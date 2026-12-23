@@ -69,7 +69,7 @@ erDiagram
 | | `account_id` | `bigint` | no | FK, indexed with `id` for balance rebuilds and statements |
 | | `amount` | `bigint` | no | `CHECK (amount <> 0)` |
 
-Overdraft floors (L6) are added to `account` in Phase 2. Customers arrive with the payments API in Phase 3.
+A later migration added overdraft floors (L6) to `account`. There is no separate customer table: a customer account is a liability account whose code starts with `CUST-`.
 
 ## How each invariant is enforced
 

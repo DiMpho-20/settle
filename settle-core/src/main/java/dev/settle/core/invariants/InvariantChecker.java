@@ -150,7 +150,7 @@ public class InvariantChecker {
                      GROUP BY payment_id
                     HAVING count(*) > 1
                     """),
-            // The entries each state implies (types sorted). SETTLED gains settlement entries in Phase 8.
+            // The entries each state implies (types sorted). What pays a SETTLED payment is its cycle's entry (S2, S3).
             new Check("P4", "payment state does not match its ledger entries", """
                     WITH entries AS (
                         SELECT reference, string_agg(entry_type, ',' ORDER BY entry_type) AS types
@@ -186,6 +186,82 @@ public class InvariantChecker {
                       FROM journal_entry je
                      WHERE je.reference LIKE 'payment:%'
                        AND NOT EXISTS (SELECT 1 FROM payment p WHERE 'payment:' || p.id = je.reference)
+                    """),
+            new Check("S1", "net positions of a settlement cycle do not sum to zero", """
+                    SELECT 'cycle ' || cycle_id || ': sum ' || sum(net_amount)
+                      FROM settlement_position GROUP BY cycle_id HAVING sum(net_amount) <> 0
+                    """),
+            new Check("S1", "net position of a bank is not what its payments in the cycle add up to", """
+                    SELECT 'cycle ' || cycle_id || ', bank ' || bank || ': position ' || coalesce(q.net_amount, 0)
+                           || ', payments ' || coalesce(o.total, 0)
+                      FROM (SELECT s.cycle_id, s.bank_code AS bank, s.net_amount FROM settlement_position s
+                             WHERE s.net_amount > 0) q
+                      FULL JOIN (SELECT settlement_cycle_id AS cycle_id, creditor_agent AS bank, sum(amount) AS total
+                                   FROM payment WHERE state = 'SETTLED' GROUP BY 1, 2) o USING (cycle_id, bank)
+                     WHERE q.net_amount IS DISTINCT FROM o.total
+                    """),
+            new Check("S2", "settlement cycle has more than one settlement entry", """
+                    SELECT reference || ': ' || count(*) FROM journal_entry
+                     WHERE entry_type = 'SETTLEMENT' GROUP BY reference HAVING count(*) > 1
+                    """),
+            new Check("S2", "settlement entry does not belong to a settled cycle", """
+                    SELECT 'entry ' || je.id || ' references ' || coalesce(je.reference, 'nothing')
+                      FROM journal_entry je
+                     WHERE je.entry_type = 'SETTLEMENT'
+                       AND NOT EXISTS (SELECT 1 FROM settlement_cycle c
+                                        WHERE c.journal_entry_id = je.id AND je.reference = 'settlement:' || c.id)
+                    """),
+            // A settled cycle with positions and no entry shows up here as well.
+            new Check("S2", "settlement entry does not pay each bank its net position", """
+                    SELECT 'cycle ' || cycle_id || ', bank ' || bank || ': position ' || coalesce(q.net_amount, 0)
+                           || ', posted ' || coalesce(e.amount, 0)
+                      FROM (SELECT s.cycle_id, s.bank_code AS bank, s.net_amount FROM settlement_position s
+                             WHERE s.net_amount > 0) q
+                      FULL JOIN (SELECT c.id AS cycle_id, substring(a.code FROM '^DUE-TO-(.+)-[A-Z]{3}$') AS bank, po.amount
+                                   FROM settlement_cycle c
+                                   JOIN posting po ON po.journal_entry_id = c.journal_entry_id
+                                   JOIN account a ON a.id = po.account_id
+                                  WHERE a.code LIKE 'DUE-TO-%') e USING (cycle_id, bank)
+                     WHERE q.net_amount IS DISTINCT FROM e.amount
+                    """),
+            new Check("S2", "what the ledger owes a bank is not its cleared, unsettled payments", """
+                    SELECT a.code || ': ledger ' || -b.balance || ', payments ' || coalesce(o.total, 0)
+                      FROM account a
+                      JOIN account_balance b ON b.account_id = a.id
+                      LEFT JOIN (SELECT 'DUE-TO-' || creditor_agent || '-' || currency AS code, sum(amount) AS total
+                                   FROM payment WHERE state = 'CLEARED' GROUP BY 1) o ON o.code = a.code
+                     WHERE a.code LIKE 'DUE-TO-%' AND -b.balance <> coalesce(o.total, 0)
+                    """),
+            new Check("S3", "payment is outside the settlement cycle it was put in", """
+                    SELECT 'payment ' || p.id || ' cleared at ' || p.cleared_at || ', cycle ' || c.id || ' is '
+                           || c.opens_at || ' to ' || c.closes_at
+                      FROM payment p JOIN settlement_cycle c ON c.id = p.settlement_cycle_id
+                     WHERE p.cleared_at < c.opens_at OR p.cleared_at >= c.closes_at OR p.currency <> c.currency
+                    """),
+            new Check("S3", "cleared payment and its cycle disagree on whether it is settled", """
+                    SELECT 'payment ' || p.id || ' is ' || p.state || ', cycle ' || coalesce(c.id || ' is ' || c.status, 'missing')
+                      FROM payment p LEFT JOIN settlement_cycle c ON c.id = p.settlement_cycle_id
+                     WHERE p.state IN ('CLEARED', 'SETTLED')
+                       AND c.status IS DISTINCT FROM CASE p.state WHEN 'SETTLED' THEN 'SETTLED' ELSE 'OPEN' END
+                    """),
+            new Check("S3", "settlement cycles of a currency overlap or leave a gap", """
+                    SELECT 'cycle ' || id || ' opens at ' || opens_at || ', the one before closes at ' || previous
+                      FROM (SELECT id, opens_at, lag(closes_at) OVER (PARTITION BY currency ORDER BY opens_at) AS previous
+                              FROM settlement_cycle) c
+                     WHERE previous <> opens_at
+                    """),
+            new Check("V3", "statement line was neither matched nor raised as an exception", """
+                    SELECT 'line ' || l.id || ' of statement ' || s.statement_id
+                      FROM statement_line l JOIN participant_statement s ON s.id = l.statement_id
+                     WHERE NOT EXISTS (SELECT 1 FROM reconciliation_item i WHERE i.statement_line_id = l.id)
+                    """),
+            // An earlier NOT_CLEARED_HERE does not count: once the payment has cleared, its line must be matched.
+            new Check("V3", "payment in a reconciled cycle was neither matched nor raised as an exception", """
+                    SELECT 'payment ' || p.id || ' in statement ' || s.statement_id
+                      FROM participant_statement s
+                      JOIN payment p ON p.settlement_cycle_id = s.cycle_id AND p.creditor_agent = s.participant_code
+                     WHERE NOT EXISTS (SELECT 1 FROM reconciliation_item i
+                                        WHERE i.payment_id = p.id AND i.result <> 'NOT_CLEARED_HERE')
                     """));
 
     static final List<Check> LIVENESS_CHECKS = List.of(
@@ -199,6 +275,18 @@ public class InvariantChecker {
                     SELECT 'event ' || id || ' for payment ' || payment_id || ', ' || attempts || ' attempt(s)'
                       FROM outbox_event
                      WHERE status = 'PENDING' AND created_at <= now() - :limit * interval '1 millisecond'
+                    """),
+            new Check("V3", "settlement cycle is overdue", """
+                    SELECT 'cycle ' || id || ' closed at ' || closes_at || ' and is not settled'
+                      FROM settlement_cycle
+                     WHERE status = 'OPEN' AND closes_at <= now() - :limit * interval '1 millisecond'
+                    """),
+            new Check("V3", "bank has not delivered the statement of a settled cycle", """
+                    SELECT 'cycle ' || c.id || ', bank ' || p.code
+                      FROM settlement_cycle c JOIN participant p ON p.created_at < c.closes_at
+                     WHERE c.status = 'SETTLED' AND c.settled_at <= now() - :limit * interval '1 millisecond'
+                       AND NOT EXISTS (SELECT 1 FROM participant_statement s
+                                        WHERE s.cycle_id = c.id AND s.participant_code = p.code)
                     """));
 
     private final JdbcClient jdbc;

@@ -1,0 +1,145 @@
+package dev.settle.core.reconciliation;
+
+import dev.settle.core.db.TransactionRunner;
+import dev.settle.core.faults.FaultPoints;
+import dev.settle.core.payments.OperatorAction.Justification;
+import dev.settle.core.payments.RepairNotAllowedException;
+import dev.settle.core.paymentswitch.Participant;
+import dev.settle.core.paymentswitch.ParticipantClient;
+import dev.settle.core.paymentswitch.ParticipantRegistry;
+import dev.settle.core.paymentswitch.StatementResult;
+import dev.settle.core.reconciliation.StatementMatcher.Finding;
+import dev.settle.core.reconciliation.StatementMatcher.Line;
+import dev.settle.core.reconciliation.StatementMatcher.Result;
+import dev.settle.core.reconciliation.StatementReader.InvalidStatementException;
+import dev.settle.core.settlement.SettlementCycle;
+import dev.settle.core.settlement.SettlementCycles;
+import java.util.List;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+
+/**
+ * Fetches each bank's statement for every settled cycle and compares it with Settle's payments.
+ * The statement, its lines and what became of each are stored in one transaction, at most once
+ * per bank and cycle. Nothing here posts to the ledger or changes a payment.
+ */
+@Service
+public class Reconciliation {
+
+    private static final Logger log = LoggerFactory.getLogger(Reconciliation.class);
+
+    private final ReconciliationRepository repository;
+    private final SettlementCycles cycles;
+    private final ParticipantRegistry participants;
+    private final ParticipantClient client;
+    private final TransactionRunner tx;
+    private final FaultPoints faults;
+
+    Reconciliation(ReconciliationRepository repository, SettlementCycles cycles, ParticipantRegistry participants,
+                   ParticipantClient client, TransactionRunner tx, FaultPoints faults) {
+        this.repository = repository;
+        this.cycles = cycles;
+        this.participants = participants;
+        this.client = client;
+        this.tx = tx;
+        this.faults = faults;
+    }
+
+    /** Asks every bank for the oldest statement it still owes. Returns how many were reconciled. */
+    public int poll() {
+        int reconciled = 0;
+        for (var outstanding : repository.outstanding()) {
+            try {
+                reconciled += reconcile(outstanding.cycleId(), outstanding.participantCode()) ? 1 : 0;
+            } catch (RuntimeException e) {
+                log.error("Reconciling cycle {} with {} failed; trying again at the next interval",
+                        outstanding.cycleId(), outstanding.participantCode(), e);
+            }
+        }
+        return reconciled;
+    }
+
+    /**
+     * Fetches and reconciles one statement. Returns false, having changed nothing, if that was done
+     * before or if the bank has no usable statement yet.
+     */
+    public boolean reconcile(long cycleId, String participantCode) {
+        SettlementCycle cycle = cycles.find(cycleId).filter(SettlementCycle::settled)
+                .orElseThrow(() -> new IllegalArgumentException("no settled cycle " + cycleId));
+        Participant participant = participants.find(participantCode)
+                .orElseThrow(() -> new IllegalArgumentException("unknown participant " + participantCode));
+        if (repository.hasStatement(cycleId, participantCode)) {
+            return false;
+        }
+        StatementResult answer = client.statement(participant, cycle.currency(), cycle.opensAt(), cycle.closesAt());
+        if (answer.statement() == null) {
+            log.warn("No statement from {} for settlement cycle {}: {}", participantCode, cycleId, answer.problem());
+            return false;
+        }
+        StatementReader.Lines lines;
+        try {
+            lines = StatementReader.read(answer.statement(), cycle, participantCode);
+        } catch (InvalidStatementException e) {
+            log.warn("Refused statement {} from {} for settlement cycle {}: {}", answer.statement().statementId(),
+                    participantCode, cycleId, e.getMessage());
+            return false;
+        }
+        try {
+            return tx.run(status -> {
+                store(cycle, participantCode, answer, lines);
+                return true;
+            });
+        } catch (DuplicateKeyException e) {
+            if (repository.hasStatement(cycleId, participantCode)) {
+                return false; // A concurrent run stored it first; this one rolled back whole.
+            }
+            throw e;
+        }
+    }
+
+    private void store(SettlementCycle cycle, String participantCode, StatementResult answer, StatementReader.Lines read) {
+        long statement = repository.insertStatement(answer.statement().statementId(), participantCode, cycle.id(), read,
+                answer.payload());
+        List<Line> lines = repository.insertLines(statement, read.entries());
+        List<Finding> findings = StatementMatcher.match(cycle.id(), lines,
+                repository.knownPayments(cycle, participantCode, lines));
+        repository.insertFindings(statement, findings);
+        int closed = repository.closeExplainedBy(statement);
+        faults.reach(FaultPoints.Point.BEFORE_RECONCILIATION_COMMIT);
+
+        List<Finding> exceptions = findings.stream().filter(finding -> finding.result() != Result.MATCHED).toList();
+        log.info("Reconciled settlement cycle {} with {}: {} line(s), {} matched, {} exception(s), {} earlier one(s) explained",
+                cycle.id(), participantCode, lines.size(), findings.size() - exceptions.size(), exceptions.size(), closed);
+        exceptions.forEach(exception -> log.warn("Reconciliation exception with {}: {} for payment {}: {}",
+                participantCode, exception.result(), exception.paymentId(), exception.reason()));
+    }
+
+    /** Newest first. */
+    public List<ReconciliationException> exceptions(boolean openOnly, int limit) {
+        return repository.exceptions(openOnly, limit);
+    }
+
+    /** The statements received for a cycle; a bank that is not listed has not delivered one. */
+    public List<StatementSummary> statements(long cycleId) {
+        return repository.statements(cycleId);
+    }
+
+    /**
+     * Closes an exception on a person's word. It records who and why and moves no money: a
+     * correction is a new payment or an agreement with the bank. Empty if there is no such exception.
+     */
+    public Optional<ReconciliationException> resolve(long exceptionId, Justification by) {
+        return repository.exception(exceptionId).map(exception -> {
+            try {
+                repository.resolve(exceptionId, by);
+            } catch (DuplicateKeyException e) {
+                throw new RepairNotAllowedException("exception " + exceptionId + " is already resolved");
+            }
+            log.info("Reconciliation exception {} resolved by {}", exceptionId, by.operator());
+            return repository.exception(exceptionId).orElseThrow();
+        });
+    }
+}

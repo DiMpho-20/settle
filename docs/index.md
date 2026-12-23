@@ -24,7 +24,7 @@ The pages are grouped by subject, one folder per group.
 | **API** | [API reference](api/reference.md): every endpoint of Settle and of the simulated bank |
 | **Testing** | [Strategy](testing/strategy.md): test layers, failure scenarios and the invariant-to-test mapping; [Quickstart](testing/quickstart.md): what to do when adding a feature |
 | **Project** | [Overview](project/overview.md): problem, objectives and scope; [Methodology](project/methodology.md): how the work is planned, reviewed and recorded |
-| **Design** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Chaos testing](design/chaos-testing.md) |
+| **Design** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Chaos testing](design/chaos-testing.md); [Settlement and reconciliation](design/settlement.md) |
 | **Decisions** | [Architecture decision records](adr/README.md): each decision, its alternatives and its cost |
 
 ## Technology overview
@@ -36,7 +36,7 @@ The pages are grouped by subject, one folder per group.
 | **Database** | PostgreSQL 18, with explicit SQL through `JdbcClient` and Flyway migrations |
 | **Messaging** | Transactional outbox in PostgreSQL; HTTP and JSON between banks |
 | **Operator console** | Plain HTML, CSS and JavaScript, served by Settle |
-| **Testing** | JUnit 5, AssertJ, Testcontainers, ArchUnit |
+| **Testing** | JUnit 6, AssertJ, Testcontainers, ArchUnit |
 | **Build and CI** | Maven with three modules, Docker Compose, GitHub Actions |
 | **Hosting** | Render, described in `render.yaml` |
 
@@ -100,6 +100,15 @@ Sprint 6 breaks everything at random and compares the books afterwards ([PR 54](
 
 The [deployment setup](deployment.md) was added alongside it ([PR 53](https://github.com/DiMpho-20/settle/pull/53)): an operator login, a token shared with the simulated bank, and a Render Blueprint.
 
+## Sprint 7 summary
+
+Sprint 7 pays the other banks once a day and checks their statements against Settle's records ([PR 55](https://github.com/DiMpho-20/settle/pull/55)).
+
+- **Settlement cycles:** every cleared payment belongs to exactly one cycle, decided by the daily cut-off.
+- **One entry per cycle:** it pays every bank its total, and settling again posts nothing.
+- **Reconciliation:** each line of a bank's statement is matched with a payment, or raised as an exception with a reason.
+- **Exceptions for a person:** closing one records who and why, and never changes the ledger.
+
 ## What comes next
 
-Settlement and reconciliation. See the [roadmap](design/roadmap.md).
+Observability and load testing (Phase 9, Sprint 8), which has not started. See the [roadmap](design/roadmap.md).

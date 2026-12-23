@@ -44,9 +44,10 @@ flowchart LR
 | 4 | `sprint-4` | Phase 5 failure simulation | ~30 |
 | 5 | `sprint-5` | Phase 6 reliable messaging | ~25 |
 | 6 | `sprint-6` | Phase 7 invariant checker and chaos | ~30 |
-| 7–8 | `sprint-7`, `sprint-8` | Phase 8 settlement and reconciliation, Phase 9 observability and load | ~55 |
+| 7 | `sprint-7` | Phase 8 settlement and reconciliation | ~35 |
+| 8 | `sprint-8` | Phase 9 observability and load | ~20 |
 
-At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1–6 are merged.
+At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1–7 are merged. Sprint 8 has not started.
 
 ## Why this order
 

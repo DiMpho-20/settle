@@ -19,14 +19,17 @@ Eight clients make on-us and off-us payments without pause. A client that gets n
 - **Network:** connections to the bank or to PostgreSQL are cut in mid-use, refused for a while, or slowed down.
 - **The bank:** loses, holds or delays instructions, crashes before or after crediting, sends each report zero to three times or out of order, rejects payments, or stops answering enquiries.
 
-Then the faults stop. Settle has 60 seconds to finish everything (V1, V2), and the records must agree:
+All the while a settlement cycle closes every three seconds, is settled, and is compared with the bank's statement.
+
+Then the faults stop. Settle has 60 seconds to finish, settle and reconcile everything (V1, V2, V3), and the records must agree:
 
 1. The invariant checker finds nothing.
 2. Every request a client made has exactly one payment, and it has a final outcome.
 3. Every customer's balance equals the opening balance plus and minus their payments.
-4. The bank credited each beneficiary exactly what Settle cleared for them.
+4. The bank credited each beneficiary exactly what Settle settled for them, and Settle paid the bank that total.
+5. No reconciliation exception is open. The bank's statements are right here, so every difference must have been one of timing that a later cycle explained.
 
-The last two matter most, because they compare Settle with records it does not control.
+The last three matter most, because they compare Settle with records it does not control.
 
 ```bash
 ./mvnw -pl settle-core -am test -Pchaos                                  # one run, 30 seconds of faults
@@ -54,6 +57,19 @@ Eight runs with 60 seconds of faults each, on 2026-12-22 (4 virtual CPUs, two ru
 In total Settle died 50 times (28 of them exactly between two steps) and the bank 55 times. Clients repeated 23,403 requests that got no clear answer. 5,098 instructions were sent more than once. "Finished after" counts from the last fault, including restarting both programs.
 
 Most payments to the bank were refunded. That is expected here: instructions expire after 4 seconds in these runs, and the bank was often down for longer.
+
+### With settlement
+
+Four runs with 60 seconds of faults each, on 2026-12-23 on the same kind of machine, two at a time. No violations.
+
+| Seed | Payments | Settled | Refunded | Within Settle | Cycles paid | Differences explained later | Finished after |
+|---|---|---|---|---|---|---|---|
+| 4001 | 977 | 107 | 572 | 298 | 7 | 47 | 16.2 s |
+| 4002 | 2016 | 264 | 1147 | 605 | 11 | 162 | 22.9 s |
+| 4003 | 1107 | 158 | 599 | 350 | 6 | 112 | 15.3 s |
+| 4004 | 1179 | 441 | 366 | 372 | 11 | 352 | 11.9 s |
+
+"Differences explained later" are payments the bank had booked before Settle knew their outcome. They are frequent because a cycle lasts three seconds and Settle is often down for longer.
 
 ## Do the tests notice when something is wrong?
 

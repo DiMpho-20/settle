@@ -37,18 +37,19 @@ flowchart TB
     Payments --> Ledger
     Payments --> Switch
     Settlement --> Ledger
-    Recon --> Ledger
+    Settlement --> Payments
+    Recon --> Payments
+    Recon --> Settlement
+    Recon -- "asks for statements" --> Switch
     Workers --> Payments
     Workers --> Switch
     Workers --> Settlement
     SettleCore --> DB
     Checker -.reads.-> DB
-    Switch -- "instruction / status enquiry (HTTP)" --> SimA
-    Switch -- "instruction / status enquiry (HTTP)" --> SimB
+    Switch -- "instruction / enquiry / statement request (HTTP)" --> SimA
+    Switch -- "instruction / enquiry / statement request (HTTP)" --> SimB
     SimA -- "status report callback (HTTP)" --> API
     SimB -- "status report callback (HTTP)" --> API
-    SimA -- "end-of-day statement" --> Recon
-    SimB -- "end-of-day statement" --> Recon
 ```
 
 ## Components
@@ -59,8 +60,8 @@ flowchart TB
 | **Payments** | Owns the payment lifecycle and its state machine; decides which ledger entries to post at each transition | Compute balances or talk to participants directly |
 | **Ledger** | Owns accounts, journal entries and postings; enforces balance, currency and overdraft rules; exposes balances | Know what a "payment" is (it records entries with a reference) |
 | **Switch** | Chooses the destination participant, builds instructions, sends them, handles enquiries and maps participant responses | Write ledger entries |
-| **Settlement** | Closes a cycle at cut-off, computes net positions per participant, posts settlement entries | Change payment history |
-| **Reconciliation** | Matches participant statements against Settle's records, explains each match, queues exceptions | Auto-correct the ledger (corrections are explicit, audited entries) |
+| **Settlement** | Decides which cycle a payment clears in, settles a cycle after its cut-off: net positions per participant, one settlement entry, payments to `SETTLED` ([design](../design/settlement.md)) | Change what a payment did |
+| **Reconciliation** | Matches participant statements against Settle's records, explains each match, queues exceptions ([design](../design/settlement.md#matching)) | Auto-correct the ledger (corrections are explicit, audited entries) |
 | **Workers** | Background loops that claim work from PostgreSQL (`FOR UPDATE SKIP LOCKED`): outbox relay, timeout and enquiry sweeper, settlement scheduler | Hold state in memory that is not also in the database |
 | **Invariant checker** | Runs the SQL checks in [the invariants specification](invariants.md) against any database, live or after tests | Modify data |
 | **Console** | Read-only views for the [operator console](../design/operator-console.md), whose pages Settle serves itself | Change anything, or decide what is safe |
@@ -78,18 +79,22 @@ flowchart LR
     payments --> ledger
     payments --> switch_api[switch: API]
     payments --> outbox
+    settlement --> payments
     settlement --> ledger
-    reconciliation --> ledger
-    reconciliation --> payments_query[payments: read model]
+    reconciliation --> settlement
+    reconciliation --> payments
+    reconciliation --> switch_api
 ```
 
-Rules (to be enforced by an architecture test):
+Rules. `ArchitectureTest` checks on every build which packages may use which. That no module reads another's tables is checked in review, because the test cannot see inside SQL:
 
 - `ledger` depends on nothing else in Settle.
 - Only `payments` and `settlement` may write ledger entries, and only through the ledger's public interface.
 - `switch` never touches ledger tables.
 - `outbox` stores and hands out events and knows nothing about payments or banks. The relay that acts on them lives in `payments`, because the result of a send is a payment transition.
-- No module reads another module's tables directly. Two read-only exceptions look across all of them: the invariant checker, and `console`, whose views join payments with their deliveries and enquiries. Only the API uses `console` ([ADR-0010](../adr/0010-operator-console-as-static-pages.md)).
+- `payments` does not know `settlement`. It declares what it needs when a payment clears (`ClearingCycles`), and `settlement` implements it.
+- `reconciliation` never uses the ledger. It can report a difference, not correct one.
+- No module reads another module's tables directly. Three read-only exceptions exist: the invariant checker, `reconciliation`, which joins payments and their instructions with statement lines, and `console`, whose views join payments with their deliveries and enquiries. Only the API uses `console` ([ADR-0010](../adr/0010-operator-console-as-static-pages.md)).
 
 ## Payment flow (off-us, happy path)
 

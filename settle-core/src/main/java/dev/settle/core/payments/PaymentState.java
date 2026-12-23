@@ -5,8 +5,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Payment lifecycle states and the legal transitions between them (invariant P3). SETTLED is not
- * reached yet; settlement arrives in Phase 8. See the state diagram in docs/architecture/domain-model.md.
+ * Payment lifecycle states and the legal transitions between them (invariant P3). See the state
+ * diagram in docs/architecture/domain-model.md.
  */
 public enum PaymentState {
     RECEIVED,
