@@ -252,6 +252,153 @@ class InvariantCheckerTest {
         assertThat(clearedByOperator("REVERSE")).hasSize(1);
     }
 
+    @Test
+    void detectsPositionsThatDoNotNetToZero() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long cycle = cycle(jdbc, "XTS", "SETTLED");
+            position(jdbc, cycle, "SIMA", 100);
+            position(jdbc, cycle, "SETTLE", -99);
+        });
+        assertThat(details(violations, "S1")).contains("cycle " + lastCycle + ": sum 1");
+    }
+
+    @Test
+    void detectsAPositionThatItsPaymentsDoNotExplain() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long cycle = cycle(jdbc, "XTS", "SETTLED");
+            offUsPayment(jdbc, "SETTLED", cycle, 70, "0 seconds");
+            position(jdbc, cycle, "SIMA", 100);
+            position(jdbc, cycle, "SETTLE", -100);
+        });
+        assertThat(details(violations, "S1")).containsExactly("cycle " + lastCycle + ", bank SIMA: position 100, payments 70");
+    }
+
+    @Test
+    void detectsACycleSettledTwice() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long cycle = cycle(jdbc, "XTS", "SETTLED");
+            jdbc.sql("DROP INDEX journal_entry_one_per_settlement_cycle").update();
+            for (int i = 0; i < 2; i++) {
+                jdbc.sql("INSERT INTO journal_entry (entry_type, currency, reference) VALUES ('SETTLEMENT', 'XTS', ?)")
+                        .param("settlement:" + cycle).update();
+            }
+        });
+        assertThat(violations).extracting(Violation::description)
+                .contains("settlement cycle has more than one settlement entry",
+                        "settlement entry does not belong to a settled cycle");
+    }
+
+    @Test
+    void detectsASettledCycleThatPaidNobody() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long cycle = cycle(jdbc, "XTS", "SETTLED");
+            offUsPayment(jdbc, "SETTLED", cycle, 100, "0 seconds");
+            position(jdbc, cycle, "SIMA", 100);
+            position(jdbc, cycle, "SETTLE", -100);
+        });
+        assertThat(details(violations, "S2")).containsExactly("cycle " + lastCycle + ", bank SIMA: position 100, posted 0");
+    }
+
+    @Test
+    void detectsAnAmountOwedThatNoPaymentExplains() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long owed = account(jdbc, "XTS");
+            jdbc.sql("UPDATE account SET code = 'DUE-TO-NOBODY-XTS' WHERE id = ?").param(owed).update();
+            long entry = entry(jdbc, "XTS");
+            posting(jdbc, entry, account(jdbc, "XTS"), 50, true);
+            posting(jdbc, entry, owed, -50, true);
+        });
+        assertThat(details(violations, "S2")).containsExactly("DUE-TO-NOBODY-XTS: ledger 50, payments 0");
+    }
+
+    @Test
+    void detectsAPaymentClearedOutsideItsCycle() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            // The cut-off itself is already the next cycle.
+            offUsPayment(jdbc, "CLEARED", cycle(jdbc, "XTS", "OPEN"), 100, "1 hour");
+        });
+        assertThat(violations).extracting(Violation::description).contains("payment is outside the settlement cycle it was put in");
+    }
+
+    @Test
+    void detectsAPaymentLeftOutOfItsSettledCycle() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc ->
+                offUsPayment(jdbc, "CLEARED", cycle(jdbc, "XTS", "SETTLED"), 100, "0 seconds"));
+        assertThat(details(violations, "S3")).singleElement().asString()
+                .endsWith("is CLEARED, cycle " + lastCycle + " is SETTLED");
+    }
+
+    @Test
+    void detectsAGapBetweenCycles() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            cycle(jdbc, "XTS", "OPEN");
+            jdbc.sql("""
+                    INSERT INTO settlement_cycle (currency, business_date, opens_at, closes_at)
+                    VALUES ('XTS', now()::date, now() + interval '61 minutes', now() + interval '2 hours')
+                    """).update();
+        });
+        assertThat(violations).extracting(Violation::description)
+                .contains("settlement cycles of a currency overlap or leave a gap");
+    }
+
+    @Test
+    void detectsALineAndAPaymentThatReconciliationSkipped() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long cycle = cycle(jdbc, "XTS", "SETTLED");
+            offUsPayment(jdbc, "SETTLED", cycle, 100, "0 seconds");
+            long statement = jdbc.sql("""
+                    INSERT INTO participant_statement (statement_id, participant_code, cycle_id, entry_count, total_amount, payload)
+                    VALUES ('STM-PLANTED', 'SIMA', ?, 1, 100, '{}') RETURNING id
+                    """).param(cycle).query(Long.class).single();
+            jdbc.sql("""
+                    INSERT INTO statement_line (statement_id, line_number, entry_reference, amount, booked_at)
+                    VALUES (?, 1, 'E-1', 100, now())
+                    """).param(statement).update();
+        });
+        assertThat(details(violations, "V3")).hasSize(2).allSatisfy(detail -> assertThat(detail).contains("STM-PLANTED"));
+    }
+
+    @Test
+    void detectsAnOverdueCycle() throws Exception {
+        try (Connection connection = PostgresTestcontainer.ownerConnection()) {
+            JdbcClient jdbc = JdbcClient.create(new SingleConnectionDataSource(connection, true));
+            jdbc.sql("""
+                    INSERT INTO settlement_cycle (currency, business_date, opens_at, closes_at)
+                    VALUES ('XTS', now()::date, now() - interval '2 hours', now() - interval '10 minutes')
+                    """).update();
+            InvariantChecker checker = new InvariantChecker(jdbc);
+            assertThat(details(checker.unfinishedFor(java.time.Duration.ofMinutes(9)), "V3")).anyMatch(d -> d.endsWith("is not settled"));
+            assertThat(details(checker.unfinishedFor(java.time.Duration.ofMinutes(11)), "V3")).noneMatch(d -> d.endsWith("is not settled"));
+            connection.rollback();
+        }
+    }
+
+    /** The cycle most recently planted, for messages that name it. */
+    private static long lastCycle;
+
+    /** A cycle from an hour ago until an hour from now. XTS is a currency reserved for testing. */
+    private static long cycle(JdbcClient jdbc, String currency, String status) {
+        lastCycle = jdbc.sql("""
+                INSERT INTO settlement_cycle (currency, business_date, opens_at, closes_at, status, settled_at)
+                VALUES (:currency, now()::date, now() - interval '1 hour', now() + interval '1 hour', :status,
+                        CASE WHEN :status = 'SETTLED' THEN now() END) RETURNING id
+                """).param("currency", currency).param("status", status).query(Long.class).single();
+        return lastCycle;
+    }
+
+    private static void position(JdbcClient jdbc, long cycle, String bank, long net) {
+        jdbc.sql("INSERT INTO settlement_position (cycle_id, bank_code, payment_count, net_amount) VALUES (?, ?, 1, ?)")
+                .params(cycle, bank, net).update();
+    }
+
+    private static void offUsPayment(JdbcClient jdbc, String state, long cycle, long amount, String clearedAfterNow) {
+        jdbc.sql("""
+                INSERT INTO payment (id, state, payer_account_id, creditor_agent, creditor_account, amount, currency,
+                                     settlement_cycle_id, cleared_at)
+                VALUES (?, ?, ?, 'SIMA', 'B-1', ?, 'XTS', ?, now() + ?::interval)
+                """).params(UUID.randomUUID(), state, account(jdbc, "XTS"), amount, cycle, clearedAfterNow).update();
+    }
+
     private static List<String> clearedByOperator(String action) throws Exception {
         return details(withPlantedState(jdbc -> {
             UUID payment = payment(jdbc, "CLEARED", account(jdbc, "ZAR"), account(jdbc, "ZAR"), 100);
@@ -322,11 +469,16 @@ class InvariantCheckerTest {
 
     private static UUID payment(JdbcClient jdbc, String state, long payer, long payee, long amount) {
         UUID id = UUID.randomUUID();
+        Long cycle = List.of("CLEARED", "SETTLED").contains(state) ? cycle(jdbc, "ZAR", "OPEN") : null;
         jdbc.sql("""
-                        INSERT INTO payment (id, state, payer_account_id, payee_account_id, amount, currency, next_check_at)
-                        VALUES (?, ?, ?, ?, ?, 'ZAR', CASE WHEN ? IN ('ACCEPTED', 'ROUTED', 'UNKNOWN') THEN now() END)
+                        INSERT INTO payment (id, state, payer_account_id, payee_account_id, amount, currency, next_check_at,
+                                             settlement_cycle_id, cleared_at)
+                        VALUES (:id, :state, :payer, :payee, :amount, 'ZAR',
+                                CASE WHEN :state IN ('ACCEPTED', 'ROUTED', 'UNKNOWN') THEN now() END,
+                                :cycle, CASE WHEN :state IN ('CLEARED', 'SETTLED') THEN now() END)
                         """)
-                .params(id, state, payer, payee, amount, state).update();
+                .param("id", id).param("state", state).param("payer", payer).param("payee", payee)
+                .param("amount", amount).param("cycle", cycle, java.sql.Types.BIGINT).update();
         return id;
     }
 

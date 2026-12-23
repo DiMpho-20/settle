@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 import java.util.function.UnaryOperator;
 
@@ -22,6 +23,8 @@ public final class StubParticipant implements AutoCloseable {
     private final List<String> enquiries = new CopyOnWriteArrayList<>();
     private volatile UnaryOperator<String> enquiryBody = id -> "";
     private volatile int enquiryStatus = 503;
+    private final List<String> statementRequests = new CopyOnWriteArrayList<>();
+    private volatile Supplier<String> statement = () -> null;
     private final String code = "STUB" + ThreadLocalRandom.current().nextInt(1_000_000, 9_999_999);
 
     private StubParticipant() throws IOException {
@@ -45,6 +48,14 @@ public final class StubParticipant implements AutoCloseable {
                 Thread.currentThread().interrupt();
             }
             exchange.sendResponseHeaders(answer, -1);
+            exchange.close();
+        });
+        server.createContext("/statements", exchange -> {
+            statementRequests.add(exchange.getRequestURI().getRawQuery());
+            String statement = this.statement.get();
+            byte[] body = statement == null ? new byte[0] : statement.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(statement == null ? 503 : 200, body.length == 0 ? -1 : body.length);
+            exchange.getResponseBody().write(body);
             exchange.close();
         });
         server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
@@ -97,6 +108,17 @@ public final class StubParticipant implements AutoCloseable {
 
     public StubParticipant neverReceivedAnything() {
         return answerEnquiries(404, id -> "{\"originalMessageId\":\"" + id + "\"}");
+    }
+
+    /** Answers requests for a statement with this body, or with 503 if it supplies null. */
+    public StubParticipant answerStatements(Supplier<String> statement) {
+        this.statement = statement;
+        return this;
+    }
+
+    /** The query of every request for a statement so far. */
+    public List<String> statementRequests() {
+        return statementRequests;
     }
 
     /** The message ids asked about so far. */
