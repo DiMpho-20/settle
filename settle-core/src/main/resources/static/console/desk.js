@@ -106,6 +106,7 @@ function describe(event, payment) {
       ROUTED: ['', 'Routed', 'The bank has the payment.'],
       UNKNOWN: ['warn', 'Unknown', 'Not failed: the bank may have paid it.'],
       CLEARED: ['', 'Cleared', `${amount} is now owed to the bank that paid it.`],
+      SETTLED: ['', 'Settled', `${amount} was paid to that bank with the rest of its settlement cycle.`],
       REVERSED: ['', 'Reversed', `${amount} went back to ${payment.payer}, as a new ledger entry.`],
       COMPLETED: ['', 'Completed', `${amount} moved to ${payment.payee}.`],
       REJECTED: ['', 'Rejected', 'No money moved.'],

@@ -9,7 +9,7 @@ import java.util.Currency;
 import org.springframework.stereotype.Component;
 
 /**
- * The home institution's internal accounts used by off-us payments, created on first use and
+ * The home institution's internal accounts used by off-us payments and settlement, created on first use and
  * found by their well-known codes afterwards. See docs/design/off-us-payments.md.
  */
 @Component
@@ -32,10 +32,20 @@ public class InternalAccounts {
                 "Due to " + participantCode + " " + currency, currency);
     }
 
+    /** The home institution's funds at the simulated central bank, which net positions are paid from. */
+    public AccountId settlement(Currency currency) {
+        return ensure("SETTLEMENT-" + currency.getCurrencyCode(), "Settlement account at the central bank " + currency,
+                AccountType.ASSET, currency);
+    }
+
     private AccountId ensure(String code, String name, Currency currency) {
+        return ensure(code, name, AccountType.LIABILITY, currency);
+    }
+
+    private AccountId ensure(String code, String name, AccountType type, Currency currency) {
         return ledger.accountByCode(code).map(Account::id).orElseGet(() -> {
             try {
-                return ledger.openAccount(code, name, AccountType.LIABILITY, currency).id();
+                return ledger.openAccount(code, name, type, currency).id();
             } catch (LedgerException e) {
                 // Lost a creation race with another transaction: the account exists now.
                 return ledger.accountByCode(code).map(Account::id).orElseThrow(() -> e);

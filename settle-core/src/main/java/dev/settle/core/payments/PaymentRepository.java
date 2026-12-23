@@ -74,6 +74,16 @@ class PaymentRepository {
      */
     boolean transition(UUID id, PaymentState from, PaymentState to, String cause,
                        JournalEntryId entry, String rejectionReason, Instant nextCheck) {
+        return transition(id, from, to, cause, entry, rejectionReason, nextCheck, null);
+    }
+
+    /** Moves a payment to CLEARED and into the settlement cycle it cleared in. */
+    boolean clear(UUID id, PaymentState from, String cause, JournalEntryId entry, ClearingCycles.Clearing clearing) {
+        return transition(id, from, PaymentState.CLEARED, cause, entry, null, null, clearing);
+    }
+
+    private boolean transition(UUID id, PaymentState from, PaymentState to, String cause, JournalEntryId entry,
+                               String rejectionReason, Instant nextCheck, ClearingCycles.Clearing clearing) {
         if (!from.canTransitionTo(to)) {
             throw new IllegalStateException("Illegal payment transition " + from + " -> " + to);
         }
@@ -83,6 +93,8 @@ class PaymentRepository {
                                journal_entry_id = coalesce(:entry, journal_entry_id),
                                rejection_reason = coalesce(:reason, rejection_reason),
                                next_check_at = CASE WHEN :inFlight THEN coalesce(:nextCheck, next_check_at) END,
+                               cleared_at = coalesce(:clearedAt, cleared_at),
+                               settlement_cycle_id = coalesce(:cycle, settlement_cycle_id),
                                updated_at = now()
                          WHERE id = :id AND state = :from
                         """)
@@ -91,6 +103,8 @@ class PaymentRepository {
                 .param("reason", rejectionReason)
                 .param("inFlight", to.isInFlight())
                 .param("nextCheck", nextCheck == null ? null : Timestamp.from(nextCheck), Types.TIMESTAMP)
+                .param("clearedAt", clearing == null ? null : Timestamp.from(clearing.clearedAt()), Types.TIMESTAMP)
+                .param("cycle", clearing == null ? null : clearing.cycleId(), Types.BIGINT)
                 .param("id", id)
                 .param("from", from.name())
                 .update();

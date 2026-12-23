@@ -18,24 +18,28 @@ class PaymentOutcomes {
     private final PaymentRepository payments;
     private final InternalAccounts internalAccounts;
     private final Ledger ledger;
+    private final ClearingCycles cycles;
 
-    PaymentOutcomes(PaymentRepository payments, InternalAccounts internalAccounts, Ledger ledger) {
+    PaymentOutcomes(PaymentRepository payments, InternalAccounts internalAccounts, Ledger ledger, ClearingCycles cycles) {
         this.payments = payments;
         this.internalAccounts = internalAccounts;
         this.ledger = ledger;
+        this.cycles = cycles;
     }
 
-    /** The beneficiary was credited: what was in transit is now owed to their bank. */
+    /** The beneficiary was credited: what was in transit is now owed to their bank, until settlement. */
     PaymentState clear(Payment payment, String cause) {
         var currency = payment.amount().currency();
         String participantCode = payment.beneficiary().bankCode();
+        // Before the ledger locks its accounts: settlement takes the cycle and then the accounts too.
+        ClearingCycles.Clearing clearing = cycles.clearNow(currency);
         JournalEntryId entry = ledger.post(JournalEntryRequest.builder(CLEARED_ENTRY_TYPE, currency)
                 .reference(PaymentRepository.reference(payment.id()))
                 .description("cleared by " + participantCode)
                 .debit(internalAccounts.inTransit(currency), payment.amount().minorUnits())
                 .credit(internalAccounts.dueTo(participantCode, currency), payment.amount().minorUnits())
                 .build());
-        transitionOrFail(payment, PaymentState.CLEARED, cause, entry, null);
+        movedOrFail(payment, payments.clear(payment.id(), payment.state(), cause, entry, clearing));
         return PaymentState.CLEARED;
     }
 
@@ -51,13 +55,14 @@ class PaymentOutcomes {
                 .build());
         // While ROUTED or UNKNOWN the payment's entry is still the acceptance entry.
         payments.insertReversal(payment.id(), payment.journalEntryId(), entry, reason);
-        transitionOrFail(payment, PaymentState.REVERSED, cause, entry, reasonCode);
+        movedOrFail(payment, payments.transition(payment.id(), payment.state(), PaymentState.REVERSED, cause, entry,
+                reasonCode));
         return PaymentState.REVERSED;
     }
 
-    private void transitionOrFail(Payment payment, PaymentState to, String cause, JournalEntryId entry, String reason) {
+    private static void movedOrFail(Payment payment, boolean moved) {
         // The row is locked, so this cannot lose a race; failing loudly rolls back the posting.
-        if (!payments.transition(payment.id(), payment.state(), to, cause, entry, reason)) {
+        if (!moved) {
             throw new IllegalStateException("Payment " + payment.id() + " left " + payment.state() + " under lock");
         }
     }
