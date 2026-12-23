@@ -1,6 +1,6 @@
 # ADR-0009: Refund an unacknowledged payment only on evidence, using instruction expiry
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 
 ## Context

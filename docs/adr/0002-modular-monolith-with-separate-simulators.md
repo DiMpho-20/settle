@@ -1,6 +1,6 @@
 # ADR-0002: Modular monolith with separate simulator processes
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-19
 
 ## Context
