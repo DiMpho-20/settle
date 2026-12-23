@@ -1,6 +1,6 @@
 # ADR-0010: Operator console as static pages served by Settle
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 
 ## Context

@@ -1,6 +1,6 @@
 # ADR-0007: Explicit SQL with Flyway instead of an ORM
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-19
 
 ## Context

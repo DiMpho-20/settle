@@ -1,6 +1,6 @@
 # ADR-0011: Payments join their settlement cycle when they clear
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 
 ## Context

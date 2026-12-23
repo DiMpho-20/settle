@@ -1,6 +1,6 @@
 # ADR-0004: PostgreSQL as the system of record
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-19
 
 ## Context

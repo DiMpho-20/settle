@@ -5,15 +5,15 @@ Each ADR records one significant decision: its context, the decision, the altern
 | ADR | Title | Status |
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
-| [0002](0002-modular-monolith-with-separate-simulators.md) | Modular monolith with separate simulator processes | Proposed |
+| [0002](0002-modular-monolith-with-separate-simulators.md) | Modular monolith with separate simulator processes | Accepted |
 | [0003](0003-backend-language-and-framework.md) | Java and Spring Boot | Accepted |
-| [0004](0004-postgresql-system-of-record.md) | PostgreSQL as the system of record | Proposed |
-| [0005](0005-append-only-double-entry-ledger.md) | Append-only double-entry ledger in integer minor units | Proposed |
-| [0006](0006-postgres-outbox-no-broker.md) | PostgreSQL outbox and work queue instead of a message broker | Proposed |
-| [0007](0007-explicit-sql-over-orm.md) | Explicit SQL with Flyway instead of an ORM | Proposed |
-| [0008](0008-concurrency-control-policy.md) | Concurrency control policy for ledger postings | Proposed |
-| [0009](0009-refund-only-on-evidence.md) | Refund an unacknowledged payment only on evidence, using instruction expiry | Proposed |
-| [0010](0010-operator-console-as-static-pages.md) | Operator console as static pages served by Settle | Proposed |
-| [0011](0011-payments-join-their-settlement-cycle-when-they-clear.md) | Payments join their settlement cycle when they clear | Proposed |
+| [0004](0004-postgresql-system-of-record.md) | PostgreSQL as the system of record | Accepted |
+| [0005](0005-append-only-double-entry-ledger.md) | Append-only double-entry ledger in integer minor units | Accepted |
+| [0006](0006-postgres-outbox-no-broker.md) | PostgreSQL outbox and work queue instead of a message broker | Accepted |
+| [0007](0007-explicit-sql-over-orm.md) | Explicit SQL with Flyway instead of an ORM | Accepted |
+| [0008](0008-concurrency-control-policy.md) | Concurrency control policy for ledger postings | Accepted |
+| [0009](0009-refund-only-on-evidence.md) | Refund an unacknowledged payment only on evidence, using instruction expiry | Accepted |
+| [0010](0010-operator-console-as-static-pages.md) | Operator console as static pages served by Settle | Accepted |
+| [0011](0011-payments-join-their-settlement-cycle-when-they-clear.md) | Payments join their settlement cycle when they clear | Accepted |
 
 "Proposed" ADRs become "Accepted" once reviewed. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.

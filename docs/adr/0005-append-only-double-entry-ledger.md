@@ -1,6 +1,6 @@
 # ADR-0005: Append-only double-entry ledger in integer minor units
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-19
 
 ## Context

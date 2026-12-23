@@ -1,6 +1,6 @@
 # ADR-0008: Concurrency control policy for ledger postings
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-19
 
 ## Context
