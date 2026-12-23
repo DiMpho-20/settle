@@ -6,7 +6,7 @@ import java.util.Set;
 
 /**
  * Payment lifecycle states and the legal transitions between them (invariant P3). See the state
- * diagram in docs/DOMAIN_MODEL.md.
+ * diagram in docs/architecture/domain-model.md.
  */
 public enum PaymentState {
     RECEIVED,

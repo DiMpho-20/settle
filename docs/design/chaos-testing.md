@@ -1,6 +1,6 @@
 # Chaos testing
 
-Phase 7 design: how Settle is tested against failures nobody planned. The planned ones are in [TESTING_STRATEGY.md](../TESTING_STRATEGY.md#required-failure-scenarios).
+Phase 7 design: how Settle is tested against failures nobody planned. The planned ones are in [the testing strategy](../testing/strategy.md#required-failure-scenarios).
 
 Two kinds of random test do different jobs:
 
@@ -15,7 +15,7 @@ Two kinds of random test do different jobs:
 
 Eight clients make on-us and off-us payments without pause. A client that gets no clear answer repeats its request with the same idempotency key until it does. Meanwhile a schedule drawn from the seed picks a fault about once a second:
 
-- **Processes:** Settle or the bank is killed with `kill -9`. Settle is also restarted with a random [fault point](../TESTING_STRATEGY.md#fault-injection-inside-settle) at which it halts by itself, so it dies exactly between two steps.
+- **Processes:** Settle or the bank is killed with `kill -9`. Settle is also restarted with a random [fault point](../testing/strategy.md#fault-injection-inside-settle) at which it halts by itself, so it dies exactly between two steps.
 - **Network:** connections to the bank or to PostgreSQL are cut in mid-use, refused for a while, or slowed down.
 - **The bank:** loses, holds or delays instructions, crashes before or after crediting, sends each report zero to three times or out of order, rejects payments, or stops answering enquiries.
 

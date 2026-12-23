@@ -7,7 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
- * Read-only SQL checks for the invariants in docs/INVARIANTS.md. Each query returns the rows that
+ * Read-only SQL checks for the invariants in docs/architecture/invariants.md. Each query returns the rows that
  * violate its invariant, so an empty result means the invariant holds. Runs after every
  * integration test, at the end of every chaos run, and against a live database with
  * {@link InvariantCheckCommand}.

@@ -2,7 +2,7 @@
 
 This is Settle's correctness contract. Each invariant has an identifier, a precise statement, where it is enforced and how it is verified. Every invariant must have at least one test that **fails against a naive implementation** and passes against Settle.
 
-Status: **draft for review**. Wording will tighten as each phase is designed.
+Status: all implemented except O1, which is part of Phase 9.
 
 ## Safety invariants (must hold at every committed state)
 
@@ -18,12 +18,12 @@ Status: **draft for review**. Wording will tighten as each phase is designed.
 | **P2 Idempotent requests** | One idempotency key maps to at most one payment. Same key and same fingerprint returns the original response; same key and different fingerprint is rejected | Unique key; stored fingerprint and response | API idempotency tests, including concurrent duplicates |
 | **P3 Legal transitions** | Every payment transition is in the allowed set; terminal states never change | State machine; conditional `UPDATE … WHERE state = :expected` | Invariant checker over the transition log; state-machine unit tests; property tests with random event orders |
 | **P4 Ledger matches lifecycle** | The ledger effects of a payment match its state (e.g. `ACCEPTED`/`ROUTED`/`UNKNOWN` ⇒ funds in transit; `REVERSED` ⇒ net effect on the customer is zero) | Ledger writes and transitions in one transaction | Invariant checker |
-| **P5 No outcome without evidence** | A payment is `CLEARED` only on an acceptance from the beneficiary's bank. It is `REVERSED` only on that bank's rejection, or on its statement, given after the instruction expired, that it never received it. Silence is never evidence. The only other way is an operator's recorded decision, possible once the instruction can no longer arrive | Resolver and repair conditions ([ADR-0009](adr/0009-refund-only-on-evidence.md)); evidence stored with each payment | Invariant checker; failure scenario tests |
+| **P5 No outcome without evidence** | A payment is `CLEARED` only on an acceptance from the beneficiary's bank. It is `REVERSED` only on that bank's rejection, or on its statement, given after the instruction expired, that it never received it. Silence is never evidence. The only other way is an operator's recorded decision, possible once the instruction can no longer arrive | Resolver and repair conditions ([ADR-0009](../adr/0009-refund-only-on-evidence.md)); evidence stored with each payment | Invariant checker; failure scenario tests |
 | **M1 Atomic intent** | Any state change that requires an outgoing message commits an outbox event in the same transaction | Same transaction; deferred constraint trigger refuses an accepted off-us payment without an event | Invariant checker; crash-injection tests |
 | **M2 Inbound deduplication** | Processing the same inbound message id twice has no additional effect | Unique message id recorded in the transaction that applies it | Invariant checker (at most one final report applied per payment); duplicate-delivery and crash-injection tests |
 | **S1 Settlement nets to zero** | For a cycle, the net positions across all participants and the home institution sum to zero | Computation in the settling transaction | Invariant checker (sum is zero, and each position equals its payments); settlement tests |
 | **S2 Settle once** | Each cycle has at most one settlement entry; rerunning settlement produces no new postings | Unique index on the entry's reference; settled cycles cannot change; exclusive lock on the cycle | Rerun, concurrency and crash tests; invariant checker (the entry pays each position, and what the ledger owes a bank equals its unsettled payments) |
-| **S3 Cut-off membership** | Each cleared payment belongs to exactly one settlement cycle, determined by its clearing time and cut-off | Assigned when it clears, under a lock settlement waits for ([ADR-0011](adr/0011-payments-join-their-settlement-cycle-when-they-clear.md)); trigger refuses a settled cycle or a time outside it | Boundary tests at cut-off; invariant checker (membership, settled together, no gaps between cycles) |
+| **S3 Cut-off membership** | Each cleared payment belongs to exactly one settlement cycle, determined by its clearing time and cut-off | Assigned when it clears, under a lock settlement waits for ([ADR-0011](../adr/0011-payments-join-their-settlement-cycle-when-they-clear.md)); trigger refuses a settled cycle or a time outside it | Boundary tests at cut-off; invariant checker (membership, settled together, no gaps between cycles) |
 
 ## Liveness invariants (must hold eventually, once faults stop)
 
@@ -43,6 +43,6 @@ The checker is a set of read-only SQL queries, one per invariant where possible,
 
 - after every integration and property test,
 - at the end of every chaos run,
-- on demand against a running system, with `--check-invariants` ([how](design/chaos-testing.md#checking-a-running-system)).
+- on demand against a running system, with `--check-invariants` ([how](../design/chaos-testing.md#checking-a-running-system)).
 
 A run passes only if every query returns zero rows.

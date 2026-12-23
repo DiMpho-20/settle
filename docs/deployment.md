@@ -1,6 +1,6 @@
 # Deploying Settle
 
-Settle runs online on [Render](https://render.com)'s **free tier ($0)**. Three pieces are described in [`render.yaml`](../render.yaml), a Render Blueprint:
+Settle runs online on [Render](https://render.com)'s **free tier ($0)**. Three pieces are described in [`render.yaml`](https://github.com/DiMpho-20/settle/blob/main/render.yaml), a Render Blueprint:
 
 | Piece | Render type | Reachable from |
 |---|---|---|

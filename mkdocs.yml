@@ -1,0 +1,71 @@
+site_name: Settle Documentation
+site_description: Technical documentation for Settle, a payment ledger and switch simulator.
+
+theme:
+  name: material
+  palette:
+    primary: teal
+    accent: teal
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - content.code.copy
+
+markdown_extensions:
+  - attr_list
+  - md_in_html
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+# With "mkdocs build --strict", a broken link or a page missing from nav fails the build.
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    anchors: warn
+    unrecognized_links: warn
+
+nav:
+  - Home: index.md
+  - Setup Guide: setup.md
+  - Deployment: deployment.md
+  - Architecture:
+      - Overview: architecture/overview.md
+      - Domain Model: architecture/domain-model.md
+      - Invariants: architecture/invariants.md
+      - Technology Stack: architecture/tech-stack.md
+  - API Reference: api/reference.md
+  - Testing:
+      - Strategy: testing/strategy.md
+      - Quickstart: testing/quickstart.md
+  - Project:
+      - Overview: project/overview.md
+      - Methodology: project/methodology.md
+  - Design:
+      - Roadmap: design/roadmap.md
+      - Ledger Schema: design/ledger-schema.md
+      - Payments API Contract: design/payments-api.md
+      - Concurrency Experiment: design/concurrency-experiments.md
+      - Off-us Payments: design/off-us-payments.md
+      - Failure Handling: design/failure-handling.md
+      - Outbox: design/outbox.md
+      - Settlement and Reconciliation: design/settlement.md
+      - Operator Console: design/operator-console.md
+      - Chaos Testing: design/chaos-testing.md
+  - Decisions:
+      - Overview: adr/README.md
+      - "0001 Record architecture decisions": adr/0001-record-architecture-decisions.md
+      - "0002 Modular monolith with separate simulator processes": adr/0002-modular-monolith-with-separate-simulators.md
+      - "0003 Java and Spring Boot": adr/0003-backend-language-and-framework.md
+      - "0004 PostgreSQL as the system of record": adr/0004-postgresql-system-of-record.md
+      - "0005 Append-only double-entry ledger in integer minor units": adr/0005-append-only-double-entry-ledger.md
+      - "0006 PostgreSQL outbox and work queue instead of a message broker": adr/0006-postgres-outbox-no-broker.md
+      - "0007 Explicit SQL with Flyway instead of an ORM": adr/0007-explicit-sql-over-orm.md
+      - "0008 Concurrency control policy for ledger postings": adr/0008-concurrency-control-policy.md
+      - "0009 Refund an unacknowledged payment only on evidence, using instruction expiry": adr/0009-refund-only-on-evidence.md
+      - "0010 Operator console as static pages served by Settle": adr/0010-operator-console-as-static-pages.md
+      - "0011 Payments join their settlement cycle when they clear": adr/0011-payments-join-their-settlement-cycle-when-they-clear.md

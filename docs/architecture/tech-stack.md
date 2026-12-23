@@ -1,23 +1,23 @@
 # Technology stack
 
-Choices are evaluated against: correctness and transactional guarantees, concurrency support, data integrity, testing ecosystem, maintainability, developer experience, deployment simplicity and relevance to backend and fintech roles. Significant decisions are recorded as [ADRs](adr/).
+Choices are evaluated against: correctness and transactional guarantees, concurrency support, data integrity, testing ecosystem, maintainability, developer experience, deployment simplicity and relevance to backend and fintech roles. Significant decisions are recorded as [ADRs](../adr/README.md).
 
-Exact library versions are pinned when Phase 1 starts, using the latest stable releases at that time.
+Exact versions are pinned in `pom.xml` and the modules' own POMs.
 
 ## Summary
 
 | Concern | Choice | ADR |
 |---|---|---|
-| Language | Java 25 (current LTS) | [0003](adr/0003-backend-language-and-framework.md) |
-| Framework | Spring Boot 4.x, Spring MVC on virtual threads | [0003](adr/0003-backend-language-and-framework.md) |
+| Language | Java 25 (current LTS) | [0003](../adr/0003-backend-language-and-framework.md) |
+| Framework | Spring Boot 4.x, Spring MVC on virtual threads | [0003](../adr/0003-backend-language-and-framework.md) |
 | Build | Maven (multi-module) with the Maven wrapper | 0003 |
-| Database | PostgreSQL (current stable major) | [0004](adr/0004-postgresql-system-of-record.md) |
-| Data access | Spring `JdbcClient` with explicit SQL; no JPA/Hibernate | [0007](adr/0007-explicit-sql-over-orm.md) |
+| Database | PostgreSQL (current stable major) | [0004](../adr/0004-postgresql-system-of-record.md) |
+| Data access | Spring `JdbcClient` with explicit SQL; no JPA/Hibernate | [0007](../adr/0007-explicit-sql-over-orm.md) |
 | Migrations | Flyway, plain SQL migrations | 0007 |
-| Background work | In-process workers polling PostgreSQL with `FOR UPDATE SKIP LOCKED` | [0006](adr/0006-postgres-outbox-no-broker.md) |
-| Messaging | Transactional outbox table + relay; HTTP to simulated banks | [0006](adr/0006-postgres-outbox-no-broker.md) |
-| Simulated banks | Small Spring Boot apps in the same repository, separate processes | [0002](adr/0002-modular-monolith-with-separate-simulators.md) |
-| Testing | JUnit 5, AssertJ, Testcontainers, ArchUnit, seeded random tests | [chaos testing](design/chaos-testing.md) |
+| Background work | In-process workers polling PostgreSQL with `FOR UPDATE SKIP LOCKED` | [0006](../adr/0006-postgres-outbox-no-broker.md) |
+| Messaging | Transactional outbox table + relay; HTTP to simulated banks | [0006](../adr/0006-postgres-outbox-no-broker.md) |
+| Simulated banks | Small Spring Boot apps in the same repository, separate processes | [0002](../adr/0002-modular-monolith-with-separate-simulators.md) |
+| Testing | JUnit 6, AssertJ, Testcontainers, ArchUnit, seeded random tests | [chaos testing](../design/chaos-testing.md) |
 | Containers | Docker, Docker Compose | 0002 |
 | CI | GitHub Actions | — |
 | Logging | Spring Boot structured JSON logging, correlation id in MDC | — |
@@ -38,7 +38,7 @@ The project's subject is exactly what ORMs abstract away: when rows are locked, 
 
 ## Concurrency control
 
-Ledger postings use **READ COMMITTED with explicit row locks in ascending account id order**, with automatic retries of serialization failures and deadlocks. **SERIALIZABLE** is reserved for transactions whose correctness depends on reads that locks cannot cover (candidate: settlement computation). A measured comparison with REPEATABLE READ, SERIALIZABLE and optimistic versioning is in [concurrency-experiments.md](design/concurrency-experiments.md) and the policy is recorded in [ADR-0008](adr/0008-concurrency-control-policy.md).
+Ledger postings use **READ COMMITTED with explicit row locks in ascending account id order**, with automatic retries of serialization failures and deadlocks. **SERIALIZABLE** is reserved for transactions whose correctness depends on reads that locks cannot cover (candidate: settlement computation). A measured comparison with REPEATABLE READ, SERIALIZABLE and optimistic versioning is in [concurrency-experiments.md](../design/concurrency-experiments.md) and the policy is recorded in [ADR-0008](../adr/0008-concurrency-control-policy.md).
 
 ## Background work and messaging
 
@@ -58,7 +58,7 @@ Communication with simulated banks is HTTP with JSON: instructions and enquiries
 - Docker images built with Spring Boot's layered jars or buildpacks.
 - Docker Compose runs the full system locally.
 - GitHub Actions runs build, unit, integration and concurrency tests on every push and pull request (Testcontainers works on hosted Ubuntu runners). Each push also gets two short chaos runs, and a nightly workflow does ten longer ones.
-- Public hosting is optional and deferred. If needed, a single small VM running Compose is sufficient.
+- Public hosting is prepared for Render ([Deployment](../deployment.md)) but not switched on yet.
 
 ## Observability
 

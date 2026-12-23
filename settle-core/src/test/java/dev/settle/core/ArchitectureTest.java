@@ -8,7 +8,7 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
-/** Module boundaries from docs/ARCHITECTURE.md, enforced as tests. */
+/** Module boundaries from docs/architecture/overview.md, enforced as tests. */
 @AnalyzeClasses(packages = "dev.settle.core", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
 

@@ -1,6 +1,6 @@
 # Off-us payments through the switch
 
-Phase 4 design: a customer of the home institution pays a beneficiary held at another (simulated) participant bank. Concepts are in [DOMAIN_MODEL.md](../DOMAIN_MODEL.md); the API contract extends [payments-api.md](payments-api.md).
+Phase 4 design: a customer of the home institution pays a beneficiary held at another (simulated) participant bank. Concepts are in [the domain model](../architecture/domain-model.md); the API contract extends [payments-api.md](payments-api.md).
 
 ## Flow
 

@@ -1,6 +1,6 @@
 # Ledger schema design
 
-Physical design for the Phase 1 ledger core. Concepts are defined in [DOMAIN_MODEL.md](../DOMAIN_MODEL.md); the rules enforced here are in [INVARIANTS.md](../INVARIANTS.md).
+Physical design for the Phase 1 ledger core. Concepts are defined in [the domain model](../architecture/domain-model.md); the rules enforced here are in [the invariants specification](../architecture/invariants.md).
 
 All tables live in the `settle` schema. Migrations run as the schema owner; the application connects as `settle_app`, a role with only the privileges it needs.
 
@@ -69,7 +69,7 @@ erDiagram
 | | `account_id` | `bigint` | no | FK, indexed with `id` for balance rebuilds and statements |
 | | `amount` | `bigint` | no | `CHECK (amount <> 0)` |
 
-Overdraft floors (L6) are added to `account` in Phase 2. Customers arrive with the payments API in Phase 3.
+A later migration added overdraft floors (L6) to `account`. There is no separate customer table: a customer account is a liability account whose code starts with `CUST-`.
 
 ## How each invariant is enforced
 

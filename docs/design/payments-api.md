@@ -1,6 +1,6 @@
 # Payments API and idempotency contract
 
-Phase 3 scope: on-us transfers (both accounts held in Settle). Off-us payments through the switch reuse the same endpoints from Phase 4 and return `202 Accepted` while the payment is in flight.
+Phase 3 scope: on-us transfers (both accounts held in Settle). [Off-us payments](off-us-payments.md) through the switch use the same endpoints since Phase 4 and return `202 Accepted` while the payment is in flight.
 
 ## Endpoints
 
@@ -74,7 +74,7 @@ The behaviour follows the IETF HTTP API working group's Idempotency-Key header d
 
 "Same request" means the same **fingerprint**: SHA-256 of a canonical form of the parsed request (`payer|payee|amount in minor units|currency|reference`), not of the raw bytes, so whitespace or field order do not matter while any change in meaning does.
 
-Keys are scoped to the endpoint (`POST /payments`). Keys are retained for at least 24 hours; expiry and cleanup arrive with a housekeeping job in a later phase.
+Keys are scoped to the endpoint (`POST /payments`). Keys are kept forever for now: there is no job that expires them.
 
 ## How it is implemented
 

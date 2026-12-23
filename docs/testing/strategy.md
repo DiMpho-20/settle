@@ -1,6 +1,6 @@
 # Testing strategy
 
-Testing is the centre of Settle. The goal is not coverage for its own sake but **evidence** that each invariant in [INVARIANTS.md](INVARIANTS.md) holds, including under concurrency and injected failure.
+Testing is the centre of Settle. The goal is not coverage for its own sake but **evidence** that each invariant in [the invariants specification](../architecture/invariants.md) holds, including under concurrency and injected failure.
 
 ## Principles
 
@@ -14,7 +14,7 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 
 | Layer | What it covers | Tools | Runs in CI |
 |---|---|---|---|
-| Unit | Money arithmetic, sign conventions, state machine transitions, fingerprinting, routing, matching rules | JUnit 5, AssertJ | Every push |
+| Unit | Money arithmetic, sign conventions, state machine transitions, fingerprinting, routing, matching rules | JUnit 6, AssertJ | Every push |
 | Integration | Repositories, constraints and triggers, ledger posting, outbox writes, migrations | Testcontainers PostgreSQL | Every push |
 | API | HTTP contracts, idempotency headers, error responses | Spring MockMvc / HTTP client against a running app | Every push |
 | Concurrency | Many threads posting to the same hot accounts; concurrent duplicate requests; deadlock and serialization-failure retries | `ExecutorService`, `CountDownLatch`, Testcontainers | Every push |
@@ -35,7 +35,7 @@ Business steps call named **fault points** (`FaultPoints`, for example `AFTER_AC
 
 ## Chaos runs
 
-Settle and the simulated bank run as separate processes while a seeded schedule kills them, breaks their connections and makes the bank misbehave under a steady stream of payments. Afterwards the invariants, what clients were told and what the bank credited must agree. Method, options and limits: [chaos-testing.md](design/chaos-testing.md).
+Settle and the simulated bank run as separate processes while a seeded schedule kills them, breaks their connections and makes the bank misbehave under a steady stream of payments. Afterwards the invariants, what clients were told and what the bank credited must agree. Method, options and limits: [chaos-testing.md](../design/chaos-testing.md).
 
 ## Required failure scenarios
 
