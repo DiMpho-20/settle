@@ -1,11 +1,13 @@
 package dev.settle.simulator;
 
+import dev.settle.messages.BankStatement;
 import dev.settle.messages.CreditTransferInstruction;
 import dev.settle.messages.PaymentStatusReport;
 import dev.settle.messages.StatusReason;
 import dev.settle.messages.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,6 +33,7 @@ public class SimulatedBank {
     private final Map<String, Long> balances = new HashMap<>();
     private final Map<String, CreditTransferInstruction> pending = new LinkedHashMap<>();
     private final Map<String, PaymentStatusReport> decided = new HashMap<>();
+    private final List<BankStatement.Entry> booked = new ArrayList<>();
 
     SimulatedBank(SimulatorProperties properties, BankJournal journal) {
         this.bankCode = properties.bankCode();
@@ -76,7 +79,7 @@ public class SimulatedBank {
                 : report(instruction, TransactionStatus.RJCT, forcedRejection, "simulated rejection");
         decide(report);
         if (report.transactionStatus() == TransactionStatus.ACSC) {
-            credit(instruction);
+            credit(instruction, report);
         }
         pending.remove(messageId);
         return report;
@@ -93,6 +96,19 @@ public class SimulatedBank {
             return Optional.of(report(waiting, TransactionStatus.PDNG, null, null));
         }
         return Optional.ofNullable(decided.get(messageId));
+    }
+
+    /**
+     * Every credit booked from {@code from} up to but not including {@code to}. Empty while that
+     * period is not over by the bank's own clock, because more could still be booked in it.
+     */
+    public synchronized Optional<List<BankStatement.Entry>> bookedBetween(Instant from, Instant to) {
+        if (Instant.now().isBefore(to)) {
+            return Optional.empty();
+        }
+        return Optional.of(booked.stream()
+                .filter(entry -> !entry.bookingDateTime().isBefore(from) && entry.bookingDateTime().isBefore(to))
+                .toList());
     }
 
     /** Instructions received but not decided, for example because the bank crashed in between. */
@@ -120,9 +136,12 @@ public class SimulatedBank {
         decided.put(report.originalMessageId(), report);
     }
 
-    private void credit(CreditTransferInstruction instruction) {
+    /** Books the credit at the time of the decision, so that a recovered bank produces the same statement. */
+    private void credit(CreditTransferInstruction instruction, PaymentStatusReport decision) {
         long minorUnits = new BigDecimal(instruction.amount()).movePointRight(2).longValueExact();
         balances.merge(instruction.creditorAccount(), minorUnits, Long::sum);
+        booked.add(new BankStatement.Entry(bankCode + "-" + (booked.size() + 1), instruction.messageId(),
+                instruction.endToEndId(), instruction.amount(), instruction.creditorAccount(), decision.creationDateTime()));
     }
 
     private void replay(BankJournal.Line line) {
@@ -134,7 +153,7 @@ public class SimulatedBank {
         decided.put(report.originalMessageId(), report);
         CreditTransferInstruction instruction = pending.remove(report.originalMessageId());
         if (report.transactionStatus() == TransactionStatus.ACSC) {
-            credit(instruction);
+            credit(instruction, report);
         }
     }
 
