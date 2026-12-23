@@ -63,9 +63,13 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Rejection arrives after acceptance (reordered) | Terminal state kept; recorded as `CONFLICT` and shown to operators | P3 |
 | Serialization failure under SERIALIZABLE | Retried with backoff; succeeds or fails cleanly | L1–L6 |
 | Database connection dropped mid-transaction | Transaction rolled back; retry is idempotent | P1, M1 |
-| Payment cleared one millisecond either side of cut-off | Falls in exactly one, correct cycle | S3 |
-| Settlement job run twice | Second run posts nothing | S2 |
-| Statement missing a line, or with a wrong amount | Exception raised with rule and reason | V3 |
+| Payment cleared one millisecond, or one nanosecond, either side of cut-off | Falls in exactly one, correct cycle | S3 |
+| Payment still committing when its cycle settles | Settlement waits and includes it | S1, S3 |
+| Settlement job run twice, or by eight workers at once | One entry; later runs post nothing | S2 |
+| Crash while settling or reconciling | Rolled back; the next run does it once | S2, V3 |
+| Statement missing a line, or with an extra, repeated or altered one | Exception raised with rule and reason; ledger unchanged | V3 |
+| Bank and Settle book a payment in different cycles | Matched, or explained by the next statement | V3 |
+| Statement that does not add up or covers the wrong period | Refused and asked for again | V3 |
 | Attempt to update or delete a posting | Rejected by the database | L3 |
 
 ## Invariant-to-test mapping
@@ -88,7 +92,9 @@ Maintained here as tests are written. Every row must link at least one test befo
 | M2 | `StatusReportTest` (each inbound report applied at most once, by message id), `CrashBetweenStepsTest`, `InvariantCheckerTest`, `SimulatedBankHttpTest` (participant side) |
 | M1 | `CrashBetweenStepsTest`, `DeliveryRetryTest` (database refuses an accepted payment without an event), `InvariantCheckerTest`; checker runs after every integration test |
 | All of the above together | `ChaosTest` |
-| S1–S3, V3 | Phase 8 |
+| S1, S2 | `SettlementTest`, `InvariantCheckerTest`; checker runs after every integration test |
+| S3 | `CutOffsTest`, `SettlementTest`, `SettlementMigrationTest`, `InvariantCheckerTest`; checker runs after every integration test |
+| V3 | `StatementMatcherTest` (random damage to a correct statement is found exactly), `ReconciliationTest`, `SettlementEndToEndTest` (the bank's own statements over HTTP), `InvariantCheckerTest`, `ChaosTest` |
 | V1 | `FailureScenariosTest` (payments reach a final state once the bank recovers), `PaymentLifecyclePropertyTest`, `ChaosTest` |
 | V2 | `DeliveryRetryTest` (every event ends delivered or as a dead letter operators can see), `PaymentLifecyclePropertyTest`, `ChaosTest` |
 | O1 | Phase 9 |

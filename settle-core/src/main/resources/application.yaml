@@ -61,3 +61,12 @@ settle:
     first-retry-delay: 1s     # doubles after each attempt, up to the maximum
     max-retry-delay: 5s
     max-attempts: 10
+  settlement:
+    # When a day's payments are paid to the other banks. See docs/design/settlement.md.
+    cut-off: "17:00"          # a payment cleared at exactly this time belongs to the next day
+    zone: Africa/Johannesburg
+    cycle-length: ${SETTLE_CYCLE_LENGTH:}   # for demonstrations: settle every so often, for example 20s
+    poll-interval: 5s
+  reconciliation:
+    # How often banks are asked for the statement of a settled cycle they still owe.
+    poll-interval: 10s

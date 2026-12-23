@@ -1,5 +1,6 @@
 package dev.settle.core.paymentswitch;
 
+import dev.settle.messages.BankStatement;
 import dev.settle.messages.InstructionNotReceived;
 import dev.settle.messages.PaymentStatusReport;
 import java.io.IOException;
@@ -8,6 +9,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.time.Instant;
+import java.util.Currency;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -70,6 +73,29 @@ public class ParticipantClient {
                 default -> unanswered(messageId, EnquiryResult.Outcome.HTTP_ERROR, exchange);
             };
         };
+    }
+
+    /**
+     * Asks for everything the participant booked in a period that is over. The answer is only
+     * parsed here; whether it is what was asked for is for the caller to check.
+     */
+    public StatementResult statement(Participant participant, Currency currency, Instant from, Instant to) {
+        Exchange exchange = exchange(request(participant,
+                "/statements?currency=" + currency + "&from=" + from + "&to=" + to).GET().build());
+        if (exchange.failure() != Failure.NONE) {
+            return StatementResult.none(exchange.failure() == Failure.TIMEOUT ? "no answer in time" : exchange.text());
+        }
+        if (exchange.status() == 409) {
+            return StatementResult.none("not ready: the period is not over at the bank");
+        }
+        if (exchange.status() != 200) {
+            return StatementResult.none("HTTP " + exchange.status());
+        }
+        try {
+            return new StatementResult(json.readValue(exchange.text(), BankStatement.class), exchange.text(), null);
+        } catch (JacksonException | IllegalArgumentException | NullPointerException e) {
+            return StatementResult.none("unreadable: " + abbreviate(e.getMessage()));
+        }
     }
 
     private EnquiryResult answered(UUID messageId, Exchange exchange) {

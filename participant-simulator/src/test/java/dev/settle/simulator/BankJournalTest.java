@@ -81,6 +81,44 @@ class BankJournalTest {
         assertThat(bank().statusOf("m-1")).isEqualTo(bank.statusOf("m-1"));
     }
 
+    /** Settle asks until it gets an answer, so a restart in between must not change what the bank booked. */
+    @Test
+    void theStatementIsTheSameAfterARestart() {
+        Instant from = Instant.now();
+        SimulatedBank before = bank();
+        before.receive(instruction("m-1", null));
+        before.process("m-1", null);
+        before.receive(instruction("m-2", null));
+        before.process("m-2", "NARR"); // rejected, so nothing was booked
+        before.receive(instruction("m-3", null));
+        Instant to = Instant.now();
+
+        var booked = before.bookedBetween(from, to).orElseThrow();
+
+        assertThat(booked).singleElement().satisfies(entry -> {
+            assertThat(entry.originalMessageId()).isEqualTo("m-1");
+            assertThat(entry.originalEndToEndId()).isEqualTo("pay-m-1");
+            assertThat(entry.amount()).isEqualTo("10.00");
+        });
+        assertThat(bank().bookedBetween(from, to)).contains(booked);
+    }
+
+    @Test
+    void aStatementCoversItsPeriodFromTheStartUpToButNotIncludingTheEnd() {
+        SimulatedBank bank = bank();
+        bank.receive(instruction("m-1", null));
+        Instant booked = bank.process("m-1", null).creationDateTime();
+
+        assertThat(bank.bookedBetween(booked, booked.plusNanos(1)).orElseThrow()).hasSize(1);
+        assertThat(bank.bookedBetween(booked.minusSeconds(1), booked).orElseThrow()).isEmpty();
+        assertThat(bank.bookedBetween(booked.plusNanos(1), booked.plusNanos(2)).orElseThrow()).isEmpty();
+    }
+
+    @Test
+    void thereIsNoStatementWhileMoreCouldStillBeBooked() {
+        assertThat(bank().bookedBetween(Instant.now(), Instant.now().plusSeconds(60))).isEmpty();
+    }
+
     private SimulatedBank bank() {
         var properties = new SimulatorProperties("SIMA", null, null, List.of("B-1"), file);
         return new SimulatedBank(properties, new BankJournal(properties, JsonMapper.builder().build()));

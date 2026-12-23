@@ -21,7 +21,11 @@ public class FaultPoints {
         /** The attempt is recorded; the payment and the outbox event are not updated. */
         AFTER_ATTEMPT_RECORDED,
         /** A status report's entries are posted; its transaction has not committed. */
-        BEFORE_REPORT_COMMIT
+        BEFORE_REPORT_COMMIT,
+        /** A cycle's settlement entry is posted; its transaction has not committed. */
+        BEFORE_SETTLEMENT_COMMIT,
+        /** A bank statement is matched; its transaction has not committed. */
+        BEFORE_RECONCILIATION_COMMIT
     }
 
     public void reach(Point point) {}

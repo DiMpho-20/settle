@@ -17,7 +17,8 @@ import org.springframework.context.annotation.Import;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"settle.resolution.enabled=false", "settle.outbox.enabled=false"})
+        properties = {"settle.resolution.enabled=false", "settle.outbox.enabled=false",
+                "settle.settlement.enabled=false", "settle.reconciliation.enabled=false"})
 @Import({PostgresTestcontainer.class, LedgerFixtures.class, MutableClock.class, SimulatedCrashes.class})
 @ExtendWith(InvariantCheckExtension.class)
 public @interface IntegrationTest {}

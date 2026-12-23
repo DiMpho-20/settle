@@ -14,18 +14,32 @@ import org.springframework.stereotype.Component;
 public class MutableClock extends Clock {
 
     private volatile Duration offset = Duration.ZERO;
+    private volatile Instant frozen;
 
     public void advance(Duration by) {
         offset = offset.plus(by);
     }
 
+    /** Continues from {@code time} instead of the real time. */
+    public void setTo(Instant time) {
+        offset = Duration.between(Instant.now(), time);
+        frozen = null;
+    }
+
+    /** Stands still at {@code time}, for tests about the exact instant. */
+    public void freezeAt(Instant time) {
+        frozen = time;
+    }
+
     public void reset() {
+        frozen = null;
         offset = Duration.ZERO;
     }
 
     @Override
     public Instant instant() {
-        return Instant.now().plus(offset);
+        Instant fixed = frozen;
+        return fixed != null ? fixed : Instant.now().plus(offset);
     }
 
     @Override

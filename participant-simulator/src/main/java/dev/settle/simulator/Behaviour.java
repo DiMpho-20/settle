@@ -17,6 +17,7 @@ import java.time.Duration;
  * @param reorderReports deliver the interim PDNG report after the final one
  * @param contradictReport follow the final report with one claiming the opposite outcome
  * @param enquiriesUnavailable answer status enquiries with 503
+ * @param statementFault what is wrong with the statements the bank sends; its books stay right
  */
 public record Behaviour(
         InstructionFault instructionFault,
@@ -26,7 +27,8 @@ public record Behaviour(
         Integer reportCopies,
         Boolean reorderReports,
         Boolean contradictReport,
-        Boolean enquiriesUnavailable) {
+        Boolean enquiriesUnavailable,
+        StatementFault statementFault) {
 
     public enum InstructionFault {
         NONE,
@@ -42,7 +44,24 @@ public record Behaviour(
         CRASH_AFTER_PROCESSING
     }
 
-    public static final Behaviour WELL_BEHAVED = new Behaviour(null, null, null, null, null, null, null, null);
+    /** Each fault but the last changes one line, the first, and keeps the statement's totals consistent. */
+    public enum StatementFault {
+        NONE,
+        /** A booked credit is left out. */
+        OMIT_LINE,
+        /** A credit is listed twice. */
+        REPEAT_LINE,
+        /** A credit is listed with one cent more. */
+        WRONG_AMOUNT,
+        /** A credit is listed for a different account. */
+        WRONG_ACCOUNT,
+        /** A credit is listed that nobody instructed. */
+        INVENT_LINE,
+        /** Statements cannot be fetched. */
+        UNAVAILABLE
+    }
+
+    public static final Behaviour WELL_BEHAVED = new Behaviour(null, null, null, null, null, null, null, null, null);
 
     public Behaviour {
         instructionFault = instructionFault == null ? InstructionFault.NONE : instructionFault;
@@ -52,6 +71,7 @@ public record Behaviour(
         reorderReports = reorderReports != null && reorderReports;
         contradictReport = contradictReport != null && contradictReport;
         enquiriesUnavailable = enquiriesUnavailable != null && enquiriesUnavailable;
+        statementFault = statementFault == null ? StatementFault.NONE : statementFault;
         if (holdMillis < 0 || processingMillis < 0 || reportCopies < 0) {
             throw new IllegalArgumentException("durations and counts cannot be negative");
         }

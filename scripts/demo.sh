@@ -46,7 +46,7 @@ wait_final() { # wait_final <payment id> : prints the state once it is CLEARED o
   local state
   for _ in $(seq 1 30); do
     state=$(payment_state "$1")
-    case "$state" in CLEARED|REVERSED) echo "$state"; return ;; esac
+    case "$state" in CLEARED|SETTLED|REVERSED) echo "$state"; return ;; esac
     sleep 0.5
   done
   echo "$state (still waiting: is sim-bank-a running?)"

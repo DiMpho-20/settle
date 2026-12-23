@@ -1,7 +1,9 @@
 package dev.settle.simulator;
 
+import dev.settle.messages.BankStatement;
 import dev.settle.messages.CreditTransferInstruction;
 import dev.settle.messages.InstructionNotReceived;
+import java.time.Instant;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -9,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -19,11 +22,14 @@ class SimulatorController {
     private final SimulatedBank bank;
     private final InstructionProcessor processor;
     private final SimulatorSettings settings;
+    private final StatementWriter statements;
 
-    SimulatorController(SimulatedBank bank, InstructionProcessor processor, SimulatorSettings settings) {
+    SimulatorController(SimulatedBank bank, InstructionProcessor processor, SimulatorSettings settings,
+                        StatementWriter statements) {
         this.bank = bank;
         this.processor = processor;
         this.settings = settings;
+        this.statements = statements;
     }
 
     /**
@@ -50,6 +56,18 @@ class SimulatorController {
         return bank.statusOf(messageId)
                 .map(report -> ResponseEntity.ok((Object) report))
                 .orElseGet(() -> ResponseEntity.status(404).body(new InstructionNotReceived(messageId)));
+    }
+
+    /** What the bank booked in a period. 409 while the period is not over. */
+    @GetMapping("/statements")
+    ResponseEntity<BankStatement> statement(@RequestParam String currency, @RequestParam Instant from,
+                                            @RequestParam Instant to) {
+        if (settings.behaviour().statementFault() == Behaviour.StatementFault.UNAVAILABLE) {
+            return ResponseEntity.status(503).build();
+        }
+        return statements.write(currency, from, to)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.status(409).build());
     }
 
     @GetMapping("/accounts/{account}")
