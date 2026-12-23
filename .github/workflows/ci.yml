@@ -25,7 +25,11 @@ jobs:
           java-version: "25"
           cache: maven
       - name: Unit, integration and concurrency tests
-        run: ./mvnw -B verify
+        run: ./mvnw -B verify -Pcoverage
+      - name: Publish the code coverage
+        run: |
+          ./mvnw -B -q jacoco:report -Pcoverage
+          python3 .github/scripts/coverage-summary.py >> "$GITHUB_STEP_SUMMARY"
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7

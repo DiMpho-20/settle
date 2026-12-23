@@ -29,6 +29,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <archunit.version>1.5.1</archunit.version>
         <springdoc.version>3.3.0</springdoc.version>
+        <jacoco.version>0.8.16</jacoco.version>
     </properties>
 
     <dependencyManagement>
@@ -82,4 +83,37 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <!-- Code coverage: ./mvnw verify -Pcoverage, then ./mvnw jacoco:report -Pcoverage -->
+            <id>coverage</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.jacoco</groupId>
+                        <artifactId>jacoco-maven-plugin</artifactId>
+                        <version>${jacoco.version}</version>
+                        <configuration>
+                            <!-- One file for all modules, because settle-core's end-to-end tests also
+                                 run the simulated bank and the messages. The reports are therefore
+                                 written afterwards, once every module's tests have run. -->
+                            <destFile>${maven.multiModuleProjectDirectory}/target/jacoco.exec</destFile>
+                            <dataFile>${maven.multiModuleProjectDirectory}/target/jacoco.exec</dataFile>
+                            <includes>
+                                <include>dev/settle/**</include>
+                            </includes>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <goals>
+                                    <goal>prepare-agent</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

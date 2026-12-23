@@ -34,6 +34,18 @@ Break the rule on purpose, for example by removing a lock or a condition, and ru
 
 If the test covers an invariant, add it to the [invariant-to-test mapping](strategy.md#invariant-to-test-mapping).
 
+## Code coverage
+
+CI shows the coverage of every run on its summary page (Actions, then the run), by module and by package. To measure it yourself:
+
+```bash
+./mvnw clean verify -Pcoverage
+./mvnw jacoco:report -Pcoverage
+python3 .github/scripts/coverage-summary.py
+```
+
+`settle-core/target/site/jacoco/index.html` then shows it line by line. Use it to find code that no test runs. A covered line is not a tested one, so step 3 still matters. There is no minimum, and the chaos runs and the console's JavaScript are not counted.
+
 ## Replaying a random test
 
 Property tests print their seed. Run the same case again with:
