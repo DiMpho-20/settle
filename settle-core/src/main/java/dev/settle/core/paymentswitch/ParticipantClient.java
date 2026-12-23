@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -20,14 +21,26 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class ParticipantClient {
 
+    /** Same header the participants use towards Settle; see ParticipantAuthentication. */
+    public static final String TOKEN_HEADER = "Settle-Participant-Token";
+
     private final HttpClient http;
     private final SwitchProperties properties;
     private final JsonMapper json;
+    private final String token;
 
-    public ParticipantClient(SwitchProperties properties, JsonMapper json) {
+    public ParticipantClient(SwitchProperties properties, JsonMapper json,
+                             @Value("${settle.security.participant-token:}") String token) {
         this.properties = properties;
         this.json = json;
+        this.token = token == null ? "" : token;
         this.http = HttpClient.newBuilder().connectTimeout(properties.requestTimeout()).build();
+    }
+
+    /** Calls the participant's health check. Used only to keep a sleeping free-tier host awake. */
+    public boolean ping(Participant participant) {
+        Exchange exchange = exchange(request(participant, "/actuator/health").GET().build());
+        return exchange.failure() == Failure.NONE && exchange.status() != null && exchange.status() / 100 == 2;
     }
 
     /** Sends an instruction. Only a 2xx says anything certain: the participant has it. */
@@ -111,8 +124,14 @@ public class ParticipantClient {
     }
 
     private HttpRequest.Builder request(Participant participant, String path) {
-        return HttpRequest.newBuilder(URI.create(stripTrailingSlash(participant.baseUrl().toString()) + path))
+        HttpRequest.Builder request = HttpRequest.newBuilder(
+                        URI.create(stripTrailingSlash(participant.baseUrl().toString()) + path))
                 .timeout(properties.requestTimeout());
+        // A participant reachable from the internet only answers callers that know the shared secret.
+        if (!token.isBlank()) {
+            request.header(TOKEN_HEADER, token);
+        }
+        return request;
     }
 
     private static long elapsed(long start) {

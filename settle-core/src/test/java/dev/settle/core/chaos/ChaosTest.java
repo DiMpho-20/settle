@@ -8,6 +8,7 @@ import dev.settle.core.invariants.InvariantChecker;
 import dev.settle.core.invariants.Violation;
 import dev.settle.core.support.IsolatedDatabase;
 import dev.settle.core.support.PostgresTestcontainer;
+import dev.settle.core.support.SimulatedBankProcess;
 import dev.settle.simulator.ParticipantSimulatorApplication;
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -311,8 +312,7 @@ class ChaosTest {
         return new JvmProcess(ParticipantSimulatorApplication.class, port, Map.of(
                 // settle-core's application.yaml is on the same classpath.
                 "spring.config.name", "simulator",
-                "spring.autoconfigure.exclude", "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
-                        + "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration",
+                "spring.autoconfigure.exclude", SimulatedBankProcess.NOT_FOR_THE_BANK,
                 "sim.bank-code", BANK,
                 "sim.settle-url", "http://localhost:" + settlePort,
                 "sim.report-delay", "50ms",

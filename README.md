@@ -85,7 +85,7 @@ Load test numbers will follow with Phase 9.
 - An invariant checker that runs after every integration test and chaos run, and from the command line against any Settle database (`--check-invariants`).
 - Seeded chaos runs that kill both processes and break the network while clients keep paying, on every push and every night.
 
-Not there yet: settlement and reconciliation (Phase 8). Operator endpoints have no authentication. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/ROADMAP.md).
+Not there yet: settlement and reconciliation (Phase 8). The operator login is off unless it is switched on, as the deployment does. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/ROADMAP.md).
 
 ## Documentation
 
@@ -123,3 +123,8 @@ With the stack running, `./scripts/demo.sh` creates synthetic accounts, makes a 
 Open http://localhost:8080 for the [operator console](docs/design/operator-console.md). Start in the failure lab: choose a failure, watch the messages, and see whether the money moved once.
 
 Chaos runs start with `./mvnw -pl settle-core -am test -Pchaos` ([options](docs/design/chaos-testing.md#a-chaos-run)). Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`. The concurrency benchmark runs with `./mvnw -pl settle-core test -Pbenchmark`.
+
+
+## Deployment
+
+Settle can run online on Render's free tier with an operator login in front of it: `render.yaml` describes the app, the token-protected simulated bank and PostgreSQL 18. See [docs/deployment.md](docs/deployment.md) for what the free tier means, what protects the public deployment, and the first-deployment steps.

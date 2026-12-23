@@ -1,4 +1,4 @@
-import { $, api, el, money, notice } from './common.js';
+import { $, api, el, money, notice, securityHeaders } from './common.js';
 
 const BANK = 'SIMA';
 const ACCOUNT = 'B-200';
@@ -175,7 +175,8 @@ async function run(fault) {
 addEventListener('pagehide', () => {
   if (running) {
     fetch(`/sim/banks/${BANK}/scenario`, { method: 'PUT', keepalive: true,
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenario: 'NORMAL' }) });
+      headers: { ...securityHeaders('PUT'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenario: 'NORMAL' }) });
   }
 });
 renderFaults();
