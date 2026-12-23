@@ -42,6 +42,16 @@ Property tests print their seed. Run the same case again with:
 ./mvnw verify -Dsettle.seed=<seed>
 ```
 
+## Chaos runs
+
+They kill the processes and break the network at random. CI does two short runs on every push and longer ones every night. To run one yourself:
+
+```bash
+./mvnw -pl settle-core -am test -Pchaos
+```
+
+The options are in [Chaos testing](../design/chaos-testing.md#a-chaos-run).
+
 ## The concurrency benchmark
 
 It takes longer, so it is not part of `verify`:

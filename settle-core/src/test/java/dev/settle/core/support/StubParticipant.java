@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.ToIntFunction;
 import java.util.function.UnaryOperator;
 
 /** A tiny HTTP server standing in for a participant bank's /instructions endpoints. */
@@ -17,6 +18,7 @@ public final class StubParticipant implements AutoCloseable {
     private final List<String> received = new CopyOnWriteArrayList<>();
     private volatile int status = 202;
     private volatile long delayMillis;
+    private volatile ToIntFunction<String> onInstruction;
     private final List<String> enquiries = new CopyOnWriteArrayList<>();
     private volatile UnaryOperator<String> enquiryBody = id -> "";
     private volatile int enquiryStatus = 503;
@@ -34,13 +36,15 @@ public final class StubParticipant implements AutoCloseable {
                 exchange.close();
                 return;
             }
-            received.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            String instruction = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            received.add(instruction);
+            int answer = onInstruction == null ? status : onInstruction.applyAsInt(instruction);
             try {
                 TimeUnit.MILLISECONDS.sleep(delayMillis);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            exchange.sendResponseHeaders(status, -1);
+            exchange.sendResponseHeaders(answer, -1);
             exchange.close();
         });
         server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
@@ -68,6 +72,12 @@ public final class StubParticipant implements AutoCloseable {
         return this;
     }
 
+    /** Decides the HTTP status for each instruction from its body, instead of a fixed one. */
+    public StubParticipant onInstruction(ToIntFunction<String> decide) {
+        this.onInstruction = decide;
+        return this;
+    }
+
     public StubParticipant delay(long millis) {
         this.delayMillis = millis;
         return this;
@@ -78,6 +88,11 @@ public final class StubParticipant implements AutoCloseable {
         this.enquiryBody = body;
         this.enquiryStatus = status;
         return this;
+    }
+
+    /** For a body function that also decides the status; call it from there. */
+    public void enquiryStatus(int status) {
+        this.enquiryStatus = status;
     }
 
     public StubParticipant neverReceivedAnything() {

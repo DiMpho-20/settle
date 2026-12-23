@@ -3,14 +3,12 @@ package dev.settle.core.support;
 import dev.settle.core.faults.FaultPoints;
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.context.annotation.Primary;
-import org.springframework.stereotype.Component;
 
 /**
  * Stops whatever thread next reaches an armed point, once. The error is not an exception the
  * application handles, so nothing after that point runs and open transactions roll back: what a
  * crash leaves in the database.
  */
-@Component
 @Primary
 public class SimulatedCrashes extends FaultPoints {
 

@@ -33,6 +33,11 @@
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
         </dependency>
         <dependency>
+            <!-- Operator login, switched on with settle.security.enabled (off for local runs and tests). -->
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>
         </dependency>
@@ -53,6 +58,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -84,8 +94,8 @@
     </dependencies>
 
     <properties>
-        <!-- Benchmarks are slow and their numbers depend on the machine; run them explicitly. -->
-        <surefire.excludedGroups>benchmark</surefire.excludedGroups>
+        <!-- Benchmarks and chaos runs are slow; run them explicitly with -Pbenchmark or -Pchaos. -->
+        <surefire.excludedGroups>benchmark,chaos</surefire.excludedGroups>
         <surefire.groups></surefire.groups>
     </properties>
 
@@ -112,6 +122,13 @@
             <properties>
                 <surefire.excludedGroups></surefire.excludedGroups>
                 <surefire.groups>benchmark</surefire.groups>
+            </properties>
+        </profile>
+        <profile>
+            <id>chaos</id>
+            <properties>
+                <surefire.excludedGroups></surefire.excludedGroups>
+                <surefire.groups>chaos</surefire.groups>
             </properties>
         </profile>
     </profiles>

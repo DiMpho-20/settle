@@ -6,7 +6,7 @@ spring:
       enabled: true
 
 server:
-  port: 8090
+  port: ${PORT:8090}
 
 management:
   endpoints:
@@ -16,7 +16,9 @@ management:
 
 sim:
   bank-code: ${SIM_BANK_CODE:SIMA}
-  settle-url: ${SIM_SETTLE_URL:http://localhost:8080}
+  settle-url: ${SIM_SETTLE_URL:http://${SIM_SETTLE_HOSTPORT:localhost:8080}}
+  # Sent with every status report when Settle requires one (deployments). Empty locally.
+  settle-token: ${SIM_SETTLE_TOKEN:${SETTLE_PARTICIPANT_TOKEN:}}
   report-delay: ${SIM_REPORT_DELAY:100ms}
   accounts: [B-100, B-200, B-300]
   # Where the bank keeps its books across restarts. Empty means in memory only.

@@ -17,7 +17,7 @@ Exact library versions are pinned when Phase 1 starts, using the latest stable r
 | Background work | In-process workers polling PostgreSQL with `FOR UPDATE SKIP LOCKED` | [0006](../adr/0006-postgres-outbox-no-broker.md) |
 | Messaging | Transactional outbox table + relay; HTTP to simulated banks | [0006](../adr/0006-postgres-outbox-no-broker.md) |
 | Simulated banks | Small Spring Boot apps in the same repository, separate processes | [0002](../adr/0002-modular-monolith-with-separate-simulators.md) |
-| Testing | JUnit 5, AssertJ, Testcontainers, jqwik, Toxiproxy, ArchUnit | — |
+| Testing | JUnit 5, AssertJ, Testcontainers, ArchUnit, seeded random tests | [chaos testing](../design/chaos-testing.md) |
 | Containers | Docker, Docker Compose | 0002 |
 | CI | GitHub Actions | — |
 | Logging | Spring Boot structured JSON logging, correlation id in MDC | — |
@@ -48,16 +48,16 @@ Communication with simulated banks is HTTP with JSON: instructions and enquiries
 
 ## Testing tools
 
-- **Testcontainers** runs real PostgreSQL (and Toxiproxy) in tests and CI.
-- **jqwik** (planned, not yet a dependency) for property-based and stateful testing on JUnit 5. The property tests so far use a seeded `Random` that prints its seed for replay.
-- **Toxiproxy** injects latency, connection drops and partitions on network links.
+- **Testcontainers** runs real PostgreSQL in tests and CI.
+- **Property tests** use a seeded `Random` that prints its seed for replay. jqwik was planned but is built on JUnit Platform 1, while Spring Boot 4 brings JUnit 6.
+- **Network faults** (cut, refused and slow connections) come from a small proxy in the test sources. Toxiproxy was planned but adds a container without a need for it yet.
 - **ArchUnit** enforces module boundaries as tests.
 
 ## Containerisation, CI/CD and deployment
 
 - Docker images built with Spring Boot's layered jars or buildpacks.
-- Docker Compose runs the full system locally and for chaos runs.
-- GitHub Actions runs build, unit, integration and concurrency tests on every push and pull request (Testcontainers works on hosted Ubuntu runners). Nightly workflow for longer property and chaos runs.
+- Docker Compose runs the full system locally.
+- GitHub Actions runs build, unit, integration and concurrency tests on every push and pull request (Testcontainers works on hosted Ubuntu runners). Each push also gets two short chaos runs, and a nightly workflow does ten longer ones.
 - Public hosting is optional and deferred. If needed, a single small VM running Compose is sufficient.
 
 ## Observability

@@ -110,7 +110,7 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh
 | `SETTLE_INSTRUCTION_LIFETIME` | `20s` | How long an instruction may be processed after it is created |
 | `SETTLE_REPORT_DEADLINE` | `30s` | How long to wait for a report before asking |
 
-The remaining settings, for retries and enquiries, are commented in `settle-core/src/main/resources/application.yaml`.
+The login and token used online are off by default. They are in the [deployment configuration](deployment.md#configuration-reference). The remaining settings, for retries and enquiries, are commented in `settle-core/src/main/resources/application.yaml`.
 
 ### Simulated bank
 

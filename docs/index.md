@@ -7,6 +7,7 @@ Everything is simulated. There are no real banks and no real money.
 ## Start here
 
 - **[Setup guide](setup.md):** run Settle locally, try the demos, change ports and settings, and fix common problems.
+- **[Deployment](deployment.md):** run Settle online on Render, and what protects it there.
 - **[Architecture](architecture/overview.md):** the components, what each is responsible for, and how a payment flows through them.
 - **[Invariants](architecture/invariants.md):** the rules that must always hold, and what enforces each one.
 - **[API reference](api/reference.md):** every endpoint with its request, response and errors.
@@ -18,12 +19,12 @@ The pages are grouped by subject, one folder per group.
 
 | Group | Pages |
 |---|---|
-| **Root** | This page and the [Setup guide](setup.md) |
+| **Root** | This page, the [Setup guide](setup.md) and [Deployment](deployment.md) |
 | **Architecture** | [Overview](architecture/overview.md): components and payment flow; [Domain model](architecture/domain-model.md): accounts, entries, payments and their states; [Invariants](architecture/invariants.md): the correctness specification; [Technology stack](architecture/tech-stack.md): what was chosen and why |
 | **API** | [API reference](api/reference.md): every endpoint of Settle and of the simulated bank |
 | **Testing** | [Strategy](testing/strategy.md): test layers, failure scenarios and the invariant-to-test mapping; [Quickstart](testing/quickstart.md): what to do when adding a feature |
 | **Project** | [Overview](project/overview.md): problem, objectives and scope; [Methodology](project/methodology.md): how the work is planned, reviewed and recorded |
-| **Design** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md) |
+| **Design** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Chaos testing](design/chaos-testing.md) |
 | **Decisions** | [Architecture decision records](adr/README.md): each decision, its alternatives and its cost |
 
 ## Technology overview
@@ -37,6 +38,7 @@ The pages are grouped by subject, one folder per group.
 | **Operator console** | Plain HTML, CSS and JavaScript, served by Settle |
 | **Testing** | JUnit 5, AssertJ, Testcontainers, ArchUnit |
 | **Build and CI** | Maven with three modules, Docker Compose, GitHub Actions |
+| **Hosting** | Render, described in `render.yaml` |
 
 The reasons are in [Technology stack](architecture/tech-stack.md).
 
@@ -88,6 +90,16 @@ Sprint 5 makes sure nothing Settle accepts is lost, even if Settle crashes ([PR 
 
 The [operator console](design/operator-console.md) followed ([PR 52](https://github.com/DiMpho-20/settle/pull/52)): a desk for payments that need a person, and a failure lab that breaks the simulated bank.
 
+## Sprint 6 summary
+
+Sprint 6 breaks everything at random and compares the books afterwards ([PR 54](https://github.com/DiMpho-20/settle/pull/54)).
+
+- **Chaos runs:** both processes are killed and the network is cut while eight clients keep paying. All [eight published runs](design/chaos-testing.md#results) ended with both sides' books in agreement.
+- **Random step-by-step tests:** a failing sequence can be replayed exactly from its seed.
+- **Invariant checks from the command line:** against any Settle database, including a running one.
+
+The [deployment setup](deployment.md) was added alongside it ([PR 53](https://github.com/DiMpho-20/settle/pull/53)): an operator login, a token shared with the simulated bank, and a Render Blueprint.
+
 ## What comes next
 
-Random fault injection, then settlement and reconciliation. See the [roadmap](design/roadmap.md).
+Settlement and reconciliation. See the [roadmap](design/roadmap.md).

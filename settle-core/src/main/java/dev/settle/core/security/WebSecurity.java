@@ -1,0 +1,82 @@
+package dev.settle.core.security;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+
+/**
+ * One operator login guards everything except the health check, the login page and the
+ * participant callback (which has its own token). Browsers sign in with a form and get a
+ * session protected by a CSRF token; scripts such as {@code demo.sh} use HTTP Basic.
+ */
+@Configuration
+class WebSecurity {
+
+    static final String ROLE = "OPERATOR";
+
+    /** Requests made by the console's own JavaScript get a plain 401 instead of a redirect. */
+    private static final RequestMatcher CONSOLE_FETCH = request -> "fetch".equals(request.getHeader("X-Requested-With"));
+
+    private static final RequestMatcher BASIC_AUTH = request -> {
+        String header = request.getHeader("Authorization");
+        return header != null && header.regionMatches(true, 0, "Basic ", 0, 6);
+    };
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http, SecuritySettings settings) throws Exception {
+        if (!settings.enabled()) {
+            http.authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
+                    .csrf(csrf -> csrf.disable());
+            return http.build();
+        }
+        http.authorizeHttpRequests(requests -> requests
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
+                        .requestMatchers("/console/login.html", "/console/login.js", "/console/common.js", "/console/console.css",
+                                "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt").permitAll()
+                        // Checked by ParticipantAuthentication: banks have a token, not a login.
+                        .requestMatchers("/participants/**").permitAll()
+                        .anyRequest().hasRole(ROLE))
+                .formLogin(form -> form
+                        .loginPage("/console/login.html")
+                        .loginProcessingUrl("/login")
+                        .defaultSuccessUrl("/console/desk.html", false)
+                        .failureUrl("/console/login.html?error")
+                        .permitAll())
+                .logout(logout -> logout.logoutUrl("/logout").logoutSuccessUrl("/console/login.html?signed-out"))
+                .httpBasic(Customizer.withDefaults())
+                .exceptionHandling(errors -> errors
+                        .defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), CONSOLE_FETCH))
+                // The console reads the XSRF-TOKEN cookie and sends it back as a header. Scripts
+                // using Basic hold no session cookie, so there is nothing to forge.
+                .csrf(csrf -> csrf.spa()
+                        .ignoringRequestMatchers("/participants/**")
+                        .ignoringRequestMatchers(BASIC_AUTH));
+        return http.build();
+    }
+
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+    }
+
+    @Bean
+    UserDetailsService operators(SecuritySettings settings, PasswordEncoder encoder) {
+        if (!settings.enabled()) {
+            return new InMemoryUserDetailsManager();
+        }
+        return new InMemoryUserDetailsManager(User.withUsername(settings.operatorUsername())
+                .password(encoder.encode(settings.operatorPassword()))
+                .roles(ROLE)
+                .build());
+    }
+}

@@ -32,6 +32,7 @@ validation:
 nav:
   - Home: index.md
   - Setup Guide: setup.md
+  - Deployment: deployment.md
   - Architecture:
       - Overview: architecture/overview.md
       - Domain Model: architecture/domain-model.md
@@ -53,6 +54,7 @@ nav:
       - Failure Handling: design/failure-handling.md
       - Outbox: design/outbox.md
       - Operator Console: design/operator-console.md
+      - Chaos Testing: design/chaos-testing.md
   - Decisions:
       - Overview: adr/README.md
       - "0001 Record architecture decisions": adr/0001-record-architecture-decisions.md

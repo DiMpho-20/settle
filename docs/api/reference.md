@@ -4,7 +4,12 @@ This page documents every endpoint of Settle, and of the simulated bank it talks
 
 **Base URL (local):** `http://localhost:8080`
 
-**Authentication:** none yet. Settle is a simulator, and it must not be reachable from the internet while the operator and simulation endpoints are open.
+**Authentication:** off by default, for local use. When Settle is [deployed](../deployment.md#what-protects-the-public-deployment):
+
+- every endpoint needs the operator login, except the health check and the reports from other banks. Scripts send it with HTTP Basic;
+- a bank's report needs the `Settle-Participant-Token` header.
+
+Without them the answer is `401`, or the sign-in page for a browser.
 
 **Money:** amounts are decimal strings in major units, such as `"125.50"`, never JSON numbers.
 
@@ -28,6 +33,7 @@ Errors are RFC 9457 problem details, with content type `application/problem+json
 | `type` ends in | Status | Meaning |
 |---|---|---|
 | `invalid-request` | `400` | A header or field is missing or malformed |
+| `unauthorized` | `401` | A bank's report came without the right token |
 | `not-found` | `404` | No such payment, account, bank, event or report |
 | `idempotency-request-in-progress` | `409` | The first request with this key is still running. Try again after `Retry-After` seconds |
 | `repair-not-allowed` | `409` | The operator action would be unsafe or pointless. Nothing changed |
@@ -151,7 +157,7 @@ Called by a bank to say what happened to an instruction. Safe to repeat: a `mess
 | `CONFLICT` | It contradicts the payment's final outcome. Recorded for an operator |
 | `UNMATCHED` | Settle sent this bank no such instruction |
 
-**Errors:** `400` (invalid report), `404` (unknown bank)
+**Errors:** `400` (invalid report), `401` (missing or wrong token, when deployed), `404` (unknown bank)
 
 ---
 
@@ -310,6 +316,14 @@ The `payment`, and `events`: everything recorded about it, in order.
 
 **Errors:** `404`
 
+### `GET /session`
+
+Whether a login is required here, and who is signed in. Locally:
+
+```json
+{ "loginRequired": false, "user": null }
+```
+
 ### `GET /ops/invariants`
 
 Checks the whole database now. Healthy books answer:
@@ -380,7 +394,7 @@ What the bank's own books say. The balance is in cents.
 
 ## Simulated bank
 
-A separate application at `http://localhost:8090`.
+A separate application at `http://localhost:8090`. When a token is set, everything but its health check needs the `Settle-Participant-Token` header.
 
 | Method and path | Purpose |
 |---|---|

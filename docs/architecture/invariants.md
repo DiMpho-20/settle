@@ -30,7 +30,7 @@ Status: **draft for review**. Wording will tighten as each phase is designed.
 | ID | Invariant | Verified by |
 |---|---|---|
 | **V1 No stuck payments** | Every non-terminal payment reaches a terminal state within a bounded time after faults stop | Chaos runs end with a quiescence phase, then check no non-terminal payments older than the bound |
-| **V2 No lost messages** | Every outbox event is eventually delivered or dead-lettered; dead letters are visible to operators | Retry and dead-letter tests; under random failure in Phase 7 |
+| **V2 No lost messages** | Every outbox event is eventually delivered or dead-lettered; dead letters are visible to operators | Retry and dead-letter tests; chaos runs, in the same way as V1 |
 | **V3 Full reconciliation** | After a cycle is reconciled, every Settle record and every statement line is matched or raised as an exception | Reconciliation tests with injected mismatches |
 
 ## Observability requirement
@@ -43,6 +43,6 @@ The checker is a set of read-only SQL queries, one per invariant where possible,
 
 - after every integration and property test,
 - at the end of every chaos run,
-- on demand against a running system.
+- on demand against a running system, with `--check-invariants` ([how](../design/chaos-testing.md#checking-a-running-system)).
 
 A run passes only if every query returns zero rows.

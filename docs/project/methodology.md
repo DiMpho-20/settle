@@ -13,6 +13,8 @@ Settle is built in phases, and the phases are grouped into two-week sprints of a
 | 4 | Failure simulation | [50](https://github.com/DiMpho-20/settle/pull/50) | 22 December 2026 |
 | 5 | Outbox and reliable messaging | [51](https://github.com/DiMpho-20/settle/pull/51) | 22 December 2026 |
 | Operator console | Operator desk and failure lab | [52](https://github.com/DiMpho-20/settle/pull/52) | 22 December 2026 |
+| Deployment setup | Operator login, participant token and Render Blueprint | [53](https://github.com/DiMpho-20/settle/pull/53) | 22 December 2026 |
+| 6 | Invariant checks and chaos testing | [54](https://github.com/DiMpho-20/settle/pull/54) | 23 December 2026 |
 
 The backlog is in GitHub Issues: one epic per phase, and tasks with acceptance criteria for the sprints broken down so far.
 

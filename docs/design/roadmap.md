@@ -29,7 +29,7 @@ flowchart LR
 | **4. State machine and switch** | Off-us payments to well-behaved participants | Payment state machine with transition log; switch routing; one simulated bank process; pacs.008/002-like messages; clearing entries | Happy-path off-us payment clears end to end across processes; P3 and P4 tests pass | 25 |
 | **5. Failure simulation** | Correct behaviour when participants misbehave | Configurable behaviour profiles (timeout, delay, duplicate, reorder, reject, crash); `UNKNOWN` state; status enquiry; explicit reversals | Timeout-but-succeeded and timeout-never-arrived scenarios resolve correctly; no reversal without evidence | 30 |
 | **6. Reliable messaging** | Nothing committed is lost, nothing applied twice | Transactional outbox and relay with `SKIP LOCKED`; inbound message dedup; retries with backoff; dead-letter queue; audited manual repair | Crash-between-steps tests pass for M1, M2, P1; dead letters visible | 25 |
-| **7. Invariant checker and chaos** | Proof under random failure | SQL invariant checker (CLI and post-test hook); fault points inside Settle; Toxiproxy scenarios; jqwik stateful properties; seeded chaos runner; nightly CI job | Chaos runs with recorded seeds end with zero violations; results published in README | 30 |
+| **7. Invariant checker and chaos** | Proof under random failure | SQL invariant checker (CLI and post-test hook); fault points inside Settle; network faults; random step-by-step tests; seeded chaos runner; nightly CI job | Chaos runs with recorded seeds end with zero violations; results published in README | 30 |
 | **8. Settlement and reconciliation** | Prove independent records agree | Settlement cycles and cut-off; net positions and settlement entries; camt.053-like statements from simulators; matching rules with reasons; exception queue | S1–S3 and V3 tests pass, including cut-off boundaries and injected mismatches; reruns post nothing | 35 |
 | **9. Observability and load** | Make behaviour visible and measured | Correlation ids end to end; metrics; OpenTelemetry tracing; load tests | Honest throughput and latency numbers published with hardware details | 20 |
 | **10. Extensions** | Depth where interest leads | Multi-currency and FX; account partitioning with consistency analysis; rules-based limits/fraud engine; ~~minimal operator console~~ (built after Phase 6, see [ADR-0010](../adr/0010-operator-console-as-static-pages.md)) | Each scoped and approved separately | — |
@@ -46,7 +46,7 @@ flowchart LR
 | 6 | `sprint-6` | Phase 7 invariant checker and chaos | ~30 |
 | 7–8 | `sprint-7`, `sprint-8` | Phase 8 settlement and reconciliation, Phase 9 observability and load | ~55 |
 
-At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1–5 are merged.
+At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1–6 are merged.
 
 ## Why this order
 
