@@ -109,7 +109,7 @@ public class SettlementCycles implements ClearingCycles {
     /** Open cycles whose cut-off has passed, oldest first. */
     List<Long> due(Instant now) {
         return jdbc.sql("SELECT id FROM settlement_cycle WHERE status = 'OPEN' AND closes_at <= ? ORDER BY closes_at, id")
-                .param(Timestamp.from(now)).query(Long.class).list();
+                .param(Timestamp.from(now.truncatedTo(ChronoUnit.MICROS))).query(Long.class).list();
     }
 
     /** Waits for every payment that is still clearing into the cycle, then keeps others out. */

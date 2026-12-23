@@ -40,6 +40,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+/**
+ * Never calls {@code settleDue()}: with the clock in the future it would also settle the cycle that
+ * the other tests sharing this database clear into. {@code SettlementEndToEndTest} covers it.
+ */
 @IntegrationTest
 @Import(ClearedPayments.class)
 class SettlementTest {
@@ -143,7 +147,8 @@ class SettlementTest {
         long entries = settlementEntries(cycle);
 
         assertThat(settlement.settle(cycle)).contains(first);
-        settlement.settleDue();
+        assertThat(settlement.settle(cycle)).contains(first);
+        assertThat(cycles.due(clock.instant())).doesNotContain(cycle);
 
         assertThat(entries).isEqualTo(1);
         assertThat(settlementEntries(cycle)).isEqualTo(1);
@@ -245,7 +250,8 @@ class SettlementTest {
         assertThat(payments.state(payment.id())).isEqualTo(PaymentState.CLEARED);
         assertThat(owed(bank)).isEqualTo(500);
 
-        settlement.settleDue();
+        assertThat(cycles.due(clock.instant())).as("the next run finds it").contains(cycle);
+        settlement.settle(cycle);
         assertThat(payments.state(payment.id())).isEqualTo(PaymentState.SETTLED);
         assertThat(settlementEntries(cycle)).isEqualTo(1);
     }
@@ -255,9 +261,11 @@ class SettlementTest {
         long cycle = payments.cycleOf(payments.cleared(currency, bank, 500));
         clock.freezeAt(CUT_OFF.minusNanos(1));
 
-        settlement.settleDue();
-        assertThat(cycles.find(cycle).orElseThrow().settled()).isFalse();
+        assertThat(cycles.due(clock.instant())).doesNotContain(cycle);
         assertThatThrownBy(() -> settlement.settle(cycle)).hasMessageContaining("is open until");
+
+        clock.freezeAt(CUT_OFF);
+        assertThat(cycles.due(clock.instant())).contains(cycle);
     }
 
     @Test
