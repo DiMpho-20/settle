@@ -94,8 +94,8 @@
     </dependencies>
 
     <properties>
-        <!-- Benchmarks are slow and their numbers depend on the machine; run them explicitly. -->
-        <surefire.excludedGroups>benchmark</surefire.excludedGroups>
+        <!-- Benchmarks and chaos runs are slow; run them explicitly with -Pbenchmark or -Pchaos. -->
+        <surefire.excludedGroups>benchmark,chaos</surefire.excludedGroups>
         <surefire.groups></surefire.groups>
     </properties>
 
@@ -122,6 +122,13 @@
             <properties>
                 <surefire.excludedGroups></surefire.excludedGroups>
                 <surefire.groups>benchmark</surefire.groups>
+            </properties>
+        </profile>
+        <profile>
+            <id>chaos</id>
+            <properties>
+                <surefire.excludedGroups></surefire.excludedGroups>
+                <surefire.groups>chaos</surefire.groups>
             </properties>
         </profile>
     </profiles>

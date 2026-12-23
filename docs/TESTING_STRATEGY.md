@@ -18,9 +18,9 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 | Integration | Repositories, constraints and triggers, ledger posting, outbox writes, migrations | Testcontainers PostgreSQL | Every push |
 | API | HTTP contracts, idempotency headers, error responses | Spring MockMvc / HTTP client against a running app | Every push |
 | Concurrency | Many threads posting to the same hot accounts; concurrent duplicate requests; deadlock and serialization-failure retries | `ExecutorService`, `CountDownLatch`, Testcontainers | Every push |
-| State machine / property | Random sequences of commands and participant responses (including duplicates and reordering) checked against a simple model | jqwik (stateful properties) | Every push (bounded tries); longer nightly |
+| State machine / property | Random sequences of commands and participant responses (including duplicates and reordering) checked against a simple model | Seeded `Random`, checked against a model or an honest bank | Every push |
 | Contract | Message shapes exchanged with simulated banks | JSON schema tests | Every push |
-| Chaos / fault injection | Crashes between steps, killed simulator processes, dropped DB connections, network latency and partitions | Fault-injection hooks, Toxiproxy, Docker Compose | Nightly and on demand |
+| Chaos / fault injection | Crashes between steps, killed simulator processes, dropped DB connections, network latency and partitions | Fault points, real processes, a proxy that breaks connections | Two short runs on every push; ten longer ones nightly |
 | Reconciliation | Statements with missing, extra, duplicated and mismatched lines | Generated statements | Every push |
 | Regression | A test for every bug found, named after the issue | JUnit | Every push |
 | Load | Throughput and latency percentiles under concurrent load | Gatling or k6 (decided in Phase 9) | On demand; results published with hardware |
@@ -33,13 +33,9 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 
 Business steps call named **fault points** (`FaultPoints`, for example `AFTER_ACCEPT_COMMIT`). In production they do nothing. In tests, `SimulatedCrashes` makes one stop its thread with an error that no application code handles, so open transactions roll back and nothing later runs, as in a crash. This makes "crash between step A and step B" a precise, repeatable test rather than a hope.
 
-## Chaos run methodology
+## Chaos runs
 
-1. Start PostgreSQL, Settle and simulated banks with a scenario file (seed, participant behaviours, fault schedule).
-2. Drive a randomised workload of payments for a fixed period while faults fire.
-3. Stop faults and let the system quiesce for a bounded time.
-4. Run the invariant checker. Record seed, scenario, counts, violations and duration.
-5. Publish the summary in the README evidence section.
+Settle and the simulated bank run as separate processes while a seeded schedule kills them, breaks their connections and makes the bank misbehave under a steady stream of payments. Afterwards the invariants, what clients were told and what the bank credited must agree. Method, options and limits: [chaos-testing.md](design/chaos-testing.md).
 
 ## Required failure scenarios
 
@@ -88,10 +84,11 @@ Maintained here as tests are written. Every row must link at least one test befo
 | P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest` |
 | P3 | `PaymentStateTest`, `MessageOrderPropertyTest` (random event orders against a model), `InvariantCheckerTest` (illegal, missing and inconsistent transitions); checker runs after every integration test |
 | P4 | `StatusReportTest`, `EndToEndTest` (settle-core and the simulator over HTTP), `InvariantCheckerTest` (state vs entries, entry amounts, orphan entries); checker runs after every integration test |
-| P5 | `UnknownOutcomeTest`, `MessageOrderPropertyTest`, `FailureScenariosTest`, `DeliveryRetryTest` (operator decisions), `InvariantCheckerTest`; checker runs after every integration test |
+| P5 | `UnknownOutcomeTest`, `PaymentLifecyclePropertyTest`, `MessageOrderPropertyTest`, `FailureScenariosTest`, `DeliveryRetryTest` (operator decisions), `InvariantCheckerTest`; checker runs after every integration test |
 | M2 | `StatusReportTest` (each inbound report applied at most once, by message id), `CrashBetweenStepsTest`, `InvariantCheckerTest`, `SimulatedBankHttpTest` (participant side) |
 | M1 | `CrashBetweenStepsTest`, `DeliveryRetryTest` (database refuses an accepted payment without an event), `InvariantCheckerTest`; checker runs after every integration test |
+| All of the above together | `ChaosTest` |
 | S1–S3, V3 | Phase 8 |
-| V1 | `FailureScenariosTest` (payments reach a final state once the bank recovers); random faults in Phase 7 |
-| V2 | `DeliveryRetryTest` (every event ends delivered or as a dead letter operators can see); random faults in Phase 7 |
+| V1 | `FailureScenariosTest` (payments reach a final state once the bank recovers), `PaymentLifecyclePropertyTest`, `ChaosTest` |
+| V2 | `DeliveryRetryTest` (every event ends delivered or as a dead letter operators can see), `PaymentLifecyclePropertyTest`, `ChaosTest` |
 | O1 | Phase 9 |

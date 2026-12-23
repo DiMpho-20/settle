@@ -17,6 +17,16 @@ import org.springframework.web.client.RestClient;
  */
 public final class SimulatedBankProcess implements AutoCloseable {
 
+    /** What settle-core brings to the shared classpath that the bank does not have: a database and a login. */
+    public static final String NOT_FOR_THE_BANK = String.join(",",
+            "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
+            "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration",
+            "org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration",
+            "org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration",
+            "org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration",
+            "org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterAutoConfiguration",
+            "org.springframework.boot.security.autoconfigure.actuate.web.servlet.ManagementWebSecurityAutoConfiguration");
+
     private final String code;
     private final List<String> accounts;
     private final Path journal;
@@ -35,15 +45,7 @@ public final class SimulatedBankProcess implements AutoCloseable {
                 .properties(Map.of(
                         // Ignore settle-core's application.yaml, which is on the same classpath.
                         "spring.config.name", "simulator-e2e",
-                        "spring.autoconfigure.exclude",
-                        "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
-                                + "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration,"
-                                // settle-core's login is on this classpath too; the bank has none.
-                                + "org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration,"
-                                + "org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration,"
-                                + "org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration,"
-                                + "org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterAutoConfiguration,"
-                                + "org.springframework.boot.security.autoconfigure.actuate.web.servlet.ManagementWebSecurityAutoConfiguration",
+                        "spring.autoconfigure.exclude", NOT_FOR_THE_BANK,
                         "server.port", "0",
                         "server.shutdown", "immediate",
                         "sim.bank-code", code,

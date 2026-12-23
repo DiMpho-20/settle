@@ -65,12 +65,13 @@ Simulated banks run as **separate processes** because failure between processes 
 - Off-us payments run end to end against a separate simulated bank over HTTP: accepted payments clear, rejected ones are reversed back to the payer, and a status report delivered ten times at once is applied once. After every test the checker confirms each payment's state matches its ledger entries (P1, P4).
 - Settle is stopped between every two steps of sending an instruction and of applying a report. Each time nothing is lost and the money moves once (M1, M2, P1).
 - Twelve failure scenarios run Settle against a misbehaving bank and compare both sides' books: lost instructions, lost answers, late arrivals, duplicate, reordered and contradictory reports, and a bank that crashes before or after crediting. Each payment ends in one correct outcome, and no timeout causes a refund (P5).
+- [Chaos runs](docs/design/chaos-testing.md#results): in eight minutes of random faults, Settle was killed 50 times, the bank 55 times, and connections were cut, refused or slowed 198 times, while clients made 8,646 payments. Every payment ended once, every balance added up, and the bank had credited exactly what Settle cleared. Seeds are published so the runs can be repeated.
 
-This section will grow to hold the invariant test results, chaos run summaries (with seeds) and load test numbers (with the hardware they ran on) as each phase lands.
+Load test numbers will follow with Phase 9.
 
 ## Status
 
-**Sprint 5: Settle itself crashes, and nothing accepted is lost.** Working today:
+**Sprint 6: everything fails at random, and the books still agree.** Working today:
 
 - A double-entry ledger with database-enforced invariants (balanced, single-currency, append-only entries; overdraft floors) and provable cached balances.
 - Safe concurrent transfers on hot accounts using ordered row locks, with automatic retries of deadlocks and serialization failures.
@@ -81,9 +82,10 @@ This section will grow to hold the invariant test results, chaos run summaries (
 - A simulated participant bank that runs as its own service and loses, delays, duplicates, reorders, rejects, contradicts or crashes on request.
 - Operator endpoints for unresolved payments, dead letters and contradictory reports, with a few safe repair actions that record who did what and why.
 - An operator console in the browser: a desk for payments that need a person, and a failure lab that breaks the simulated bank and compares both sides' books.
-- An invariant checker that runs after every integration test, covering the ledger and payment lifecycle.
+- An invariant checker that runs after every integration test and chaos run, and from the command line against any Settle database (`--check-invariants`).
+- Seeded chaos runs that kill both processes and break the network while clients keep paying, on every push and every night.
 
-Not there yet: random fault injection (Phase 7), and settlement and reconciliation (Phase 8). Operator endpoints have no authentication. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/ROADMAP.md).
+Not there yet: settlement and reconciliation (Phase 8). The operator login is off unless it is switched on, as the deployment does. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/ROADMAP.md).
 
 ## Documentation
 
@@ -120,7 +122,8 @@ With the stack running, `./scripts/demo.sh` creates synthetic accounts, makes a 
 
 Open http://localhost:8080 for the [operator console](docs/design/operator-console.md). Start in the failure lab: choose a failure, watch the messages, and see whether the money moved once.
 
-Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`. The concurrency benchmark runs with `./mvnw -pl settle-core test -Pbenchmark`.
+Chaos runs start with `./mvnw -pl settle-core -am test -Pchaos` ([options](docs/design/chaos-testing.md#a-chaos-run)). Property tests print their seed; replay one with `./mvnw verify -Dsettle.seed=<seed>`. The concurrency benchmark runs with `./mvnw -pl settle-core test -Pbenchmark`.
+
 
 ## Deployment
 
