@@ -23,7 +23,7 @@ These are Render's free-tier rules as of December 2026, and how Settle copes wit
 | Free web services can't receive private-network traffic | Settle and the bank must call each other over their public `https://…onrender.com` URLs | Every bank endpoint except `/actuator/health` needs the shared `Settle-Participant-Token`, and Settle sends it on every call |
 | 750 free instance hours a month for the whole workspace, and sleeping doesn't count | Two services awake all the time would need about 1,460 hours | They only run while someone uses the demo, so this is fine for occasional use |
 | A free Postgres database **expires 30 days after creation**, and is deleted after a further 14-day grace period. Only one free database per workspace, 1 GB, no backups | The demo's data disappears after about 6 weeks | Before day 30, either upgrade the database to the paid `0.1c-256mb` plan ($6/month, keeps the data) or delete it and apply the Blueprint again for a fresh, empty demo |
-| No persistent disks | The bank's books are in memory and reset when it sleeps or restarts | Settle's own records are in PostgreSQL and are kept. Crash-and-recover demos with the bank's journal are for Docker Compose |
+| No persistent disks | The bank's books are in memory and reset when it sleeps or restarts | Settle's own records are in PostgreSQL and are kept. Crash-and-recover demos with the bank's journal are for Docker Compose. A bank that forgot its books also sends statements without those payments, so reconciliation reports them as `MISSING_FROM_STATEMENT` |
 
 ## What protects the public deployment
 

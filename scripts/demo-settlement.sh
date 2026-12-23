@@ -20,11 +20,11 @@ pay() { # pay <amount> : prints the payment id
     | json_field id
 }
 
-wait_for_state() { # wait_for_state <payment id> <state>
+wait_for_state() { # wait_for_state <payment id> <state> : SETTLED also ends a wait for CLEARED
   local state
   for _ in $(seq 1 180); do
     state=$(curl -fsS "$BASE/payments/$1" | json_field state)
-    if [ "$state" = "$2" ]; then echo "   $(date +%T) $1 is $state"; return; fi
+    if [ "$state" = "$2" ] || [ "$state" = SETTLED ]; then echo "   $(date +%T) $1 is $state"; return; fi
     sleep 0.5
   done
   echo "   $1 is still $state. Was the stack started with SETTLE_CYCLE_LENGTH=20s?"

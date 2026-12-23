@@ -80,10 +80,11 @@ Instructions Settle gave up on, and the actions operators can take, are in [outb
 | `reorderReports` | The `PDNG` report arrives after the final one |
 | `contradictReport` | A second report claims the opposite outcome |
 | `enquiriesUnavailable` | Enquiries get `503` |
+| `statementFault` | Statements are wrong or unavailable ([settlement](settlement.md#trying-it)) |
 
 The faults affect the network and the process, never the bank's books. With `SIM_JOURNAL` set, the bank writes every instruction and decision to a file before acting on it and recovers from that file after a crash. Compose does this.
 
 ## Limits
 
-- **The rule trusts the bank to honour expiry** and assumes clocks within the margin. A bank that breaks either can cause a double payment, which would surface as a conflicting report and, from Phase 8, in reconciliation.
+- **The rule trusts the bank to honour expiry** and assumes clocks within the margin. A bank that breaks either can cause a double payment, which surfaces as a conflicting report and in [reconciliation](settlement.md#matching).
 - Instructions sent before migration V10 have no expiry, so "never received" never reverses them.
