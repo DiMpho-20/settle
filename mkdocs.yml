@@ -56,6 +56,8 @@ nav:
       - Settlement and Reconciliation: design/settlement.md
       - Operator Console: design/operator-console.md
       - Chaos Testing: design/chaos-testing.md
+      - Observability: design/observability.md
+      - Load Testing: design/load-testing.md
   - Decisions:
       - Overview: adr/README.md
       - "0001 Record architecture decisions": adr/0001-record-architecture-decisions.md
@@ -69,3 +71,4 @@ nav:
       - "0009 Refund an unacknowledged payment only on evidence, using instruction expiry": adr/0009-refund-only-on-evidence.md
       - "0010 Operator console as static pages served by Settle": adr/0010-operator-console-as-static-pages.md
       - "0011 Payments join their settlement cycle when they clear": adr/0011-payments-join-their-settlement-cycle-when-they-clear.md
+      - "0012 The trace context is stored with the payment": adr/0012-trace-context-stored-with-the-payment.md

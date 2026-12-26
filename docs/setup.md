@@ -52,6 +52,12 @@ SETTLE_CYCLE_LENGTH=20s docker compose up --build
 ./scripts/demo-settlement.sh    # in a second terminal
 ```
 
+To see metrics, traces and a dashboard as well, start the stack with a second file. Addresses and explanations are in [Observability](design/observability.md):
+
+```bash
+docker compose -f compose.yaml -f compose.observability.yaml up --build
+```
+
 You can also break the bank yourself in the [failure lab](http://localhost:8080/console/lab.html).
 
 ## Running the tests
@@ -101,6 +107,7 @@ SELECT payment_id, from_state, to_state, cause FROM payment_transition ORDER BY 
 | `SETTLE_PORT` | `8080` | Settle |
 | `SETTLE_DB_PORT` | `5433` | PostgreSQL. Not 5432, so that it does not clash with one already installed |
 | `SIM_BANK_A_PORT` | `8090` | Simulated Bank A |
+| `GRAFANA_PORT`, `JAEGER_PORT`, `PROMETHEUS_PORT` | `3000`, `16686`, `9090` | The [observability](design/observability.md) stack |
 
 ```bash
 SETTLE_DB_PORT=55432 SETTLE_PORT=8081 docker compose up --build
@@ -118,6 +125,9 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh
 | `SETTLE_INSTRUCTION_LIFETIME` | `20s` | How long an instruction may be processed after it is created |
 | `SETTLE_REPORT_DEADLINE` | `30s` | How long to wait for a report before asking |
 | `SETTLE_CYCLE_LENGTH` | empty | Settle every so often, for example `20s`, instead of daily at 17:00 Johannesburg time. For demonstrations |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | Where to send traces, for example `http://localhost:4318`. Empty means nowhere. The simulated bank has it too |
+| `SETTLE_TRACE_SAMPLING` | `1.0` | Share of payments traced. The simulated bank has it too |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` | empty | `ecs` writes logs as JSON. The simulated bank has it too |
 
 The login and token used online are off by default. They are in the [deployment configuration](deployment.md#configuration-reference). The remaining settings, for retries and enquiries, are commented in `settle-core/src/main/resources/application.yaml`.
 

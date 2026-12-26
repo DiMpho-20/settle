@@ -23,7 +23,7 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 | Chaos / fault injection | Crashes between steps, killed simulator processes, dropped DB connections, network latency and partitions | Fault points, real processes, a proxy that breaks connections | Two short runs on every push; ten longer ones nightly |
 | Reconciliation | Statements with missing, extra, duplicated and mismatched lines | Generated statements | Every push |
 | Regression | A test for every bug found, named after the issue | JUnit | Every push |
-| Load | Throughput and latency percentiles under concurrent load | Gatling or k6 (decided in Phase 9) | On demand; results published with hardware |
+| Load | Throughput and latency percentiles under concurrent load | k6 ([method and results](../design/load-testing.md)) | On demand; results published with hardware |
 
 ## Failure scenarios with a real participant
 
@@ -97,4 +97,4 @@ Maintained here as tests are written. Every row must link at least one test befo
 | V3 | `StatementMatcherTest` (random damage to a correct statement is found exactly), `ReconciliationTest`, `SettlementEndToEndTest` (the bank's own statements over HTTP), `InvariantCheckerTest`, `ChaosTest` |
 | V1 | `FailureScenariosTest` (payments reach a final state once the bank recovers), `PaymentLifecyclePropertyTest`, `ChaosTest` |
 | V2 | `DeliveryRetryTest` (every event ends delivered or as a dead letter operators can see), `PaymentLifecyclePropertyTest`, `ChaosTest` |
-| O1 | Phase 9 |
+| O1 | `TraceabilityTest` (every log line about a payment, in both applications, carries its correlation id, and all its spans are one trace, also when another process takes over after a crash) |

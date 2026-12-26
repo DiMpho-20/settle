@@ -55,7 +55,8 @@ A rejected payment is still a payment: it is stored, has an id, and is returned 
   "currency": "ZAR",
   "reference": "invoice 1001",
   "rejectionReason": null,
-  "createdAt": "2027-01-05T09:30:00Z"
+  "createdAt": "2027-01-05T09:30:00Z",
+  "correlationId": "order-4711"
 }
 ```
 

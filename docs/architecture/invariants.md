@@ -2,7 +2,7 @@
 
 This is Settle's correctness contract. Each invariant has an identifier, a precise statement, where it is enforced and how it is verified. Every invariant must have at least one test that **fails against a naive implementation** and passes against Settle.
 
-Status: all implemented except O1, which is part of Phase 9.
+Status: all implemented.
 
 ## Safety invariants (must hold at every committed state)
 
@@ -35,7 +35,7 @@ Status: all implemented except O1, which is part of Phase 9.
 
 ## Observability requirement
 
-**O1 Traceability**: for any payment id, its transitions, attempts, inbound messages, outbox events and journal entries can be retrieved, and every log line about it carries its correlation id.
+**O1 Traceability**: for any payment id, its transitions, attempts, inbound messages, outbox events and journal entries can be retrieved, and every log line about it carries its correlation id. How: [Observability](../design/observability.md).
 
 ## The invariant checker
 

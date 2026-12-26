@@ -54,6 +54,7 @@ Submits a payment, at most once per key. The full contract is in [Payments API a
 | Header | Required | Notes |
 |---|---|---|
 | `Idempotency-Key` | Yes | 1 to 255 printable ASCII characters without spaces. A UUID is a good choice |
+| `Correlation-Id` | No | Finds the payment's log lines later. 1 to 64 letters, digits, dots, dashes or underscores; otherwise Settle makes one up. Every response of Settle returns one |
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -77,7 +78,8 @@ Submits a payment, at most once per key. The full contract is in [Payments API a
   "currency": "ZAR",
   "reference": "invoice 1001",
   "rejectionReason": null,
-  "createdAt": "2026-12-22T14:24:28.679614Z"
+  "createdAt": "2026-12-22T14:24:28.679614Z",
+  "correlationId": "order-4711"
 }
 ```
 
@@ -497,3 +499,7 @@ A separate application at `http://localhost:8090`. When a token is set, everythi
 ### `GET /actuator/health`
 
 On both applications. `status` is `UP` when it is healthy.
+
+### `GET /actuator/prometheus`
+
+On both applications. Every metric in Prometheus format; Settle's own are listed in [Observability](../design/observability.md#metrics).

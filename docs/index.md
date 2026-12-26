@@ -24,7 +24,7 @@ The pages are grouped by subject, one folder per group.
 | **API** | [API reference](api/reference.md): every endpoint of Settle and of the simulated bank |
 | **Testing** | [Strategy](testing/strategy.md): test layers, failure scenarios and the invariant-to-test mapping; [Quickstart](testing/quickstart.md): what to do when adding a feature |
 | **Project** | [Overview](project/overview.md): problem, objectives and scope; [Methodology](project/methodology.md): how the work is planned, reviewed and recorded |
-| **Design** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Chaos testing](design/chaos-testing.md); [Settlement and reconciliation](design/settlement.md) |
+| **Design** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Chaos testing](design/chaos-testing.md); [Settlement and reconciliation](design/settlement.md); [Observability](design/observability.md); [Load testing](design/load-testing.md) |
 | **Decisions** | [Architecture decision records](adr/README.md): each decision, its alternatives and its cost |
 
 ## Technology overview
@@ -37,6 +37,7 @@ The pages are grouped by subject, one folder per group.
 | **Messaging** | Transactional outbox in PostgreSQL; HTTP and JSON between banks |
 | **Operator console** | Plain HTML, CSS and JavaScript, served by Settle |
 | **Testing** | JUnit 6, AssertJ, Testcontainers, ArchUnit |
+| **Observability** | Micrometer, Prometheus and Grafana; OpenTelemetry and Jaeger; k6 for load |
 | **Build and CI** | Maven with three modules, Docker Compose, GitHub Actions |
 | **Hosting** | Render, described in `render.yaml` |
 
@@ -109,6 +110,15 @@ Sprint 7 pays the other banks once a day and checks their statements against Set
 - **Reconciliation:** each line of a bank's statement is matched with a payment, or raised as an exception with a reason.
 - **Exceptions for a person:** closing one records who and why, and never changes the ledger.
 
+## Sprint 8 summary
+
+Sprint 8 makes Settle's behaviour visible and measures it.
+
+- **Correlation ids:** one id finds every log line about a payment, in Settle and at the bank.
+- **Traces that survive a crash:** a payment is one trace, even when a restarted Settle finishes it.
+- **Metrics and a dashboard:** what is in flight, what is stuck and what needs a person.
+- **Load tests:** [throughput and latency](design/load-testing.md) of three workloads, with the books checked afterwards.
+
 ## What comes next
 
-Observability and load testing (Phase 9, Sprint 8), which has not started. See the [roadmap](design/roadmap.md).
+Sprint 8 is the last one planned. The [roadmap](design/roadmap.md) lists what was left out on purpose.

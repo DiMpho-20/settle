@@ -15,5 +15,6 @@ Each ADR records one significant decision: its context, the decision, the altern
 | [0009](0009-refund-only-on-evidence.md) | Refund an unacknowledged payment only on evidence, using instruction expiry | Accepted |
 | [0010](0010-operator-console-as-static-pages.md) | Operator console as static pages served by Settle | Accepted |
 | [0011](0011-payments-join-their-settlement-cycle-when-they-clear.md) | Payments join their settlement cycle when they clear | Accepted |
+| [0012](0012-trace-context-stored-with-the-payment.md) | The trace context is stored with the payment | Proposed |
 
 "Proposed" ADRs become "Accepted" once reviewed. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.
