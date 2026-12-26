@@ -19,12 +19,15 @@ class PaymentOutcomes {
     private final InternalAccounts internalAccounts;
     private final Ledger ledger;
     private final ClearingCycles cycles;
+    private final PaymentMetrics metrics;
 
-    PaymentOutcomes(PaymentRepository payments, InternalAccounts internalAccounts, Ledger ledger, ClearingCycles cycles) {
+    PaymentOutcomes(PaymentRepository payments, InternalAccounts internalAccounts, Ledger ledger, ClearingCycles cycles,
+                    PaymentMetrics metrics) {
         this.payments = payments;
         this.internalAccounts = internalAccounts;
         this.ledger = ledger;
         this.cycles = cycles;
+        this.metrics = metrics;
     }
 
     /** The beneficiary was credited: what was in transit is now owed to their bank, until settlement. */
@@ -40,6 +43,7 @@ class PaymentOutcomes {
                 .credit(internalAccounts.dueTo(participantCode, currency), payment.amount().minorUnits())
                 .build());
         movedOrFail(payment, payments.clear(payment.id(), payment.state(), cause, entry, clearing));
+        metrics.decided(payment, PaymentState.CLEARED);
         return PaymentState.CLEARED;
     }
 
@@ -57,6 +61,7 @@ class PaymentOutcomes {
         payments.insertReversal(payment.id(), payment.journalEntryId(), entry, reason);
         movedOrFail(payment, payments.transition(payment.id(), payment.state(), PaymentState.REVERSED, cause, entry,
                 reasonCode));
+        metrics.decided(payment, PaymentState.REVERSED);
         return PaymentState.REVERSED;
     }
 

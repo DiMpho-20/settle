@@ -1,8 +1,12 @@
 package dev.settle.core.paymentswitch;
 
 import dev.settle.messages.BankStatement;
+import dev.settle.messages.CorrelationId;
 import dev.settle.messages.InstructionNotReceived;
 import dev.settle.messages.PaymentStatusReport;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.observation.transport.RequestReplySenderContext;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -12,6 +16,7 @@ import java.net.http.HttpTimeoutException;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.UUID;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -31,27 +36,29 @@ public class ParticipantClient {
     private final SwitchProperties properties;
     private final JsonMapper json;
     private final String token;
+    private final ObservationRegistry observations;
 
     public ParticipantClient(SwitchProperties properties, JsonMapper json,
-                             @Value("${settle.security.participant-token:}") String token) {
+                             @Value("${settle.security.participant-token:}") String token,
+                             ObservationRegistry observations) {
         this.properties = properties;
         this.json = json;
         this.token = token == null ? "" : token;
+        this.observations = observations;
         this.http = HttpClient.newBuilder().connectTimeout(properties.requestTimeout()).build();
     }
 
     /** Calls the participant's health check. Used only to keep a sleeping free-tier host awake. */
     public boolean ping(Participant participant) {
-        Exchange exchange = exchange(request(participant, "/actuator/health").GET().build());
+        Exchange exchange = exchange("ping", participant, request(participant, "/actuator/health").GET());
         return exchange.failure() == Failure.NONE && exchange.status() != null && exchange.status() / 100 == 2;
     }
 
     /** Sends an instruction. Only a 2xx says anything certain: the participant has it. */
     public DeliveryResult send(Participant participant, UUID messageId, String payload) {
-        Exchange exchange = exchange(request(participant, "/instructions")
+        Exchange exchange = exchange("instruction", participant, request(participant, "/instructions")
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(payload))
-                .build());
+                .POST(HttpRequest.BodyPublishers.ofString(payload)));
         DeliveryResult.Outcome outcome = switch (exchange.failure()) {
             case TIMEOUT -> DeliveryResult.Outcome.TIMEOUT;
             case CONNECTION -> DeliveryResult.Outcome.CONNECTION_ERROR;
@@ -63,7 +70,7 @@ public class ParticipantClient {
 
     /** Asks what happened to an instruction. */
     public EnquiryResult enquire(Participant participant, UUID messageId) {
-        Exchange exchange = exchange(request(participant, "/instructions/" + messageId).GET().build());
+        Exchange exchange = exchange("enquiry", participant, request(participant, "/instructions/" + messageId).GET());
         return switch (exchange.failure()) {
             case TIMEOUT -> unanswered(messageId, EnquiryResult.Outcome.TIMEOUT, exchange);
             case CONNECTION -> unanswered(messageId, EnquiryResult.Outcome.CONNECTION_ERROR, exchange);
@@ -80,8 +87,8 @@ public class ParticipantClient {
      * parsed here; whether it is what was asked for is for the caller to check.
      */
     public StatementResult statement(Participant participant, Currency currency, Instant from, Instant to) {
-        Exchange exchange = exchange(request(participant,
-                "/statements?currency=" + currency + "&from=" + from + "&to=" + to).GET().build());
+        Exchange exchange = exchange("statement", participant, request(participant,
+                "/statements?currency=" + currency + "&from=" + from + "&to=" + to).GET());
         if (exchange.failure() != Failure.NONE) {
             return StatementResult.none(exchange.failure() == Failure.TIMEOUT ? "no answer in time" : exchange.text());
         }
@@ -133,6 +140,28 @@ public class ParticipantClient {
 
     /** {@code text} is the response body, or a description of the failure. */
     private record Exchange(Failure failure, Integer status, long durationMs, String text) {}
+
+    /** Makes the call as a step of the current trace, which the participant can continue. */
+    private Exchange exchange(String operation, Participant participant, HttpRequest.Builder request) {
+        String correlationId = MDC.get(CorrelationId.LOG_KEY);
+        if (correlationId != null) {
+            request.header(CorrelationId.HEADER, correlationId);
+        }
+        var context = new RequestReplySenderContext<HttpRequest.Builder, Exchange>(HttpRequest.Builder::setHeader);
+        context.setCarrier(request);
+        context.setRemoteServiceName(participant.code());
+        Observation call = Observation.createNotStarted("settle.participant.call", () -> context, observations)
+                .contextualName(operation + " to " + participant.code())
+                .lowCardinalityKeyValue("operation", operation)
+                .lowCardinalityKeyValue("bank", participant.code());
+        return call.observe(() -> {
+            Exchange exchange = exchange(request.build());
+            context.setResponse(exchange);
+            call.lowCardinalityKeyValue("result", exchange.failure() == Failure.NONE
+                    ? "HTTP_" + exchange.status() : exchange.failure().name());
+            return exchange;
+        });
+    }
 
     private Exchange exchange(HttpRequest request) {
         long start = System.nanoTime();

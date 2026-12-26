@@ -26,7 +26,24 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+  tracing:
+    sampling:
+      probability: ${SETTLE_TRACE_SAMPLING:1.0}   # share of payments traced, once OTEL_EXPORTER_OTLP_ENDPOINT is set
+  observations:
+    enable:
+      # Internal steps that would outnumber the payments.
+      spring.security: false
+      tasks.scheduled: false
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+logging:
+  pattern:
+    # Which payment, and which trace. JSON logs (LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs) have both as fields.
+    correlation: "[%X{correlationId:-}] [%X{traceId:-}] "
 
 settle:
   security:

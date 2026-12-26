@@ -64,7 +64,8 @@ class OperatorLoginTest {
     @Test
     void everyOtherEndpointNeedsTheLogin() throws Exception {
         for (String path : new String[] {"/payments/" + UUID.randomUUID(), "/accounts/1", "/ops/dead-letters",
-                "/sim/banks/SIMA/accounts/B-100", "/swagger-ui.html", "/v3/api-docs", "/session"}) {
+                "/sim/banks/SIMA/accounts/B-100", "/swagger-ui.html", "/v3/api-docs", "/session",
+                "/actuator/prometheus"}) {
             assertThat(send(request(path).header("X-Requested-With", "fetch").GET()).statusCode())
                     .as(path).isEqualTo(401);
         }

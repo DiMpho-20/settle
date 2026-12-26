@@ -3,6 +3,7 @@ package dev.settle.core.paymentswitch;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.observation.ObservationRegistry;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.time.Duration;
@@ -31,7 +32,7 @@ class ParticipantTokenTest {
             Participant participant = new Participant("SIMA", "Bank",
                     URI.create("http://localhost:" + bank.getAddress().getPort()));
             var client = new ParticipantClient(new SwitchProperties("SETTLE", List.of(), Duration.ofSeconds(2)),
-                    JsonMapper.builder().build(), "bank-secret");
+                    JsonMapper.builder().build(), "bank-secret", ObservationRegistry.NOOP);
 
             assertThat(client.ping(participant)).isTrue();
             client.send(participant, UUID.randomUUID(), "{}");
@@ -56,7 +57,7 @@ class ParticipantTokenTest {
             Participant participant = new Participant("SIMA", "Bank",
                     URI.create("http://localhost:" + bank.getAddress().getPort()));
             new ParticipantClient(new SwitchProperties("SETTLE", List.of(), Duration.ofSeconds(2)),
-                    JsonMapper.builder().build(), "").ping(participant);
+                    JsonMapper.builder().build(), "", ObservationRegistry.NOOP).ping(participant);
             assertThat(seen).containsExactly("null");
         } finally {
             bank.stop(0);

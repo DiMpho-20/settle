@@ -2,6 +2,7 @@ package dev.settle.core.payments;
 
 import dev.settle.core.db.TransactionRunner;
 import dev.settle.core.faults.FaultPoints;
+import dev.settle.core.observability.PaymentContext;
 import dev.settle.core.paymentswitch.InboundMessageLog;
 import dev.settle.core.paymentswitch.InboundMessageLog.Outcome;
 import dev.settle.core.paymentswitch.InstructionLog;
@@ -51,11 +52,13 @@ public class StatusReportHandler {
     private final TransactionRunner tx;
     private final ResolutionProperties resolution;
     private final FaultPoints faults;
+    private final PaymentContext context;
+    private final PaymentMetrics metrics;
     private final Clock clock;
 
     StatusReportHandler(PaymentRepository payments, InstructionLog instructions, InboundMessageLog inbound,
                         PaymentOutcomes outcomes, TransactionRunner tx, ResolutionProperties resolution,
-                        FaultPoints faults, Clock clock) {
+                        FaultPoints faults, PaymentContext context, PaymentMetrics metrics, Clock clock) {
         this.payments = payments;
         this.instructions = instructions;
         this.inbound = inbound;
@@ -63,11 +66,19 @@ public class StatusReportHandler {
         this.tx = tx;
         this.resolution = resolution;
         this.faults = faults;
+        this.context = context;
+        this.metrics = metrics;
         this.clock = clock;
     }
 
     /** Handles a report from {@code participantCode}; {@code payload} is the raw body, kept for audit. */
     public Handled handle(String participantCode, PaymentStatusReport report, String payload) {
+        Handled handled = applyOnce(participantCode, report, payload);
+        metrics.reported(handled.result());
+        return handled;
+    }
+
+    private Handled applyOnce(String participantCode, PaymentStatusReport report, String payload) {
         Optional<InboundMessageLog.Entry> seen = inbound.find(report.messageId());
         if (seen.isPresent()) {
             return duplicate(seen.get());
@@ -90,7 +101,14 @@ public class StatusReportHandler {
             return new Handled(Result.UNMATCHED, null, null, detail);
         }
 
+        // The bank may have lost the correlation id in a crash; the payment has it.
         UUID paymentId = instruction.get().paymentId();
+        try (var ignored = context.about(paymentId)) {
+            return apply(participantCode, report, payload, paymentId);
+        }
+    }
+
+    private Handled apply(String participantCode, PaymentStatusReport report, String payload, UUID paymentId) {
         Payment payment = payments.lock(paymentId).orElseThrow();
         String cause = report.transactionStatus() + " from " + participantCode + " (" + report.messageId() + ")";
 

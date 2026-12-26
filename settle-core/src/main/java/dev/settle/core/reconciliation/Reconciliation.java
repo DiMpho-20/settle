@@ -2,6 +2,7 @@ package dev.settle.core.reconciliation;
 
 import dev.settle.core.db.TransactionRunner;
 import dev.settle.core.faults.FaultPoints;
+import dev.settle.core.observability.PaymentContext;
 import dev.settle.core.payments.OperatorAction.Justification;
 import dev.settle.core.payments.RepairNotAllowedException;
 import dev.settle.core.paymentswitch.Participant;
@@ -37,15 +38,17 @@ public class Reconciliation {
     private final ParticipantClient client;
     private final TransactionRunner tx;
     private final FaultPoints faults;
+    private final PaymentContext context;
 
     Reconciliation(ReconciliationRepository repository, SettlementCycles cycles, ParticipantRegistry participants,
-                   ParticipantClient client, TransactionRunner tx, FaultPoints faults) {
+                   ParticipantClient client, TransactionRunner tx, FaultPoints faults, PaymentContext context) {
         this.repository = repository;
         this.cycles = cycles;
         this.participants = participants;
         this.client = client;
         this.tx = tx;
         this.faults = faults;
+        this.context = context;
     }
 
     /** Asks every bank for the oldest statement it still owes. Returns how many were reconciled. */
@@ -113,8 +116,14 @@ public class Reconciliation {
         List<Finding> exceptions = findings.stream().filter(finding -> finding.result() != Result.MATCHED).toList();
         log.info("Reconciled settlement cycle {} with {}: {} line(s), {} matched, {} exception(s), {} earlier one(s) explained",
                 cycle.id(), participantCode, lines.size(), findings.size() - exceptions.size(), exceptions.size(), closed);
-        exceptions.forEach(exception -> log.warn("Reconciliation exception with {}: {} for payment {}: {}",
-                participantCode, exception.result(), exception.paymentId(), exception.reason()));
+        exceptions.forEach(exception -> logException(participantCode, exception));
+    }
+
+    private void logException(String participantCode, Finding exception) {
+        try (var ignored = exception.paymentId() == null ? null : context.about(exception.paymentId())) {
+            log.warn("Reconciliation exception with {}: {} for payment {}: {}",
+                    participantCode, exception.result(), exception.paymentId(), exception.reason());
+        }
     }
 
     /** Newest first. */

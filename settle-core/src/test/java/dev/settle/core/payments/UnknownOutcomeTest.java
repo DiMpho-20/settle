@@ -8,6 +8,7 @@ import dev.settle.core.ledger.Account;
 import dev.settle.core.ledger.JournalEntryRequest;
 import dev.settle.core.ledger.Ledger;
 import dev.settle.core.ledger.Money;
+import dev.settle.core.observability.PaymentContext;
 import dev.settle.core.outbox.Outbox;
 import dev.settle.core.paymentswitch.EnquiryResult.Outcome;
 import dev.settle.core.paymentswitch.InstructionLog;
@@ -374,7 +375,7 @@ class UnknownOutcomeTest {
         SubmitPayment command = SubmitPayment.offUs(alice.id(), new Beneficiary(bank.code(), "B-100", "Bob"),
                 Money.of(1_000, ZAR), "invoice");
         tx.run(status -> {
-            repository.insert(id, command);
+            repository.insert(id, command, new PaymentContext.Origin("test", null));
             var entry = ledger.post(JournalEntryRequest.builder("PAYMENT_ACCEPTED", ZAR)
                     .reference(PaymentRepository.reference(id))
                     .debit(alice.id(), 1_000)
