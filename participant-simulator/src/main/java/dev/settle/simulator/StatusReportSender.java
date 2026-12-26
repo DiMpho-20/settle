@@ -1,12 +1,15 @@
 package dev.settle.simulator;
 
+import dev.settle.messages.CorrelationId;
 import dev.settle.messages.PaymentStatusReport;
+import io.micrometer.context.ContextSnapshotFactory;
 import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
@@ -23,17 +26,19 @@ public class StatusReportSender implements DisposableBean {
 
     private final ScheduledExecutorService scheduler =
             Executors.newScheduledThreadPool(2, Thread.ofVirtual().factory());
-    private final RestClient http = RestClient.create();
+    private final RestClient http;
+    private final ContextSnapshotFactory context = ContextSnapshotFactory.builder().build();
     private final SimulatorSettings settings;
     private final SimulatedBank bank;
 
     private final String settleToken;
 
     public StatusReportSender(SimulatorSettings settings, SimulatedBank bank,
-                              @Value("${sim.settle-token:}") String settleToken) {
+                              @Value("${sim.settle-token:}") String settleToken, RestClient.Builder http) {
         this.settings = settings;
         this.bank = bank;
         this.settleToken = settleToken;
+        this.http = http.build();
     }
 
     public void sendLater(PaymentStatusReport report, Duration delay) {
@@ -41,7 +46,8 @@ public class StatusReportSender implements DisposableBean {
     }
 
     void runLater(Runnable task, Duration delay) {
-        scheduler.schedule(task, delay.toMillis(), TimeUnit.MILLISECONDS);
+        // The task still belongs to the request that caused it: same trace, same correlation id.
+        scheduler.schedule(context.captureAll().wrap(task), delay.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     /** Pending work dies with the bank, as it would in a crash. */
@@ -51,7 +57,7 @@ public class StatusReportSender implements DisposableBean {
     }
 
     private void schedule(PaymentStatusReport report, Duration delay, int attempt) {
-        scheduler.schedule(() -> deliver(report, attempt), delay.toMillis(), TimeUnit.MILLISECONDS);
+        runLater(() -> deliver(report, attempt), delay);
     }
 
     private void deliver(PaymentStatusReport report, int attempt) {
@@ -59,6 +65,10 @@ public class StatusReportSender implements DisposableBean {
         try {
             http.post().uri(url).contentType(MediaType.APPLICATION_JSON)
                     .headers(headers -> {
+                        String correlationId = MDC.get(CorrelationId.LOG_KEY);
+                        if (correlationId != null) {
+                            headers.set(CorrelationId.HEADER, correlationId);
+                        }
                         // Settle's shared secret for this bank, when the deployment sets one.
                         if (!settleToken.isBlank()) {
                             headers.set(PARTICIPANT_TOKEN_HEADER, settleToken);

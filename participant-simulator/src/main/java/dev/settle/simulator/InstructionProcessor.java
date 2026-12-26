@@ -8,6 +8,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -15,6 +17,8 @@ import org.springframework.stereotype.Component;
 /** Takes an instruction through the bank under the current {@link Behaviour} and reports the outcome. */
 @Component
 class InstructionProcessor {
+
+    private static final Logger log = LoggerFactory.getLogger(InstructionProcessor.class);
 
     private final SimulatedBank bank;
     private final StatusReportSender sender;
@@ -42,6 +46,7 @@ class InstructionProcessor {
         }
         boolean first = bank.receive(instruction);
         if (first) {
+            log.info("Received instruction {} for {}", instruction.messageId(), instruction.endToEndId());
             if (behaviour.processingMillis() == 0) {
                 PaymentStatusReport outcome = bank.process(instruction.messageId(), behaviour.rejectReason());
                 if (behaviour.instructionFault() == Behaviour.InstructionFault.CRASH_AFTER_PROCESSING) {
