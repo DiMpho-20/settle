@@ -1,6 +1,7 @@
 package dev.settle.core.payments;
 
 import dev.settle.core.db.TransactionRunner;
+import dev.settle.core.observability.PaymentContext;
 import dev.settle.core.paymentswitch.EnquiryResult;
 import dev.settle.core.paymentswitch.PaymentSwitch;
 import java.time.Clock;
@@ -35,10 +36,12 @@ public class PaymentResolver {
     private final PaymentOutcomes outcomes;
     private final TransactionRunner tx;
     private final ResolutionProperties properties;
+    private final PaymentContext context;
     private final Clock clock;
 
     PaymentResolver(PaymentRepository payments, PaymentSwitch paymentSwitch, StatusReportHandler reports,
-                    PaymentOutcomes outcomes, TransactionRunner tx, ResolutionProperties properties, Clock clock) {
+                    PaymentOutcomes outcomes, TransactionRunner tx, ResolutionProperties properties,
+                    PaymentContext context, Clock clock) {
         // Otherwise a send could still be waiting for its answer when "never received" is believed.
         if (properties.clockSkewMargin().compareTo(paymentSwitch.requestTimeout()) < 0) {
             throw new IllegalArgumentException(
@@ -50,6 +53,7 @@ public class PaymentResolver {
         this.outcomes = outcomes;
         this.tx = tx;
         this.properties = properties;
+        this.context = context;
         this.clock = clock;
     }
 
@@ -59,13 +63,13 @@ public class PaymentResolver {
         // No transaction is open while waiting for other banks.
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (UUID paymentId : claimed) {
-                executor.execute(() -> {
+                executor.execute(() -> context.resume("settle.payment.enquiry", paymentId, () -> {
                     try {
                         enquire(paymentId);
                     } catch (RuntimeException e) {
                         log.error("Resolving payment {} failed; it stays due for another check", paymentId, e);
                     }
-                });
+                }));
             }
         }
         return claimed.size();

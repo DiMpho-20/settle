@@ -20,8 +20,9 @@ Exact versions are pinned in `pom.xml` and the modules' own POMs.
 | Testing | JUnit 6, AssertJ, Testcontainers, ArchUnit, seeded random tests | [chaos testing](../design/chaos-testing.md) |
 | Containers | Docker, Docker Compose | 0002 |
 | CI | GitHub Actions | — |
-| Logging | Spring Boot structured JSON logging, correlation id in MDC | — |
-| Metrics / tracing | Micrometer + Prometheus; OpenTelemetry tracing in Phase 9 | — |
+| Logging | Spring Boot logging, plain or structured JSON, with a correlation id per payment | [0012](../adr/0012-trace-context-stored-with-the-payment.md) |
+| Metrics / tracing | Micrometer, Prometheus and Grafana; OpenTelemetry traces to Jaeger, optional | 0012 |
+| Load testing | k6 | [load testing](../design/load-testing.md) |
 | API docs | OpenAPI via springdoc | — |
 
 ## Language and framework
@@ -62,9 +63,9 @@ Communication with simulated banks is HTTP with JSON: instructions and enquiries
 
 ## Observability
 
-- Structured JSON logs with a correlation id per payment propagated across Settle and simulated banks via HTTP headers.
+- Logs, plain or structured JSON, with a correlation id per payment propagated across Settle and simulated banks via HTTP headers.
 - Micrometer metrics: payment throughput, latency percentiles, retries, `UNKNOWN` counts, outbox lag, dead letters.
-- OpenTelemetry tracing added in Phase 9 once there are multiple hops worth tracing.
+- OpenTelemetry traces that follow a payment through Settle and the bank, and continue after a restart. See [Observability](../design/observability.md).
 
 ## Deliberately not used
 

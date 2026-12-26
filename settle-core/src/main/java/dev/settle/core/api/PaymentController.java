@@ -8,9 +8,13 @@ import dev.settle.core.payments.Beneficiary;
 import dev.settle.core.payments.Payment;
 import dev.settle.core.payments.PaymentService;
 import dev.settle.core.payments.SubmitPayment;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.util.Currency;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,16 +31,21 @@ import tools.jackson.databind.json.JsonMapper;
 @RequestMapping("/payments")
 class PaymentController {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentController.class);
     static final String SCOPE = "POST /payments";
 
     private final PaymentService payments;
     private final IdempotencyService idempotency;
     private final JsonMapper json;
+    private final Counter replays;
 
-    PaymentController(PaymentService payments, IdempotencyService idempotency, JsonMapper json) {
+    PaymentController(PaymentService payments, IdempotencyService idempotency, JsonMapper json,
+                      MeterRegistry metrics) {
         this.payments = payments;
         this.idempotency = idempotency;
         this.json = json;
+        this.replays = Counter.builder("settle.idempotency.replays")
+                .description("Payment requests answered with the response of an earlier one").register(metrics);
     }
 
     /**
@@ -57,6 +66,11 @@ class PaymentController {
             return StoredResponse.of(status, json.writeValueAsString(PaymentResponse.from(payment)), payment.id().toString());
         });
 
+        if (response.replayed()) {
+            replays.increment();
+        } else {
+            log.info("Payment {} submitted, answered with {}", response.resourceId(), response.status());
+        }
         return ResponseEntity.status(response.status())
                 .contentType(MediaType.APPLICATION_JSON)
                 .location(URI.create("/payments/" + response.resourceId()))

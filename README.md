@@ -69,11 +69,11 @@ Simulated banks run as **separate processes** because failure between processes 
 - [Chaos runs](docs/design/chaos-testing.md#results): in eight minutes of random faults, Settle was killed 50 times, the bank 55 times, and connections were cut, refused or slowed 198 times, while clients made 8,646 payments. Every payment ended once, every balance added up, and the bank had credited exactly what Settle cleared. Seeds are published so the runs can be repeated.
 - [Settlement and reconciliation](docs/design/settlement.md): a payment cleared a nanosecond before the cut-off, or still committing when the cycle settles, lands in exactly one cycle. Eight settlers at once post one entry. Statements with missing, extra, repeated or altered lines raise exactly those exceptions and never touch the ledger. In four more chaos runs with a cut-off every three seconds, what Settle paid the bank equalled what the bank had credited, and all 673 differences caused by timing were explained by a later cycle.
 
-Load test numbers will follow with Phase 9.
+- [Load tests](docs/design/load-testing.md): on a 4-core cloud machine shared with the database and the load generator, Settle completed 1,000 payments a second between its own accounts, and carried 156 a second to the other bank and back with the 99th percentile at 1.27 s, one second of which is the bank's. No payment failed, and every invariant held after 134,646 of them.
 
 ## Status
 
-**Sprint 7: banks are paid once a day, and their statements are checked against ours.** Working today:
+**Sprint 8: every payment can be followed end to end, and the limits are measured.** Working today:
 
 - A double-entry ledger with database-enforced invariants (balanced, single-currency, append-only entries; overdraft floors) and provable cached balances.
 - Safe concurrent transfers on hot accounts using ordered row locks, with automatic retries of deadlocks and serialization failures.
@@ -88,8 +88,10 @@ Load test numbers will follow with Phase 9.
 - Reconciliation of each bank's own statement with Settle's payments, line by line with a reason, and an exception queue for a person to work through.
 - An invariant checker that runs after every integration test and chaos run, and from the command line against any Settle database (`--check-invariants`).
 - Seeded chaos runs that kill both processes and break the network while clients keep paying, on every push and every night.
+- Correlation ids and OpenTelemetry traces that follow a payment through Settle and the bank, also after a crash, and [metrics with a dashboard](docs/design/observability.md) for what is stuck or needs a person.
+- Load tests with k6 that check the books afterwards.
 
-Not there yet: metrics, tracing and load tests (Phase 9), incoming payments from other banks, and settlement in the operator console. The operator login is off unless it is switched on, as the deployment does. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/design/roadmap.md).
+Not there yet: incoming payments from other banks, and settlement in the operator console. The operator login is off unless it is switched on, as the deployment does. See [the outbox design](docs/design/outbox.md#limits) and the [roadmap](docs/design/roadmap.md).
 
 ## Repository layout
 
@@ -97,7 +99,9 @@ Not there yet: metrics, tracing and load tests (Phase 9), incoming payments from
 settle-core/             Settle itself: ledger, payments, switch, outbox, API and operator console
 participant-simulator/   a simulated bank, run as a separate application
 settle-messages/         the messages the two exchange
-scripts/                 demos to run against a running stack
+scripts/                 demos and load tests to run against a running stack
+load/                    the k6 load scenarios
+monitoring/              Prometheus and Grafana configuration, with the dashboard
 docs/                    documentation, one folder per subject (see below)
 ```
 
@@ -111,6 +115,8 @@ docker compose up --build    # PostgreSQL, Settle on http://localhost:8080, a si
 ./scripts/demo-failures.sh   # the bank loses messages and crashes; Settle works out what happened
 ./scripts/demo-settlement.sh # settles with the bank; needs short cycles, see docs/setup.md
 ```
+
+Add `-f compose.yaml -f compose.observability.yaml` after `docker compose` for metrics, traces and a dashboard ([how](docs/design/observability.md#try-it)).
 
 The operator console is at http://localhost:8080 and the interactive API docs at http://localhost:8080/swagger-ui.html. The first build can take several minutes.
 

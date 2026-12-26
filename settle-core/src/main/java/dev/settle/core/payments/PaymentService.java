@@ -9,6 +9,7 @@ import dev.settle.core.ledger.JournalEntryRequest;
 import dev.settle.core.ledger.Ledger;
 import dev.settle.core.ledger.LedgerException;
 import dev.settle.core.ledger.PostingResult;
+import dev.settle.core.observability.PaymentContext;
 import dev.settle.core.outbox.Outbox;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import java.time.Clock;
@@ -42,12 +43,13 @@ public class PaymentService {
     private final InstructionRelay relay;
     private final FaultPoints faults;
     private final ResolutionProperties resolution;
+    private final PaymentContext context;
     private final Clock clock;
 
     public PaymentService(PaymentRepository payments, Ledger ledger, InternalAccounts internalAccounts,
                           ParticipantRegistry participants, TransactionRunner tx, Outbox outbox,
                           InstructionRelay relay, FaultPoints faults,
-                          ResolutionProperties resolution, Clock clock) {
+                          ResolutionProperties resolution, PaymentContext context, Clock clock) {
         this.payments = payments;
         this.ledger = ledger;
         this.internalAccounts = internalAccounts;
@@ -57,20 +59,23 @@ public class PaymentService {
         this.relay = relay;
         this.faults = faults;
         this.resolution = resolution;
+        this.context = context;
         this.clock = clock;
     }
 
     /** Records a payment and moves the payer's money: completed on-us, or accepted into transit off-us. */
     public Payment submit(SubmitPayment command) {
-        return command.beneficiary() == null ? submitOnUs(command) : submitOffUs(command);
+        boolean onUs = command.beneficiary() == null;
+        return context.submit(onUs ? "on-us" : "off-us",
+                origin -> onUs ? submitOnUs(command, origin) : submitOffUs(command, origin));
     }
 
-    public Payment submitOnUs(SubmitPayment command) {
+    private Payment submitOnUs(SubmitPayment command, PaymentContext.Origin origin) {
         return tx.run(status -> {
             validateCustomerAccount(command.payer(), command);
             validateCustomerAccount(command.payee(), command);
             UUID id = UUID.randomUUID();
-            payments.insert(id, command);
+            payments.insert(id, command, origin);
 
             PostingResult result = ledger.tryPost(JournalEntryRequest.builder(ON_US_ENTRY_TYPE, command.amount().currency())
                     .reference(PaymentRepository.reference(id))
@@ -84,7 +89,7 @@ public class PaymentService {
         });
     }
 
-    Payment submitOffUs(SubmitPayment command) {
+    private Payment submitOffUs(SubmitPayment command, PaymentContext.Origin origin) {
         return tx.run(status -> {
             validateCustomerAccount(command.payer(), command);
             String bankCode = command.beneficiary().bankCode();
@@ -95,7 +100,7 @@ public class PaymentService {
                 throw new PaymentValidationException("unknown bank code " + bankCode);
             }
             UUID id = UUID.randomUUID();
-            payments.insert(id, command);
+            payments.insert(id, command, origin);
 
             PostingResult result = ledger.tryPost(JournalEntryRequest.builder(ACCEPTED_ENTRY_TYPE, command.amount().currency())
                     .reference(PaymentRepository.reference(id))

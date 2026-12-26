@@ -45,7 +45,7 @@ class PaymentServiceTest {
         Account alice = fixtures.customer(ZAR, 10_000);
         Account bob = fixtures.customer(ZAR, 0);
 
-        Payment payment = payments.submitOnUs(new SubmitPayment(alice.id(), bob.id(), Money.of(2_500, ZAR), "rent"));
+        Payment payment = payments.submit(new SubmitPayment(alice.id(), bob.id(), Money.of(2_500, ZAR), "rent"));
 
         assertThat(payment.state()).isEqualTo(PaymentState.COMPLETED);
         assertThat(payment.journalEntryId()).isNotNull();
@@ -60,7 +60,7 @@ class PaymentServiceTest {
         Account alice = fixtures.customer(ZAR, 1_000);
         Account bob = fixtures.customer(ZAR, 0);
 
-        Payment payment = payments.submitOnUs(new SubmitPayment(alice.id(), bob.id(), Money.of(1_001, ZAR), null));
+        Payment payment = payments.submit(new SubmitPayment(alice.id(), bob.id(), Money.of(1_001, ZAR), null));
 
         assertThat(payment.state()).isEqualTo(PaymentState.REJECTED);
         assertThat(payment.rejectionReason()).isEqualTo("INSUFFICIENT_FUNDS");
@@ -75,7 +75,7 @@ class PaymentServiceTest {
         Account alice = fixtures.customer(ZAR, 1_000);
         long before = count();
 
-        assertThatThrownBy(() -> payments.submitOnUs(
+        assertThatThrownBy(() -> payments.submit(
                         new SubmitPayment(alice.id(), new AccountId(Long.MAX_VALUE), Money.of(1, ZAR), null)))
                 .isInstanceOf(PaymentValidationException.class)
                 .hasMessageContaining("does not exist");
@@ -87,7 +87,7 @@ class PaymentServiceTest {
         Account alice = fixtures.customer(ZAR, 1_000);
         Account bob = fixtures.customer(USD, 0);
 
-        assertThatThrownBy(() -> payments.submitOnUs(new SubmitPayment(alice.id(), bob.id(), Money.of(1, ZAR), null)))
+        assertThatThrownBy(() -> payments.submit(new SubmitPayment(alice.id(), bob.id(), Money.of(1, ZAR), null)))
                 .isInstanceOf(PaymentValidationException.class);
     }
 
@@ -96,7 +96,7 @@ class PaymentServiceTest {
         Account internal = ledger.openAccount("INT-" + UUID.randomUUID(), "internal", AccountType.ASSET, ZAR);
         Account bob = fixtures.customer(ZAR, 0);
 
-        assertThatThrownBy(() -> payments.submitOnUs(new SubmitPayment(internal.id(), bob.id(), Money.of(1, ZAR), null)))
+        assertThatThrownBy(() -> payments.submit(new SubmitPayment(internal.id(), bob.id(), Money.of(1, ZAR), null)))
                 .isInstanceOf(PaymentValidationException.class)
                 .hasMessageContaining("not a customer account");
     }
@@ -112,7 +112,7 @@ class PaymentServiceTest {
     void databaseAllowsOnlyOneEntryOfEachTypePerPayment() {
         Account alice = fixtures.customer(ZAR, 10_000);
         Account bob = fixtures.customer(ZAR, 0);
-        Payment payment = payments.submitOnUs(new SubmitPayment(alice.id(), bob.id(), Money.of(100, ZAR), null));
+        Payment payment = payments.submit(new SubmitPayment(alice.id(), bob.id(), Money.of(100, ZAR), null));
 
         // A buggy retry posting the same payment's entry again must be stopped by the database (P1).
         assertThatThrownBy(() -> ledger.post(dev.settle.core.ledger.JournalEntryRequest
@@ -130,7 +130,7 @@ class PaymentServiceTest {
     void transitionsCannotBeRewritten() {
         Account alice = fixtures.customer(ZAR, 10_000);
         Account bob = fixtures.customer(ZAR, 0);
-        Payment payment = payments.submitOnUs(new SubmitPayment(alice.id(), bob.id(), Money.of(100, ZAR), null));
+        Payment payment = payments.submit(new SubmitPayment(alice.id(), bob.id(), Money.of(100, ZAR), null));
 
         assertThatThrownBy(() -> jdbc.sql("UPDATE payment_transition SET to_state = 'REJECTED' WHERE payment_id = ?")
                         .param(payment.id()).update())

@@ -4,6 +4,7 @@ import dev.settle.core.db.TransactionRunner;
 import dev.settle.core.faults.FaultPoints;
 import dev.settle.core.faults.FaultPoints.Point;
 import dev.settle.core.ledger.Ledger;
+import dev.settle.core.observability.PaymentContext;
 import dev.settle.core.outbox.Outbox;
 import dev.settle.core.outbox.OutboxEvent;
 import dev.settle.core.outbox.OutboxProperties;
@@ -52,12 +53,13 @@ public class InstructionRelay implements DisposableBean {
     private final OutboxProperties properties;
     private final ResolutionProperties resolution;
     private final FaultPoints faults;
+    private final PaymentContext context;
     private final Clock clock;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     InstructionRelay(PaymentRepository payments, Outbox outbox, PaymentSwitch paymentSwitch,
                      ParticipantRegistry participants, Ledger ledger, TransactionRunner tx, OutboxProperties properties,
-                     ResolutionProperties resolution, FaultPoints faults, Clock clock) {
+                     ResolutionProperties resolution, FaultPoints faults, PaymentContext context, Clock clock) {
         if (properties.claimLease().compareTo(paymentSwitch.requestTimeout()) <= 0) {
             throw new IllegalArgumentException("settle.outbox.claim-lease must be longer than settle.switch.request-timeout");
         }
@@ -70,6 +72,7 @@ public class InstructionRelay implements DisposableBean {
         this.properties = properties;
         this.resolution = resolution;
         this.faults = faults;
+        this.context = context;
         this.clock = clock;
     }
 
@@ -99,6 +102,10 @@ public class InstructionRelay implements DisposableBean {
     }
 
     private void attempt(OutboxEvent event) {
+        context.resume("settle.outbox.attempt", event.paymentId(), () -> deliverOrRetry(event));
+    }
+
+    private void deliverOrRetry(OutboxEvent event) {
         try {
             deliver(event);
         } catch (RuntimeException e) {

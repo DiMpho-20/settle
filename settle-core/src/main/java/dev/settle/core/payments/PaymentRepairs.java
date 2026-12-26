@@ -1,6 +1,7 @@
 package dev.settle.core.payments;
 
 import dev.settle.core.db.TransactionRunner;
+import dev.settle.core.observability.PaymentContext;
 import dev.settle.core.outbox.Outbox;
 import dev.settle.core.outbox.OutboxEvent;
 import dev.settle.core.payments.OperatorAction.Justification;
@@ -44,11 +45,12 @@ public class PaymentRepairs {
     private final OperatorActionLog actions;
     private final TransactionRunner tx;
     private final ResolutionProperties resolution;
+    private final PaymentContext context;
     private final Clock clock;
 
     PaymentRepairs(PaymentRepository payments, PaymentOutcomes outcomes, PaymentSwitch paymentSwitch,
                    InboundMessageLog inbound, Outbox outbox, OperatorActionLog actions, TransactionRunner tx,
-                   ResolutionProperties resolution, Clock clock) {
+                   ResolutionProperties resolution, PaymentContext context, Clock clock) {
         this.payments = payments;
         this.outcomes = outcomes;
         this.paymentSwitch = paymentSwitch;
@@ -57,6 +59,7 @@ public class PaymentRepairs {
         this.actions = actions;
         this.tx = tx;
         this.resolution = resolution;
+        this.context = context;
         this.clock = clock;
     }
 
@@ -95,7 +98,9 @@ public class PaymentRepairs {
                 throw new RepairNotAllowedException("event " + eventId + " is not a dead letter");
             }
             actions.record(OperatorAction.Type.RETRY_DELIVERY, payment.id(), null, by);
-            log.info("Delivery of payment {} retried by {}", payment.id(), by.operator());
+            try (var ignored = context.about(payment.id())) {
+                log.info("Delivery of payment {} retried by {}", payment.id(), by.operator());
+            }
             return outbox.find(eventId).orElseThrow();
         }));
     }
@@ -126,7 +131,9 @@ public class PaymentRepairs {
                     actions.record(OperatorAction.Type.REVERSE, paymentId, null, by);
                 }
             }
-            log.warn("Payment {} {} by operator {}", paymentId, to, by.operator());
+            try (var ignored = context.about(paymentId)) {
+                log.warn("Payment {} {} by operator {}", paymentId, to, by.operator());
+            }
             return payments.find(paymentId).orElseThrow();
         }));
     }

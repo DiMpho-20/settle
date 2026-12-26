@@ -14,7 +14,8 @@ public record PaymentResponse(
         String currency,
         String reference,
         String rejectionReason,
-        Instant createdAt) {
+        Instant createdAt,
+        String correlationId) {
 
     static PaymentResponse from(Payment payment) {
         return new PaymentResponse(
@@ -28,6 +29,7 @@ public record PaymentResponse(
                 payment.amount().currency().getCurrencyCode(),
                 payment.reference(),
                 payment.rejectionReason(),
-                payment.createdAt());
+                payment.createdAt(),
+                payment.correlationId());
     }
 }

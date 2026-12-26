@@ -91,5 +91,5 @@ Under `settle.outbox`: `poll-interval`, `claim-lease`, `first-retry-delay`, `max
 - **The operator name is not verified.** The `operator` field is what the caller claims, even when the [deployment's login](../deployment.md) is on. A real system would take it from the login and require a second person for a refund.
 - **An operator can be wrong.** If they refund a payment the bank did credit, the bank's later report is stored as a conflict, but the money has been paid twice.
 - **One slow bank delays others.** A poll waits for its whole batch, so it can take up to the request timeout. New payments are not affected, because their first send does not wait for a poll.
-- Events are kept forever, and there are no metrics or alerts for dead letters yet (Phase 9).
+- Events are kept forever. Dead letters and the outbox lag are [metrics](observability.md#metrics), but nothing raises an alert yet.
 - Settle is tested with several relays competing in one process, not with several Settle instances.

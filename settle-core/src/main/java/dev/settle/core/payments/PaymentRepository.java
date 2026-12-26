@@ -3,6 +3,7 @@ package dev.settle.core.payments;
 import dev.settle.core.ledger.AccountId;
 import dev.settle.core.ledger.JournalEntryId;
 import dev.settle.core.ledger.Money;
+import dev.settle.core.observability.PaymentContext;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
@@ -31,13 +32,16 @@ class PaymentRepository {
                 rs.getString("rejection_reason"),
                 entry == null ? null : new JournalEntryId(entry),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getInt("enquiry_count"));
+                rs.getInt("enquiry_count"),
+                rs.getString("correlation_id"));
     };
 
     private final JdbcClient jdbc;
+    private final PaymentMetrics metrics;
 
-    PaymentRepository(JdbcClient jdbc) {
+    PaymentRepository(JdbcClient jdbc, PaymentMetrics metrics) {
         this.jdbc = jdbc;
+        this.metrics = metrics;
     }
 
     /** The journal entry reference that ties ledger entries to a payment. */
@@ -45,11 +49,13 @@ class PaymentRepository {
         return "payment:" + paymentId;
     }
 
-    void insert(UUID id, SubmitPayment command) {
+    void insert(UUID id, SubmitPayment command, PaymentContext.Origin origin) {
         jdbc.sql("""
                         INSERT INTO payment (id, state, payer_account_id, payee_account_id, creditor_agent,
-                                             creditor_account, creditor_name, amount, currency, reference)
-                        VALUES (:id, 'RECEIVED', :payer, :payee, :agent, :account, :name, :amount, :currency, :reference)
+                                             creditor_account, creditor_name, amount, currency, reference,
+                                             correlation_id, traceparent)
+                        VALUES (:id, 'RECEIVED', :payer, :payee, :agent, :account, :name, :amount, :currency, :reference,
+                                :correlation, :traceparent)
                         """)
                 .param("id", id)
                 .param("payer", command.payer().value())
@@ -60,6 +66,8 @@ class PaymentRepository {
                 .param("amount", command.amount().minorUnits())
                 .param("currency", command.amount().currency().getCurrencyCode())
                 .param("reference", command.reference())
+                .param("correlation", origin.correlationId())
+                .param("traceparent", origin.traceparent())
                 .update();
         logTransition(id, null, PaymentState.RECEIVED, "submitted");
     }
@@ -168,7 +176,7 @@ class PaymentRepository {
         return jdbc.sql("""
                         SELECT id, state, payer_account_id, payee_account_id, creditor_agent, creditor_account,
                                creditor_name, amount, currency, reference, rejection_reason, journal_entry_id,
-                               created_at, enquiry_count
+                               created_at, enquiry_count, correlation_id
                           FROM payment WHERE id = ?
                         """)
                 .param(id)
@@ -181,7 +189,7 @@ class PaymentRepository {
         return jdbc.sql("""
                         SELECT id, state, payer_account_id, payee_account_id, creditor_agent, creditor_account,
                                creditor_name, amount, currency, reference, rejection_reason, journal_entry_id,
-                               created_at, enquiry_count
+                               created_at, enquiry_count, correlation_id
                           FROM payment WHERE id = ? FOR UPDATE
                         """)
                 .param(id)
@@ -202,5 +210,6 @@ class PaymentRepository {
         jdbc.sql("INSERT INTO payment_transition (payment_id, from_state, to_state, cause) VALUES (?, ?, ?, ?)")
                 .params(id, from == null ? null : from.name(), to.name(), cause)
                 .update();
+        metrics.moved(from, to);
     }
 }

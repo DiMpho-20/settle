@@ -58,6 +58,16 @@ services:
     ports:
       - "${SIM_BANK_A_PORT:-8090}:8090"
 
+  # Load tests, only on request: scripts/load-test.sh. See docs/design/load-testing.md.
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [load]
+    command: run --quiet --no-usage-report /load/payments.js
+    environment:
+      BASE_URL: http://settle-core:8080
+    volumes:
+      - ./load:/load:ro
+
 volumes:
   pgdata:
   sim-bank-a-data:
