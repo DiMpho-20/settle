@@ -59,7 +59,7 @@ class PaymentController {
         String key = Requests.idempotencyKey(idempotencyKey);
         SubmitPayment command = toCommand(request);
 
-        StoredResponse response = idempotency.execute(SCOPE, key, command.fingerprint(), () -> {
+        StoredResponse response = idempotency.execute(SCOPE, key, command.fingerprint(), command.legacyFingerprint(), () -> {
             Payment payment = payments.submit(command);
             // 201 when the outcome is final; 202 while an off-us payment is still in flight.
             int status = payment.state().isTerminal() ? 201 : 202;

@@ -3,6 +3,9 @@ package dev.settle.core.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.settle.core.support.IntegrationTest;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -81,6 +84,38 @@ class IdempotencyApiTest {
     }
 
     @Test
+    void fieldsThatContainTheOldSeparatorDoNotMakeTwoRequestsEqual() {
+        String key = UUID.randomUUID().toString();
+        ResponseEntity<String> first = ApiFixtures.pay(http, key, toBank(alice, "A|10000|ZAR|B", "200.00", null));
+        ResponseEntity<String> second = ApiFixtures.pay(http, key, toBank(alice, "A", "100.00", "B|20000|ZAR|"));
+
+        assertThat(first.getStatusCode().value()).isEqualTo(202);
+        assertThat(second.getStatusCode().value()).isEqualTo(422);
+        assertThat(second.getBody()).contains("idempotency-key-reused");
+        assertThat(ApiFixtures.balance(http, alice)).isEqualTo("800.00");
+    }
+
+    /** Keys stored before V14 hold a fingerprint of the old form. A client may still retry them. */
+    @Test
+    void aKeyStoredWithTheOldFingerprintIsStillReplayedAndStillGuarded() throws Exception {
+        String key = UUID.randomUUID().toString();
+        String canonical = alice + "|" + bob + "||||10000|ZAR|";
+        String old = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8)));
+        jdbc.sql("""
+                INSERT INTO idempotency_key (scope, idempotency_key, fingerprint, response_status, response_body, resource_id, completed_at)
+                VALUES (?, ?, ?, 201, '{"stored":"earlier"}', 'x', now())
+                """).params(PaymentController.SCOPE, key, old).update();
+
+        ResponseEntity<String> retry = ApiFixtures.pay(http, key, body(alice, bob, "100.00"));
+        ResponseEntity<String> other = ApiFixtures.pay(http, key, body(alice, bob, "100.01"));
+
+        assertThat(retry.getStatusCode().value()).isEqualTo(201);
+        assertThat(retry.getBody()).isEqualTo("{\"stored\":\"earlier\"}");
+        assertThat(other.getStatusCode().value()).isEqualTo(422);
+        assertThat(paymentsBetween(alice, bob)).isZero();
+    }
+
+    @Test
     void rejectedPaymentIsAlsoReplayedNotRetried() {
         String key = UUID.randomUUID().toString();
         ResponseEntity<String> first = ApiFixtures.pay(http, key, body(alice, bob, "5000.00"));
@@ -139,6 +174,13 @@ class IdempotencyApiTest {
         body.put("beneficiary", Map.of("bankCode", bankCode, "accountNumber", account));
         body.put("amount", amount);
         body.put("currency", "ZAR");
+        return body;
+    }
+
+    private static Map<String, Object> toBank(long payer, String beneficiaryName, String amount, String reference) {
+        Map<String, Object> body = offUsBody(payer, "SIMA", "B-100", amount);
+        body.put("beneficiary", Map.of("bankCode", "SIMA", "accountNumber", "B-100", "name", beneficiaryName));
+        body.put("reference", reference);
         return body;
     }
 
