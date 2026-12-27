@@ -42,13 +42,14 @@ final class ApiFixtures {
     }
 
     /**
-     * The reports with which SIMA, which does not run in these tests, would reject the payer's open
-     * payments. Waits until Settle has made all their instructions, because a report names one.
+     * The reports with which a bank would reject the payer's open payments. Waits until the bank has
+     * acknowledged them all, so that nothing is left to send either.
      */
     static List<String> rejections(JdbcClient jdbc, long payer, int payments) {
         Supplier<List<String>> reports = () -> jdbc.sql("""
                         SELECT p.id AS payment, i.message_id AS message
                           FROM payment p JOIN payment_instruction i ON i.payment_id = p.id
+                          JOIN outbox_event e ON e.payment_id = p.id AND e.status = 'DELIVERED'
                          WHERE p.payer_account_id = ? AND p.state IN ('ACCEPTED', 'ROUTED', 'UNKNOWN')
                         """)
                 .param(payer)
@@ -60,15 +61,18 @@ final class ApiFixtures {
         return reports.get();
     }
 
-    static ResponseEntity<String> report(RestClient http, String report) {
-        return http.post().uri("/participants/SIMA/status-reports").contentType(MediaType.APPLICATION_JSON).body(report)
+    static ResponseEntity<String> report(RestClient http, String bank, String report) {
+        return http.post().uri("/participants/{code}/status-reports", bank).contentType(MediaType.APPLICATION_JSON).body(report)
                 .retrieve().toEntity(String.class);
     }
 
-    /** Ends the payer's payments. Many open ones would crowd others out of the operators' lists in later tests. */
-    static void rejectAll(RestClient http, JdbcClient jdbc, long payer, int payments) {
+    /**
+     * Ends the payer's payments. Many open ones would crowd those of later tests out of the
+     * operators' lists and the relay's batches.
+     */
+    static void rejectAll(RestClient http, JdbcClient jdbc, String bank, long payer, int payments) {
         rejections(jdbc, payer, payments)
-                .forEach(report -> assertThat(report(http, report).getBody()).contains("\"APPLIED\""));
+                .forEach(report -> assertThat(report(http, bank, report).getBody()).contains("\"APPLIED\""));
     }
 
     static String balance(RestClient http, long account) {

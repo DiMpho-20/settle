@@ -2,8 +2,10 @@ package dev.settle.core.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.PostgresTestcontainer;
+import dev.settle.core.support.StubParticipant;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -15,6 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,17 +38,26 @@ class LockContentionTest {
 
     @LocalServerPort int port;
     @Autowired JdbcClient jdbc;
+    @Autowired ParticipantRegistry participants;
 
+    StubParticipant bank;
     RestClient http;
     long alice;
     long bob;
 
     @BeforeEach
     void setUp() {
+        bank = StubParticipant.start();
+        participants.upsert(bank.code(), "Stub bank", bank.baseUrl());
         http = RestClient.builder().baseUrl("http://localhost:" + port)
                 .defaultStatusHandler(HttpStatusCode::isError, (req, res) -> {}).build();
         alice = ApiFixtures.openAccount(http, "100.00");
         bob = ApiFixtures.openAccount(http, null);
+    }
+
+    @AfterEach
+    void tearDown() {
+        bank.close();
     }
 
     @Test
@@ -75,7 +87,7 @@ class LockContentionTest {
                     .isEqualTo(1);
             assertThat(ApiFixtures.balance(http, payer)).isEqualTo("0.00");
         });
-        payers.values().forEach(payer -> ApiFixtures.rejectAll(http, jdbc, payer, 1));
+        payers.values().forEach(payer -> ApiFixtures.rejectAll(http, jdbc, bank.code(), payer, 1));
     }
 
     /** The banks' answers need the same row, and must not use up the connections either. */
@@ -90,7 +102,7 @@ class LockContentionTest {
         try (Connection holder = PostgresTestcontainer.ownerConnection()) {
             lockMoneyInTransit(holder);
             List<Future<ResponseEntity<String>>> blocked = new ArrayList<>();
-            reports.forEach(report -> blocked.add(banks.submit(() -> ApiFixtures.report(http, report))));
+            reports.forEach(report -> blocked.add(banks.submit(() -> ApiFixtures.report(http, bank.code(), report))));
             TimeUnit.MILLISECONDS.sleep(500);
             otherPaymentsGoThrough();
             assertTurnedAway(blocked);
@@ -99,7 +111,7 @@ class LockContentionTest {
             banks.shutdownNow();
         }
 
-        reports.forEach(report -> assertThat(ApiFixtures.report(http, report).getBody()).contains("\"APPLIED\""));
+        reports.forEach(report -> assertThat(ApiFixtures.report(http, bank.code(), report).getBody()).contains("\"APPLIED\""));
         assertThat(ApiFixtures.balance(http, alice)).isEqualTo("95.00"); // all refunded once; five on-us payments
     }
 
@@ -129,6 +141,6 @@ class LockContentionTest {
     }
 
     private ResponseEntity<String> offUs(String key, long payer) {
-        return ApiFixtures.pay(http, key, IdempotencyApiTest.offUsBody(payer, "SIMA", "B-100", "1.00"));
+        return ApiFixtures.pay(http, key, IdempotencyApiTest.offUsBody(payer, bank.code(), "B-100", "1.00"));
     }
 }
