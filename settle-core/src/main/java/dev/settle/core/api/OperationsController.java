@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 class OperationsController {
 
     static final int MAX_ROWS = 100;
+    static final long MAX_AGE_SECONDS = Duration.ofDays(36_500).toSeconds();
 
     record Unresolved(UUID paymentId, String state, String bankCode, String amount, String currency, Instant createdAt,
                       long ageSeconds, String delivery, String lastEnquiry, int enquiries, Instant nextCheckAt,
@@ -87,8 +88,8 @@ class OperationsController {
     /** In-flight payments at least {@code olderThanSeconds} old, oldest first (at most 100). */
     @GetMapping("/unresolved-payments")
     List<Unresolved> unresolvedPayments(@RequestParam(defaultValue = "60") long olderThanSeconds) {
-        if (olderThanSeconds < 0) {
-            throw new BadRequestException("olderThanSeconds cannot be negative");
+        if (olderThanSeconds < 0 || olderThanSeconds > MAX_AGE_SECONDS) {
+            throw new BadRequestException("olderThanSeconds must be between 0 and " + MAX_AGE_SECONDS);
         }
         return unresolved.olderThan(Duration.ofSeconds(olderThanSeconds), MAX_ROWS).stream().map(Unresolved::from).toList();
     }

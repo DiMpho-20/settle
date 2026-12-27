@@ -40,9 +40,18 @@ Errors are RFC 9457 problem details, with content type `application/problem+json
 | `repair-not-allowed` | `409` | The operator action would be unsafe or pointless. Nothing changed |
 | `invalid-payment` | `422` | The request is well formed but cannot be accepted |
 | `idempotency-key-reused` | `422` | The key was used before with a different request |
+| `amount-out-of-range` | `422` | The amount would take a balance past what the ledger can hold (about 92 quadrillion rand) |
+| `internal-error` | `500` | A bug. The log has the details under the response's `Correlation-Id` |
 | `bank-unavailable` | `503` | A simulated bank did not answer a simulation endpoint |
 
-Unreadable JSON, or a path value of the wrong kind, answers `400` without a `type`.
+Errors say what is wrong in terms of the request and never show internals. Other statuses that the web server answers by itself, such as `405` and `415`, are problem details without a `type`.
+
+**Requests are read strictly.** All of these get `400` with the name of the field:
+
+- text that is not a JSON string, for example `"amount": 1.5`;
+- control characters in text, except line breaks and tabs;
+- a whole number with a fraction, or one that is out of range;
+- a field that does not exist, so that a misspelled `reference` is not silently lost. Only messages from banks may have extra fields.
 
 ---
 

@@ -26,7 +26,8 @@ Body:
 ```
 
 - `amount` is a **decimal string in major units**, never a JSON number, so no client or parser converts it through binary floating point. It must be positive and have no more decimal places than the currency allows.
-- `reference` is optional free text (max 140 characters).
+- `reference` is optional free text (max 140 characters), without control characters other than line breaks and tabs.
+- A field that is not listed here is refused with `400`, so a misspelled one is not silently ignored.
 
 Responses:
 
