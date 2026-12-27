@@ -13,13 +13,14 @@ import org.springframework.stereotype.Component;
 /**
  * Says which background jobs have been running for too long, at {@code /actuator/health/jobs}.
  *
- * <p>It has a status of its own rather than DOWN, and the overall status ignores it. A host that
- * restarts Settle when that is DOWN would otherwise do so whenever a job catches up after an outage.
+ * <p>Settle is then DEGRADED rather than DOWN: it still takes payments. The overall health check
+ * says so too, but with HTTP 200, because a host that restarts Settle on an error status would
+ * otherwise do so whenever a job catches up after an outage.
  */
 @Component
 class BackgroundJobsHealthIndicator implements HealthIndicator {
 
-    static final Status OVERRUNNING = new Status("OVERRUNNING", "a background job has been running for too long");
+    static final Status DEGRADED = new Status("DEGRADED", "a background job has been running for too long");
 
     private final List<JobScheduler> jobs;
     private final Duration limit;
@@ -38,7 +39,7 @@ class BackgroundJobsHealthIndicator implements HealthIndicator {
                 overrunning.put(job.job(), runningFor.toSeconds());
             }
         }
-        return Health.status(overrunning.isEmpty() ? Status.UP : OVERRUNNING)
+        return Health.status(overrunning.isEmpty() ? Status.UP : DEGRADED)
                 .withDetail("overrunAfterSeconds", limit.toSeconds())
                 .withDetail("overrunningForSeconds", overrunning)
                 .build();

@@ -498,11 +498,11 @@ A separate application at `http://localhost:8090`. When a token is set, everythi
 
 ### `GET /actuator/health`
 
-On both applications. `status` is `UP` when it is healthy.
+On both applications. `status` is `UP` when it is healthy. On Settle it is `DEGRADED`, still with `200`, while a background job has been running for too long.
 
 ### `GET /actuator/health/jobs`
 
-On Settle. `200` normally, `503` with status `OVERRUNNING` and the job's name while a background job has been running for too long ([Observability](../design/observability.md#background-jobs)). Needs no login.
+On Settle. `200` normally, `503` with status `DEGRADED` and the job's name while a background job has been running for too long ([Observability](../design/observability.md#background-jobs)). Needs no login.
 
 ### `GET /actuator/prometheus`
 

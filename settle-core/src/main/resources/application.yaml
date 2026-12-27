@@ -29,16 +29,18 @@ management:
         include: health,info,prometheus
   endpoint:
     health:
+      status:
+        # DEGRADED: Settle takes payments, but a background job has been running for too long.
+        order: DOWN, OUT_OF_SERVICE, DEGRADED, UP, UNKNOWN
       group:
-        # /actuator/health/jobs: answers 503 while a background job runs for too long. The overall
-        # status ignores it, so that a host does not restart Settle for a job that is catching up.
+        # /actuator/health/jobs answers 503 when degraded. /actuator/health says DEGRADED with 200,
+        # so that a host does not restart Settle for a job that is catching up.
         jobs:
           include: backgroundJobs
           show-details: always
           status:
-            order: OVERRUNNING, UP
             http-mapping:
-              OVERRUNNING: 503
+              DEGRADED: 503
   tracing:
     sampling:
       probability: ${SETTLE_TRACE_SAMPLING:1.0}   # share of payments traced, once OTEL_EXPORTER_OTLP_ENDPOINT is set

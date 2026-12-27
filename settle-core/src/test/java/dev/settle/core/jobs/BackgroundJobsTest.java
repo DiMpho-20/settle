@@ -35,9 +35,9 @@ class BackgroundJobsTest {
             settlementJob.execute(() -> await(stuck));
             Await.until(() -> health("/jobs").getStatusCode().value() == 503);
 
-            assertThat(health("/jobs").getBody().toString()).contains("OVERRUNNING", "overrunningForSeconds={settlement=");
+            assertThat(health("/jobs").getBody().toString()).contains("DEGRADED", "overrunningForSeconds={settlement=");
             assertThat(health("").getStatusCode().value()).as("the host must not restart Settle for it").isEqualTo(200);
-            assertThat(health("").getBody()).containsEntry("status", "UP");
+            assertThat(health("").getBody()).as("but it must not be told that all is well").containsEntry("status", "DEGRADED");
             assertThat(running("settlement")).isGreaterThanOrEqualTo(0.2);
 
             outboxJob.execute(others::incrementAndGet);
@@ -47,6 +47,7 @@ class BackgroundJobsTest {
             stuck.countDown();
         }
         Await.until(() -> health("/jobs").getStatusCode().value() == 200);
+        assertThat(health("").getBody()).containsEntry("status", "UP");
         assertThat(running("settlement")).isZero();
     }
 
