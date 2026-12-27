@@ -16,6 +16,10 @@ import java.net.http.HttpTimeoutException;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -163,25 +167,36 @@ public class ParticipantClient {
         });
     }
 
+    /**
+     * One call with one deadline, from connecting to the last byte of the answer. The JDK's own
+     * request timeout ends when the headers arrive, so a bank that stops halfway through its answer
+     * would hold the caller for as long as the connection stays open. An answer that is not complete
+     * in time counts as no answer, whatever its status said. See ADR-0013.
+     */
     private Exchange exchange(HttpRequest request) {
         long start = System.nanoTime();
+        CompletableFuture<HttpResponse<String>> call = http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
         try {
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = call.get(properties.requestTimeout().toNanos(), TimeUnit.NANOSECONDS);
             return new Exchange(Failure.NONE, response.statusCode(), elapsed(start), response.body());
-        } catch (HttpTimeoutException e) {
-            return new Exchange(Failure.TIMEOUT, null, elapsed(start), e.getMessage());
-        } catch (IOException e) {
-            return new Exchange(Failure.CONNECTION, null, elapsed(start), e.getClass().getSimpleName() + ": " + e.getMessage());
+        } catch (TimeoutException e) {
+            return new Exchange(Failure.TIMEOUT, null, elapsed(start),
+                    "no complete answer within " + properties.requestTimeout().toMillis() + " ms");
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            Failure failure = cause instanceof HttpTimeoutException ? Failure.TIMEOUT : Failure.CONNECTION;
+            return new Exchange(failure, null, elapsed(start), cause.getClass().getSimpleName() + ": " + cause.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Exchange(Failure.CONNECTION, null, elapsed(start), "interrupted");
+        } finally {
+            call.cancel(true); // closes the connection if the call is still going; otherwise does nothing
         }
     }
 
     private HttpRequest.Builder request(Participant participant, String path) {
         HttpRequest.Builder request = HttpRequest.newBuilder(
-                        URI.create(stripTrailingSlash(participant.baseUrl().toString()) + path))
-                .timeout(properties.requestTimeout());
+                        URI.create(stripTrailingSlash(participant.baseUrl().toString()) + path));
         // A participant reachable from the internet only answers callers that know the shared secret.
         if (!token.isBlank()) {
             request.header(TOKEN_HEADER, token);

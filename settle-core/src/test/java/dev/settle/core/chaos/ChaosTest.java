@@ -106,7 +106,7 @@ class ChaosTest {
         while (System.nanoTime() < end) {
             Thread.sleep(300 + random.nextInt(1_000));
             // Drawn every time, so that the schedule does not depend on what has crashed by itself.
-            int fault = random.nextInt(11);
+            int fault = random.nextInt(12);
             long pause = 100 + random.nextInt(900);
             Map<String, String> crashPoint = crashPoint(random);
             Map<String, Object> behaviour = behaviour(random);
@@ -148,6 +148,11 @@ class ChaosTest {
                     Thread.sleep(pause);
                 }
                 case 7, 8 -> behave(bank, Map.of());
+                case 9 -> {
+                    count("bank answers cut short");
+                    bankLink.stallAnswers();
+                    Thread.sleep(pause);
+                }
                 default -> {
                     if (behave(bank, behaviour)) {
                         count("bank told to misbehave");
