@@ -121,6 +121,7 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh
 | `SETTLE_DB_URL` | `jdbc:postgresql://localhost:5433/settle?currentSchema=settle` | Database connection |
 | `SETTLE_DB_USER`, `SETTLE_DB_PASSWORD` | `settle_app` | The application's own role, which cannot edit history |
 | `SETTLE_DB_OWNER`, `SETTLE_DB_OWNER_PASSWORD` | `settle` | The schema owner, used only for migrations |
+| `SETTLE_DB_LOCK_TIMEOUT`, `SETTLE_DB_STATEMENT_TIMEOUT`, `SETTLE_DB_IDLE_TRANSACTION_TIMEOUT` | `2s`, `30s`, `30s` | How long a connection may wait for a lock, run one statement, or sit idle in a transaction |
 | `SETTLE_SIMA_URL` | `http://localhost:8090` | Where Simulated Bank A listens |
 | `SETTLE_INSTRUCTION_LIFETIME` | `20s` | How long an instruction may be processed after it is created |
 | `SETTLE_REPORT_DEADLINE` | `30s` | How long to wait for a report before asking |

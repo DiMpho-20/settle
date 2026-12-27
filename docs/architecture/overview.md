@@ -148,6 +148,7 @@ Each failure below has a defined response. The full list, with tests, is in [the
 | Reports arrive out of order | State machine rejects illegal transitions; late reports for terminal payments are recorded and ignored, and flagged as conflicts if they contradict the outcome |
 | Participant definitively rejects | Explicit reversal entry: debit in-transit, credit customer; payment → `REVERSED` |
 | Serialization failure or deadlock | Transaction retried with bounded backoff; lock ordering minimises deadlocks |
+| Something holds a lock for long, or the database is overloaded | Waits end after seconds with `503` and `Retry-After`. Payments in transit can use at most six of the ten connections, so the rest of Settle goes on ([ADR-0014](../adr/0014-every-wait-for-the-database-is-bounded.md)) |
 | Message cannot be delivered after N attempts or before it expires | Event moves to dead letter; operator repair action is itself audited |
 
 ## Deployment view

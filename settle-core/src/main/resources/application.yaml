@@ -10,6 +10,15 @@ spring:
     # Least-privilege application role (no UPDATE/DELETE on ledger history), created by Flyway.
     username: ${SETTLE_DB_USER:settle_app}
     password: ${SETTLE_DB_PASSWORD:settle_app}
+    hikari:
+      # No wait is endless (ADR-0014). Migrations use a connection of their own without these limits.
+      maximum-pool-size: 10
+      connection-timeout: 5000   # milliseconds to wait for a free connection
+      data-source-properties:
+        options: >-
+          -c lock_timeout=${SETTLE_DB_LOCK_TIMEOUT:2s}
+          -c statement_timeout=${SETTLE_DB_STATEMENT_TIMEOUT:30s}
+          -c idle_in_transaction_session_timeout=${SETTLE_DB_IDLE_TRANSACTION_TIMEOUT:30s}
   flyway:
     # Migrations run as the schema owner.
     user: ${SETTLE_DB_OWNER:settle}
@@ -89,6 +98,10 @@ settle:
     report-deadline: ${SETTLE_REPORT_DEADLINE:30s}
     first-enquiry-delay: 3s   # doubles after each enquiry, up to the maximum
     max-enquiry-delay: 1m
+  payments:
+    # Payments that work on the in-transit account at once. Fewer than the pool's connections, so
+    # that some are left for everything else while that account is locked.
+    max-concurrent-in-transit: 6
   outbox:
     # Delivery of instructions. See docs/design/outbox.md.
     poll-interval: 500ms

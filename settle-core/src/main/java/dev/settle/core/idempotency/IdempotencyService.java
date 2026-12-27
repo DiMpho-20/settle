@@ -1,7 +1,7 @@
 package dev.settle.core.idempotency;
 
+import dev.settle.core.db.TemporaryDatabaseFailure;
 import dev.settle.core.db.TransactionRunner;
-import java.sql.SQLException;
 import java.time.Duration;
 import java.util.function.Supplier;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -40,34 +40,41 @@ public class IdempotencyService {
      */
     public StoredResponse execute(String scope, String key, String fingerprint, String legacyFingerprint,
                                   Supplier<StoredResponse> work) {
-        try {
-            return tx.run(status -> {
-                // Bounded wait if another transaction holds an uncommitted row for this key.
-                jdbc.sql("SET LOCAL lock_timeout = '" + IN_FLIGHT_WAIT.toMillis() + "ms'").update();
-                int inserted = jdbc.sql("""
-                                INSERT INTO idempotency_key (scope, idempotency_key, fingerprint, fingerprint_version)
-                                VALUES (?, ?, ?, ?)
-                                ON CONFLICT (scope, idempotency_key) DO NOTHING
-                                """)
-                        .params(scope, key, fingerprint, FINGERPRINT_VERSION)
-                        .update();
-                jdbc.sql("SET LOCAL lock_timeout = 0").update();
+        return tx.run(status -> {
+            if (!claim(scope, key, fingerprint)) {
+                return replay(scope, key, fingerprint, legacyFingerprint);
+            }
+            StoredResponse response = work.get();
+            jdbc.sql("""
+                            UPDATE idempotency_key
+                               SET response_status = ?, response_body = ?, resource_id = ?, completed_at = now()
+                             WHERE scope = ? AND idempotency_key = ?
+                            """)
+                    .params(response.status(), response.body(), response.resourceId(), scope, key)
+                    .update();
+            return response;
+        });
+    }
 
-                if (inserted == 0) {
-                    return replay(scope, key, fingerprint, legacyFingerprint);
-                }
-                StoredResponse response = work.get();
-                jdbc.sql("""
-                                UPDATE idempotency_key
-                                   SET response_status = ?, response_body = ?, resource_id = ?, completed_at = now()
-                                 WHERE scope = ? AND idempotency_key = ?
-                                """)
-                        .params(response.status(), response.body(), response.resourceId(), scope, key)
-                        .update();
-                return response;
-            });
+    /**
+     * Whether the key is new. Waits a bounded time if another transaction holds an uncommitted row
+     * for it. Only this wait means that the same request is in progress: the work has the
+     * connection's own lock timeout, and running into that is a different problem (ADR-0014).
+     */
+    private boolean claim(String scope, String key, String fingerprint) {
+        try {
+            jdbc.sql("SET LOCAL lock_timeout = '" + IN_FLIGHT_WAIT.toMillis() + "ms'").update();
+            int inserted = jdbc.sql("""
+                            INSERT INTO idempotency_key (scope, idempotency_key, fingerprint, fingerprint_version)
+                            VALUES (?, ?, ?, ?)
+                            ON CONFLICT (scope, idempotency_key) DO NOTHING
+                            """)
+                    .params(scope, key, fingerprint, FINGERPRINT_VERSION)
+                    .update();
+            jdbc.sql("SET LOCAL lock_timeout TO DEFAULT").update();
+            return inserted > 0;
         } catch (RuntimeException e) {
-            if (isLockTimeout(e)) {
+            if (TemporaryDatabaseFailure.isLockTimeout(e)) {
                 throw new IdempotencyInProgressException(key, e);
             }
             throw e;
@@ -89,14 +96,5 @@ public class IdempotencyService {
                             rs.getString("resource_id"), true);
                 })
                 .single();
-    }
-
-    private static boolean isLockTimeout(Throwable error) {
-        for (Throwable t = error; t != null; t = t.getCause()) {
-            if (t instanceof SQLException sql && "55P03".equals(sql.getSQLState())) {
-                return true;
-            }
-        }
-        return false;
     }
 }

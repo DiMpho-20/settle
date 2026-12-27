@@ -54,6 +54,7 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Bank unreachable until the instruction expires | Dead letter; never sent after expiry | V2, P5 |
 | Several relays at once | Each event sent once | M1 |
 | Bank sends its headers, then stalls | `TIMEOUT` and `UNKNOWN` within the request timeout; no refund, whatever the status said; the connection is closed | P5, V1, V2 |
+| The in-transit account stays locked while payments and bank reports pile up | They get `503` within seconds and succeed once when repeated; payments between customers go on | P1, P2 |
 | Every call to a bank is stuck | Cycles still settle; enquiries and statements do not wait for each other | V3 |
 | Operator refunds while the instruction can still arrive | Refused | P5 |
 | Crash before commit | No trace; client retry succeeds once | P1, P2 |
@@ -90,7 +91,7 @@ Maintained here as tests are written. Every row must link at least one test befo
 | L6 | `HotAccountConcurrencyTest`, `LedgerTest`, `InvariantCheckerTest` |
 | L4, L6 under concurrency | `HotAccountConcurrencyTest` (naive implementation fails), `OppositeDirectionConcurrencyTest`, `TransactionRunnerTest` |
 | P1 | `PaymentServiceTest` (one entry per payment and type, enforced by a unique index), `ClearedOrReversedConstraintTest`, `IdempotencyApiTest`, `StatusReportTest` (redelivered and concurrent duplicate reports), `InvariantCheckerTest`; checker runs after every integration test |
-| P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest`, `SubmitPaymentTest` (random text never gives two requests one fingerprint) |
+| P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest`, `LockContentionTest` (payments turned away while a row is locked are made once when repeated), `SubmitPaymentTest` (random text never gives two requests one fingerprint) |
 | P3 | `PaymentStateTest`, `MessageOrderPropertyTest` (random event orders against a model), `InvariantCheckerTest` (illegal, missing and inconsistent transitions); checker runs after every integration test |
 | P4 | `StatusReportTest`, `EndToEndTest` (settle-core and the simulator over HTTP), `InvariantCheckerTest` (state vs entries, entry amounts and accounts, money in transit, orphan entries); checker runs after every integration test |
 | P5 | `UnknownOutcomeTest`, `PaymentLifecyclePropertyTest`, `MessageOrderPropertyTest`, `FailureScenariosTest`, `DeliveryRetryTest` (operator decisions), `InvariantCheckerTest`; checker runs after every integration test |

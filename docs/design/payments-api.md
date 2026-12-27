@@ -37,6 +37,7 @@ Responses:
 | `400 Bad Request` | Missing/invalid `Idempotency-Key`, malformed JSON, invalid amount | Problem details |
 | `409 Conflict` | A request with the same key is still being processed and did not finish within the wait limit | Problem details, `Retry-After: 1` |
 | `422 Unprocessable Content` | Same key reused with a different request body; or an account does not exist; or payer and payee are the same account; or currency mismatch | Problem details |
+| `503 Service Unavailable` | A lock or a database connection did not become free in time ([ADR-0014](../adr/0014-every-wait-for-the-database-is-bounded.md)). Safe to repeat with the same key | Problem details, `Retry-After: 2` |
 
 A rejected payment is still a payment: it is stored, has an id, and is returned again on replay. Validation failures (`400`, `422`) create no payment.
 
@@ -84,7 +85,7 @@ Keys are scoped to the endpoint (`POST /payments`). Keys are kept forever for no
 
 Everything for one request happens in **one database transaction**:
 
-1. `INSERT INTO idempotency_key … ON CONFLICT DO NOTHING` with `lock_timeout = 2s`.
+1. `INSERT INTO idempotency_key … ON CONFLICT DO NOTHING` with `lock_timeout = 2s`. Running into it gives `409`. The later steps use the connection's own lock timeout, and running into that gives `503`.
    - If another transaction holds an uncommitted row for the same key, PostgreSQL makes this insert **wait** for it. This is how in-flight duplicates are serialised without polling.
    - If the insert returns no row, the key already exists: compare fingerprints and return the stored response (or `422`).
 2. Insert the payment as `RECEIVED`, then call `Ledger.tryPost`.

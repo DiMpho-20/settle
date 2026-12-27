@@ -73,3 +73,4 @@ nav:
       - "0011 Payments join their settlement cycle when they clear": adr/0011-payments-join-their-settlement-cycle-when-they-clear.md
       - "0012 The trace context is stored with the payment": adr/0012-trace-context-stored-with-the-payment.md
       - "0013 One deadline for a whole call to a bank, and one scheduler for each background job": adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md
+      - "0014 Every wait for the database is bounded, and money in transit cannot use every connection": adr/0014-every-wait-for-the-database-is-bounded.md

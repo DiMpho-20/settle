@@ -42,6 +42,7 @@ Errors are RFC 9457 problem details, with content type `application/problem+json
 | `idempotency-key-reused` | `422` | The key was used before with a different request |
 | `amount-out-of-range` | `422` | The amount would take a balance past what the ledger can hold (about 92 quadrillion rand) |
 | `internal-error` | `500` | A bug. The log has the details under the response's `Correlation-Id` |
+| `temporarily-unavailable` | `503` | Settle could not do it just now, for example because a lock or a database connection did not become free in time. Send the same request again after `Retry-After` seconds, with the same `Idempotency-Key` if it had one |
 | `bank-unavailable` | `503` | A simulated bank did not answer a simulation endpoint |
 
 Errors say what is wrong in terms of the request and never show internals. Other statuses that the web server answers by itself, such as `405` and `415`, are problem details without a `type`.
@@ -97,7 +98,7 @@ Submits a payment, at most once per key. The full contract is in [Payments API a
 
 Both carry `Location: /payments/{id}` and `Idempotent-Replayed`, which is `true` when the stored response of an earlier request is returned.
 
-**Errors:** `400` `invalid-request`; `409` `idempotency-request-in-progress`; `422` `invalid-payment` (for example an unknown account or bank, or payer and payee are the same) or `idempotency-key-reused`
+**Errors:** `400` `invalid-request`; `409` `idempotency-request-in-progress`; `422` `invalid-payment` (for example an unknown account or bank, or payer and payee are the same) or `idempotency-key-reused`; `503` `temporarily-unavailable`
 
 ### `GET /payments/{id}`
 

@@ -1,13 +1,16 @@
 package dev.settle.core.api;
 
+import dev.settle.core.db.TemporaryDatabaseFailure;
 import dev.settle.core.idempotency.IdempotencyInProgressException;
 import dev.settle.core.idempotency.IdempotencyKeyReusedException;
 import dev.settle.core.ledger.LedgerException;
+import dev.settle.core.payments.InTransitGate;
 import dev.settle.core.payments.PaymentValidationException;
 import dev.settle.core.payments.RepairNotAllowedException;
 import java.net.URI;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -25,6 +28,7 @@ import tools.jackson.core.JacksonException;
 class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+    private static final String RETRY_AFTER_SECONDS = "2";
 
     static ProblemDetail problem(HttpStatus status, String type, String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
@@ -102,18 +106,29 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     /** An amount that fits the format but not the ledger. Everything else the ledger refuses here is a bug. */
     @ExceptionHandler(LedgerException.class)
-    ProblemDetail ledger(LedgerException e) {
+    ResponseEntity<ProblemDetail> ledger(LedgerException e) {
         if (e.reason() == LedgerException.Reason.AMOUNT_OUT_OF_RANGE) {
-            return problem(HttpStatus.UNPROCESSABLE_CONTENT, "amount-out-of-range", "the amount would take a balance out of range");
+            return ResponseEntity.unprocessableContent()
+                    .body(problem(HttpStatus.UNPROCESSABLE_CONTENT, "amount-out-of-range", "the amount would take a balance out of range"));
         }
         return unexpected(e);
     }
 
-    /** The caller learns nothing about the cause; the log has it, under the correlation id of the response. */
+    /**
+     * 503 if there was no capacity to do it now, otherwise 500. The caller learns nothing about the
+     * cause; the log has it, under the correlation id of the response.
+     */
     @ExceptionHandler(Exception.class)
-    ProblemDetail unexpected(Exception e) {
+    ResponseEntity<ProblemDetail> unexpected(Exception e) {
+        if (e instanceof InTransitGate.BusyException || TemporaryDatabaseFailure.is(e)) {
+            log.warn("Temporarily unavailable: {}", NestedExceptionUtils.getMostSpecificCause(e).getMessage());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+                    .body(problem(HttpStatus.SERVICE_UNAVAILABLE, "temporarily-unavailable",
+                            "Settle could not do this just now. Send the same request again, with the same Idempotency-Key if it had one"));
+        }
         log.error("Unexpected error", e);
-        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "internal-error", "Settle could not process the request");
+        return ResponseEntity.internalServerError()
+                .body(problem(HttpStatus.INTERNAL_SERVER_ERROR, "internal-error", "Settle could not process the request"));
     }
 
     @ExceptionHandler(UnauthorizedException.class)

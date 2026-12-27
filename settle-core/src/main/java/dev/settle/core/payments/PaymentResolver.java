@@ -35,12 +35,13 @@ public class PaymentResolver {
     private final StatusReportHandler reports;
     private final PaymentOutcomes outcomes;
     private final TransactionRunner tx;
+    private final InTransitGate gate;
     private final ResolutionProperties properties;
     private final PaymentContext context;
     private final Clock clock;
 
     PaymentResolver(PaymentRepository payments, PaymentSwitch paymentSwitch, StatusReportHandler reports,
-                    PaymentOutcomes outcomes, TransactionRunner tx, ResolutionProperties properties,
+                    PaymentOutcomes outcomes, TransactionRunner tx, InTransitGate gate, ResolutionProperties properties,
                     PaymentContext context, Clock clock) {
         // Otherwise a send could still be waiting for its answer when "never received" is believed.
         if (properties.clockSkewMargin().compareTo(paymentSwitch.requestTimeout()) < 0) {
@@ -52,6 +53,7 @@ public class PaymentResolver {
         this.reports = reports;
         this.outcomes = outcomes;
         this.tx = tx;
+        this.gate = gate;
         this.properties = properties;
         this.context = context;
         this.clock = clock;
@@ -107,7 +109,7 @@ public class PaymentResolver {
         paymentSwitch.enquire(paymentId, askedAt).ifPresent(result -> {
             switch (result.outcome()) {
                 case ANSWERED -> reports.handle(paymentSwitch.participantOf(paymentId), result.report(), result.payload());
-                case NOT_RECEIVED -> tx.run(status -> reverseIfNeverReceived(paymentId, askedAt));
+                case NOT_RECEIVED -> gate.enter(() -> tx.run(status -> reverseIfNeverReceived(paymentId, askedAt)));
                 case INVALID_ANSWER, HTTP_ERROR, TIMEOUT, CONNECTION_ERROR -> { }
             }
         });

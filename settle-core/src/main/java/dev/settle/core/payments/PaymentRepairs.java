@@ -44,12 +44,13 @@ public class PaymentRepairs {
     private final Outbox outbox;
     private final OperatorActionLog actions;
     private final TransactionRunner tx;
+    private final InTransitGate gate;
     private final ResolutionProperties resolution;
     private final PaymentContext context;
     private final Clock clock;
 
     PaymentRepairs(PaymentRepository payments, PaymentOutcomes outcomes, PaymentSwitch paymentSwitch,
-                   InboundMessageLog inbound, Outbox outbox, OperatorActionLog actions, TransactionRunner tx,
+                   InboundMessageLog inbound, Outbox outbox, OperatorActionLog actions, TransactionRunner tx, InTransitGate gate,
                    ResolutionProperties resolution, PaymentContext context, Clock clock) {
         this.payments = payments;
         this.outcomes = outcomes;
@@ -58,6 +59,7 @@ public class PaymentRepairs {
         this.outbox = outbox;
         this.actions = actions;
         this.tx = tx;
+        this.gate = gate;
         this.resolution = resolution;
         this.context = context;
         this.clock = clock;
@@ -111,7 +113,7 @@ public class PaymentRepairs {
      * the decision. Empty if there is no such payment.
      */
     public Optional<Payment> resolve(UUID paymentId, Resolution to, Justification by) {
-        return tx.run(status -> payments.lock(paymentId).map(payment -> {
+        return gate.enter(() -> tx.run(status -> payments.lock(paymentId).map(payment -> {
             if (payment.state() != PaymentState.UNKNOWN) {
                 throw new RepairNotAllowedException("only an UNKNOWN payment can be resolved by hand; this one is "
                         + payment.state());
@@ -135,7 +137,7 @@ public class PaymentRepairs {
                 log.warn("Payment {} {} by operator {}", paymentId, to, by.operator());
             }
             return payments.find(paymentId).orElseThrow();
-        }));
+        })));
     }
 
     /**

@@ -17,5 +17,6 @@ Each ADR records one significant decision: its context, the decision, the altern
 | [0011](0011-payments-join-their-settlement-cycle-when-they-clear.md) | Payments join their settlement cycle when they clear | Accepted |
 | [0012](0012-trace-context-stored-with-the-payment.md) | The trace context is stored with the payment | Proposed |
 | [0013](0013-one-deadline-per-bank-call-one-scheduler-per-job.md) | One deadline for a whole call to a bank, and one scheduler for each background job | Proposed |
+| [0014](0014-every-wait-for-the-database-is-bounded.md) | Every wait for the database is bounded, and money in transit cannot use every connection | Proposed |
 
 "Proposed" ADRs become "Accepted" once reviewed. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.
