@@ -45,6 +45,7 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Opposite-direction transfers between two accounts at once | No deadlock (lock ordering) or deadlock retried successfully | L4, L6 |
 | Same request sent twice sequentially | Second returns identical response; one payment, one entry | P1, P2 |
 | Same request sent twice concurrently | One proceeds; other gets "in progress" then the stored result | P2 |
+| First payments in a new currency at the same moment | All accepted; one internal account | M1 |
 | Same key, different body | Rejected with a clear error | P2 |
 | Crash after ledger commit, before message send | Outbox delivers after restart; exactly one instruction effect | M1, P1, V2 |
 | Crash after the bank answered, before that is recorded | Sent again under the same message id; one effect | M1, P1 |

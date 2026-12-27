@@ -68,6 +68,17 @@ public class Ledger {
         }
     }
 
+    /**
+     * The account with this code, opened now if it does not exist yet. Safe when several
+     * transactions need it first at the same moment: a duplicate key would abort all but one.
+     */
+    public Account ensureAccount(String code, String name, AccountType type, Currency currency) {
+        return repository.findAccountByCode(code).orElseGet(() -> tx.run(status -> {
+            repository.insertAccountIfAbsent(code, name, type, currency);
+            return repository.findAccountByCode(code).orElseThrow();
+        }));
+    }
+
     public java.util.Optional<Account> accountByCode(String code) {
         return repository.findAccountByCode(code);
     }

@@ -1,10 +1,8 @@
 package dev.settle.core.payments;
 
-import dev.settle.core.ledger.Account;
 import dev.settle.core.ledger.AccountId;
 import dev.settle.core.ledger.AccountType;
 import dev.settle.core.ledger.Ledger;
-import dev.settle.core.ledger.LedgerException;
 import java.util.Currency;
 import org.springframework.stereotype.Component;
 
@@ -43,13 +41,6 @@ public class InternalAccounts {
     }
 
     private AccountId ensure(String code, String name, AccountType type, Currency currency) {
-        return ledger.accountByCode(code).map(Account::id).orElseGet(() -> {
-            try {
-                return ledger.openAccount(code, name, type, currency).id();
-            } catch (LedgerException e) {
-                // Lost a creation race with another transaction: the account exists now.
-                return ledger.accountByCode(code).map(Account::id).orElseThrow(() -> e);
-            }
-        });
+        return ledger.ensureAccount(code, name, type, currency).id();
     }
 }

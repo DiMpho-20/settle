@@ -47,6 +47,13 @@ class LedgerRepository {
         return new Account(new AccountId(id), code, name, type, currency);
     }
 
+    /** Waits for another transaction that is creating the same account, and does nothing if it commits. */
+    void insertAccountIfAbsent(String code, String name, AccountType type, Currency currency) {
+        jdbc.sql("INSERT INTO account (code, name, type, currency) VALUES (?, ?, ?, ?) ON CONFLICT (code) DO NOTHING")
+                .params(code, name, type.name(), currency.getCurrencyCode())
+                .update();
+    }
+
     Optional<Account> findAccount(AccountId id) {
         return jdbc.sql("SELECT id, code, name, type, currency FROM account WHERE id = ?")
                 .param(id.value())
