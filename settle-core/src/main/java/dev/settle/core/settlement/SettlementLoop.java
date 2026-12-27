@@ -24,7 +24,7 @@ class SettlementLoop {
         this.settlement = settlement;
     }
 
-    @Scheduled(fixedDelayString = "${settle.settlement.poll-interval:5s}")
+    @Scheduled(scheduler = "settlementJob", fixedDelayString = "${settle.settlement.poll-interval:5s}")
     void run() {
         try {
             cycles.openCurrent(DEFAULT_CURRENCY);

@@ -27,6 +27,18 @@ management:
     web:
       exposure:
         include: health,info,prometheus
+  endpoint:
+    health:
+      group:
+        # /actuator/health/jobs: answers 503 while a background job runs for too long. The overall
+        # status ignores it, so that a host does not restart Settle for a job that is catching up.
+        jobs:
+          include: backgroundJobs
+          show-details: always
+          status:
+            order: OVERRUNNING, UP
+            http-mapping:
+              OVERRUNNING: 503
   tracing:
     sampling:
       probability: ${SETTLE_TRACE_SAMPLING:1.0}   # share of payments traced, once OTEL_EXPORTER_OTLP_ENDPOINT is set
@@ -58,7 +70,7 @@ settle:
   switch:
     # This institution's bank code (debtor agent on outgoing instructions).
     bank-code: SETTLE
-    request-timeout: 2s
+    request-timeout: 2s       # for the whole call, to the last byte of the answer
     participants:
       - code: SIMA
         name: Simulated Bank A
@@ -87,3 +99,6 @@ settle:
   reconciliation:
     # How often banks are asked for the statement of a settled cycle they still owe.
     poll-interval: 10s
+  jobs:
+    # When a background job's run counts as overrunning. See docs/design/observability.md.
+    overrun-after: 30s

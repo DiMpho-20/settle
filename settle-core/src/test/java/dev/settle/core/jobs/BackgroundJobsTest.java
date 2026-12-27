@@ -1,0 +1,81 @@
+package dev.settle.core.jobs;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.settle.core.support.Await;
+import dev.settle.core.support.IntegrationTest;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.web.client.RestClient;
+
+/** A job that hangs is visible, and stops nothing else. */
+@IntegrationTest
+@TestPropertySource(properties = "settle.jobs.overrun-after=200ms")
+class BackgroundJobsTest {
+
+    @LocalServerPort int port;
+    @Autowired JobScheduler settlementJob;
+    @Autowired JobScheduler outboxJob;
+    @Autowired MeterRegistry registry;
+
+    @Test
+    void aJobThatHangsIsReportedUntilItEndsAndTheOthersGoOn() {
+        assertThat(health("/jobs").getStatusCode().value()).isEqualTo(200);
+        CountDownLatch stuck = new CountDownLatch(1);
+        AtomicInteger others = new AtomicInteger();
+        try {
+            settlementJob.execute(() -> await(stuck));
+            Await.until(() -> health("/jobs").getStatusCode().value() == 503);
+
+            assertThat(health("/jobs").getBody().toString()).contains("OVERRUNNING", "overrunningForSeconds={settlement=");
+            assertThat(health("").getStatusCode().value()).as("the host must not restart Settle for it").isEqualTo(200);
+            assertThat(health("").getBody()).containsEntry("status", "UP");
+            assertThat(running("settlement")).isGreaterThanOrEqualTo(0.2);
+
+            outboxJob.execute(others::incrementAndGet);
+            Await.until(() -> others.get() == 1);
+            assertThat(running("outbox")).isZero();
+        } finally {
+            stuck.countDown();
+        }
+        Await.until(() -> health("/jobs").getStatusCode().value() == 200);
+        assertThat(running("settlement")).isZero();
+    }
+
+    @Test
+    void aRunThatFailsCountsAsEnded() {
+        AtomicInteger later = new AtomicInteger();
+        settlementJob.execute(() -> {
+            throw new IllegalStateException("on purpose");
+        });
+        settlementJob.execute(later::incrementAndGet);
+
+        Await.until(() -> later.get() == 1 && settlementJob.runningFor().isZero());
+    }
+
+    private double running(String job) {
+        return registry.get("settle.job.running").tag("job", job).gauge().value();
+    }
+
+    @SuppressWarnings("rawtypes")
+    private ResponseEntity<Map> health(String group) {
+        return RestClient.builder().baseUrl("http://localhost:" + port).defaultStatusHandler(HttpStatusCode::isError, (req, res) -> {})
+                .build().get().uri("/actuator/health" + group).retrieve().toEntity(Map.class);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
