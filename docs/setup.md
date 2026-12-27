@@ -33,6 +33,8 @@ The first build downloads the JDK image and the Maven dependencies, which can ta
 | Simulated Bank A | <http://localhost:8090> |
 | PostgreSQL | `localhost:5433` |
 
+All ports are open to your own computer only, because the stack has no login and known passwords.
+
 ### 3. Run the demos
 
 ```bash
@@ -40,7 +42,7 @@ The first build downloads the JDK image and the Maven dependencies, which can ta
 ./scripts/demo-failures.sh
 ```
 
-`demo.sh` creates accounts, makes a payment, retries it, reuses its key with a different amount and attempts an overdraft. It then pays an account at Simulated Bank A, which clears, and one that bank does not have, which is refunded.
+`demo.sh` creates accounts, makes a payment, retries it, reuses its key with a different amount and attempts an overdraft. It then pays an account at Simulated Bank A, which clears, and one that bank does not have, which is refunded. It stops with an error if a status, state or balance is not the expected one.
 
 `demo-failures.sh` makes the bank lose an answer, lose an instruction and crash, and shows how each payment ends.
 

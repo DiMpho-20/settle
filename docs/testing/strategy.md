@@ -23,6 +23,7 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 | Chaos / fault injection | Crashes between steps, killed simulator processes, dropped DB connections, network latency and partitions | Fault points, real processes, a proxy that breaks connections | Two short runs on every push; ten longer ones nightly |
 | Reconciliation | Statements with missing, extra, duplicated and mismatched lines | Generated statements | Every push |
 | Regression | A test for every bug found, named after the issue | JUnit | Every push |
+| Compose stack | The images build, the stack starts, `scripts/demo.sh` gets the expected results and the invariant checker finds nothing | Docker Compose | Every push |
 | Load | Throughput and latency percentiles under concurrent load | k6 ([method and results](../design/load-testing.md)) | On demand; results published with hardware |
 
 ## Failure scenarios with a real participant
