@@ -37,6 +37,7 @@ erDiagram
         text description
         char3 currency
         timestamptz created_at
+        xid8 created_in "the transaction that wrote it"
     }
     POSTING {
         bigint id PK
@@ -64,6 +65,7 @@ erDiagram
 | | `description` | `text` | yes | |
 | | `currency` | `char(3)` | no | All postings must be in this currency |
 | | `created_at` | `timestamptz` | no | Default `now()` |
+| | `created_in` | `xid8` | no | The transaction that wrote the entry, set by a trigger. Only that transaction can add postings |
 | `posting` | `id` | `bigint` identity | no | Primary key |
 | | `journal_entry_id` | `bigint` | no | FK, indexed |
 | | `account_id` | `bigint` | no | FK, indexed with `id` for balance rebuilds and statements |
@@ -77,13 +79,22 @@ A later migration added overdraft floors (L6) to `account`. There is no separate
 |---|---|---|
 | **L1** balanced, ≥ 2 postings | Deferred constraint triggers check, at commit, that each touched entry's postings sum to zero and number at least two; another on `journal_entry` rejects entries with no postings | `V3__ledger_integrity.sql` |
 | **L2** single currency | `BEFORE INSERT` trigger on `posting` rejects a posting whose account currency differs from the entry currency | `V3__ledger_integrity.sql` |
-| **L3** append only | (1) `settle_app` has only `SELECT, INSERT` on `journal_entry` and `posting`; (2) `BEFORE UPDATE OR DELETE` row triggers and a `BEFORE TRUNCATE` trigger raise errors even for the owner | `V4__append_only.sql` |
+| **L3** append only | (1) `settle_app` has only `SELECT, INSERT` on `journal_entry` and `posting`; (2) `BEFORE UPDATE OR DELETE` row triggers and a `BEFORE TRUNCATE` trigger raise errors even for the owner; (3) a `BEFORE INSERT` trigger on `posting` refuses a posting outside the transaction that created its entry | `V4__append_only.sql`, `V15__closed_entries_and_one_outcome.sql` |
+| **P1** cleared or reversed, never both | Partial unique index on `reference` over the two entry types. It also holds between simultaneous transactions: the second waits, then fails | `V15__closed_entries_and_one_outcome.sql` |
 | **L4** cached balance = sum of postings | A trigger creates each account's balance row on insert; the ledger API locks the balance rows, inserts postings and updates balances in one transaction; the invariant checker verifies | `V5__account_balance_row.sql`, application, checker |
 | **L5** conservation per currency | Follows from L1; checked independently by the invariant checker | Checker |
 
 ### Why constraint triggers, not a `CHECK`
 
 A `CHECK` sees one row. "Postings sum to zero" is a property of a *group* of rows that are inserted one at a time, so it can only be checked once all of them are in. A `DEFERRABLE INITIALLY DEFERRED` constraint trigger runs at commit, after the whole entry is written, and aborts the transaction if the entry is unbalanced.
+
+### How an entry is closed
+
+An entry with two postings could once be given two more in a later transaction, as long as those also summed to zero. The entry still balanced, but history had changed. Now each entry records the transaction that wrote it (`created_in`), and a posting is accepted only in that transaction. A trigger sets the value, so a statement cannot choose another. Corrections are still possible, as new entries.
+
+Transaction numbers belong to one PostgreSQL cluster. After a dump is restored into another one, an old entry is open to the single future transaction that happens to get its number. The restored entries themselves are not affected, and the invariant checker still compares every balance with its postings.
+
+If a database already holds a payment that was both cleared and reversed, V15 stops and names it. It changes nothing, because only a person can say which entry was wrong.
 
 ### Why the application maintains balances, not a trigger
 

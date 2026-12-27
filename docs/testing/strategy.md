@@ -73,7 +73,9 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Statement missing a line, or with an extra, repeated or altered one | Exception raised with rule and reason; ledger unchanged | V3 |
 | Bank and Settle book a payment in different cycles | Matched, or explained by the next statement | V3 |
 | Statement that does not add up or covers the wrong period | Refused and asked for again | V3 |
-| Attempt to update or delete a posting | Rejected by the database | L3 |
+| Attempt to update or delete a posting, or to add one to a committed entry | Rejected by the database | L3 |
+| Clearing and reversing one payment, one after the other or at once | The second is rejected by the database | P1 |
+| Upgrading a database that is in use | History unchanged; stops by name at a payment that breaks a new rule | L3, P1, P2 |
 
 ## Invariant-to-test mapping
 
@@ -83,12 +85,12 @@ Maintained here as tests are written. Every row must link at least one test befo
 |---|---|
 | L1 | `BalancedEntryConstraintTest`, `JournalEntryRequestTest`, `InvariantCheckerTest` |
 | L2 | `SingleCurrencyConstraintTest`, `LedgerTest`, `InvariantCheckerTest` |
-| L3 | `AppendOnlyLedgerTest` |
+| L3 | `AppendOnlyLedgerTest`, `LedgerRulesMigrationTest` |
 | L4, L5 | `CachedBalancePropertyTest`, `LedgerTest`, `InvariantCheckerTest`; checker runs after every integration test |
 | L6 | `HotAccountConcurrencyTest`, `LedgerTest`, `InvariantCheckerTest` |
 | L4, L6 under concurrency | `HotAccountConcurrencyTest` (naive implementation fails), `OppositeDirectionConcurrencyTest`, `TransactionRunnerTest` |
-| P1 | `PaymentServiceTest` (one entry per payment and type, enforced by a unique index), `IdempotencyApiTest`, `StatusReportTest` (redelivered and concurrent duplicate reports), `InvariantCheckerTest`; checker runs after every integration test |
-| P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest` |
+| P1 | `PaymentServiceTest` (one entry per payment and type, enforced by a unique index), `ClearedOrReversedConstraintTest`, `IdempotencyApiTest`, `StatusReportTest` (redelivered and concurrent duplicate reports), `InvariantCheckerTest`; checker runs after every integration test |
+| P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest`, `SubmitPaymentTest` (random text never gives two requests one fingerprint) |
 | P3 | `PaymentStateTest`, `MessageOrderPropertyTest` (random event orders against a model), `InvariantCheckerTest` (illegal, missing and inconsistent transitions); checker runs after every integration test |
 | P4 | `StatusReportTest`, `EndToEndTest` (settle-core and the simulator over HTTP), `InvariantCheckerTest` (state vs entries, entry amounts, orphan entries); checker runs after every integration test |
 | P5 | `UnknownOutcomeTest`, `PaymentLifecyclePropertyTest`, `MessageOrderPropertyTest`, `FailureScenariosTest`, `DeliveryRetryTest` (operator decisions), `InvariantCheckerTest`; checker runs after every integration test |

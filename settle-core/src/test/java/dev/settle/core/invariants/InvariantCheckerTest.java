@@ -111,6 +111,7 @@ class InvariantCheckerTest {
     @Test
     void detectsPaymentBothClearedAndReversed() throws Exception {
         List<Violation> violations = withPlantedState(jdbc -> {
+            jdbc.sql("DROP INDEX journal_entry_cleared_or_reversed").update(); // it refuses this state
             long payer = account(jdbc, "ZAR");
             long transit = account(jdbc, "ZAR");
             UUID payment = payment(jdbc, "CLEARED", payer, transit, 100);

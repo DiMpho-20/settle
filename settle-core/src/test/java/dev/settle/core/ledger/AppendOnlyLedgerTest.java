@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.PostgresTestcontainer;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,6 +64,31 @@ class AppendOnlyLedgerTest {
         assertAppendOnly(ownerJdbc, "UPDATE journal_entry SET description = 'edited' WHERE id = " + entryId);
         assertAppendOnly(ownerJdbc, "DELETE FROM journal_entry WHERE id = " + entryId);
         assertAppendOnly(ownerJdbc, "TRUNCATE posting, journal_entry CASCADE");
+    }
+
+    @Test
+    void aCommittedEntryTakesNoMorePostings() {
+        for (JdbcClient role : List.of(appJdbc, ownerJdbc)) {
+            // Balanced, so that only the rule about closed entries can refuse them.
+            assertThatThrownBy(() -> role.sql("""
+                            INSERT INTO posting (journal_entry_id, account_id, amount)
+                            SELECT journal_entry_id, account_id, amount FROM posting WHERE journal_entry_id = ?
+                            """).param(entryId).update())
+                    .isInstanceOf(DataAccessException.class)
+                    .hasMessageContaining("closed");
+        }
+        assertThat(sumOfAbsoluteAmounts()).isEqualTo(1_400);
+    }
+
+    @Test
+    void anEntryCanBeWrittenAcrossSavepoints() {
+        tx.executeWithoutResult(status -> {
+            Object savepoint = status.createSavepoint();
+            long id = SqlFixtures.entry(appJdbc, "ZAR");
+            status.releaseSavepoint(savepoint);
+            SqlFixtures.posting(appJdbc, id, SqlFixtures.account(appJdbc, "ASSET", "ZAR"), 5);
+            SqlFixtures.posting(appJdbc, id, SqlFixtures.account(appJdbc, "ASSET", "ZAR"), -5);
+        });
     }
 
     @Test
