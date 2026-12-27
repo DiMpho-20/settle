@@ -34,6 +34,7 @@ Errors are RFC 9457 problem details, with content type `application/problem+json
 |---|---|---|
 | `invalid-request` | `400` | A header or field is missing or malformed |
 | `unauthorized` | `401` | A bank's report came without the right token |
+| `request-too-large` | `413` | The body is larger than 64 KB (`settle.http.max-request-size`) |
 | `not-found` | `404` | No such payment, account, bank, event or report |
 | `idempotency-request-in-progress` | `409` | The first request with this key is still running. Try again after `Retry-After` seconds |
 | `repair-not-allowed` | `409` | The operator action would be unsafe or pointless. Nothing changed |
@@ -159,7 +160,7 @@ Called by a bank to say what happened to an instruction. Safe to repeat: a `mess
 | `CONFLICT` | It contradicts the payment's final outcome. Recorded for an operator |
 | `UNMATCHED` | Settle sent this bank no such instruction |
 
-**Errors:** `400` (invalid report), `401` (missing or wrong token, when deployed), `404` (unknown bank)
+**Errors:** `400` (invalid report), `401` (missing or wrong token, when deployed; the body is not read), `404` (unknown bank)
 
 ---
 
@@ -481,7 +482,7 @@ What the bank's own books say. The balance is in cents.
 
 ## Simulated bank
 
-A separate application at `http://localhost:8090`. When a token is set, everything but its health check needs the `Settle-Participant-Token` header.
+A separate application at `http://localhost:8090`. When a token is set, everything but its health check needs the `Settle-Participant-Token` header. Bodies larger than 64 KB (`sim.max-request-size`) get `413`.
 
 | Method and path | Purpose |
 |---|---|
