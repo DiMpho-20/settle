@@ -63,5 +63,6 @@ class NewCurrencyConcurrencyTest {
                         SELECT -b.balance FROM account a JOIN account_balance b ON b.account_id = a.id WHERE a.code = ?
                         """).param("IN-TRANSIT-" + currency.getCurrencyCode()).query(Long.class).list())
                 .containsExactly(PAYMENTS * 100L);
+        payers.forEach(payer -> ApiFixtures.rejectAll(http, jdbc, payer, 1));
     }
 }

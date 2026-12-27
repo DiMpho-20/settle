@@ -2,7 +2,6 @@ package dev.settle.core.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.settle.core.support.Await;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.PostgresTestcontainer;
 import java.sql.Connection;
@@ -21,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatusCode;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
@@ -77,27 +75,22 @@ class LockContentionTest {
                     .isEqualTo(1);
             assertThat(ApiFixtures.balance(http, payer)).isEqualTo("0.00");
         });
+        payers.values().forEach(payer -> ApiFixtures.rejectAll(http, jdbc, payer, 1));
     }
 
     /** The banks' answers need the same row, and must not use up the connections either. */
     @Test
     void reportsThatNeedALockedRowGet503AndAreAppliedWhenTheyComeAgain() throws Exception {
-        Map<String, String> reports = new LinkedHashMap<>(); // report by payment id
         for (int i = 0; i < BLOCKED; i++) {
             offUs(UUID.randomUUID().toString(), alice);
         }
-        String sent = "SELECT count(*) FROM payment_instruction i JOIN payment p ON p.id = i.payment_id WHERE p.payer_account_id = ?";
-        Await.until(() -> jdbc.sql(sent).param(alice).query(Long.class).single() == BLOCKED);
-        jdbc.sql(sent.replace("count(*)", "p.id::text AS payment, i.message_id::text AS message")).param(alice).query().listOfRows()
-                .forEach(row -> reports.put((String) row.get("payment"), """
-                        {"messageId": "RPT-%s", "originalMessageId": "%s", "originalEndToEndId": "%s", "transactionStatus": "RJCT", "statusReason": "AC04"}
-                        """.formatted(UUID.randomUUID(), row.get("message"), row.get("payment"))));
+        List<String> reports = ApiFixtures.rejections(jdbc, alice, BLOCKED);
 
         ExecutorService banks = Executors.newVirtualThreadPerTaskExecutor();
         try (Connection holder = PostgresTestcontainer.ownerConnection()) {
             lockMoneyInTransit(holder);
             List<Future<ResponseEntity<String>>> blocked = new ArrayList<>();
-            reports.values().forEach(report -> blocked.add(banks.submit(() -> report(report))));
+            reports.forEach(report -> blocked.add(banks.submit(() -> ApiFixtures.report(http, report))));
             TimeUnit.MILLISECONDS.sleep(500);
             otherPaymentsGoThrough();
             assertTurnedAway(blocked);
@@ -106,7 +99,7 @@ class LockContentionTest {
             banks.shutdownNow();
         }
 
-        reports.values().forEach(report -> assertThat(report(report).getBody()).contains("\"APPLIED\""));
+        reports.forEach(report -> assertThat(ApiFixtures.report(http, report).getBody()).contains("\"APPLIED\""));
         assertThat(ApiFixtures.balance(http, alice)).isEqualTo("95.00"); // all refunded once; five on-us payments
     }
 
@@ -133,11 +126,6 @@ class LockContentionTest {
             assertThat(response.getHeaders().getFirst("Retry-After")).matches("[1-9]\\d?");
             assertThat(response.getBody()).contains("temporarily-unavailable").doesNotContain("ERROR", "lock timeout", "Hikari");
         }
-    }
-
-    private ResponseEntity<String> report(String report) {
-        return http.post().uri("/participants/SIMA/status-reports").contentType(MediaType.APPLICATION_JSON).body(report)
-                .retrieve().toEntity(String.class);
     }
 
     private ResponseEntity<String> offUs(String key, long payer) {
