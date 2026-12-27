@@ -32,7 +32,7 @@ sequenceDiagram
 
 The relay polls twice a second. It is also called right after each commit, which only saves the wait: if that call is lost, the poll finds the event.
 
-**Claiming.** `SKIP LOCKED` lets several relays run at once without waiting for each other or taking the same event. Claiming moves the event's due time forward by a lease (5 s, longer than one send can take). A relay that dies simply lets the lease run out. No lock is held during the HTTP call.
+**Claiming.** `SKIP LOCKED` lets several relays run at once without waiting for each other or taking the same event. Claiming moves the event's due time forward by a lease (5 s, longer than one send can take: a send ends after 2 s, whether or not the bank has finished its answer, [ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)). A relay that dies simply lets the lease run out. No lock is held during the HTTP call.
 
 **A slow relay cannot overwrite a newer result.** Each claim increments `attempts`, and a result is stored only if `attempts` still has the value that claim returned.
 
@@ -84,12 +84,12 @@ A resolution posts the same ledger entries as an automatic one. Reviewing a conf
 
 ## Settings
 
-Under `settle.outbox`: `poll-interval`, `claim-lease`, `first-retry-delay`, `max-retry-delay`, `max-attempts`, `batch-size`, `enabled`. Settle refuses to start if the lease is not longer than `settle.switch.request-timeout`, or if `settle.resolution.clock-skew-margin` is shorter than it.
+Under `settle.outbox`: `poll-interval`, `claim-lease`, `first-retry-delay`, `max-retry-delay`, `max-attempts`, `batch-size`, `enabled`. Settle refuses to start if the lease is not longer than `settle.switch.request-timeout`, or if `settle.resolution.clock-skew-margin` is shorter than it. That timeout is for the whole call, to the last byte of the answer.
 
 ## Limits
 
 - **The operator name is not verified.** The `operator` field is what the caller claims, even when the [deployment's login](../deployment.md) is on. A real system would take it from the login and require a second person for a refund.
 - **An operator can be wrong.** If they refund a payment the bank did credit, the bank's later report is stored as a conflict, but the money has been paid twice.
-- **One slow bank delays others.** A poll waits for its whole batch, so it can take up to the request timeout. New payments are not affected, because their first send does not wait for a poll.
+- **One slow bank delays retries to others.** A poll waits for its whole batch, so it can take up to the request timeout. New payments are not affected, because their first send does not wait for a poll. Neither are enquiries, settlement and reconciliation, which have schedulers of their own ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
 - Events are kept forever. Dead letters and the outbox lag are [metrics](observability.md#metrics), but nothing raises an alert yet.
 - Settle is tested with several relays competing in one process, not with several Settle instances.

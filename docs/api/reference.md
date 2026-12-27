@@ -241,7 +241,7 @@ Instructions Settle stopped trying to deliver, newest first.
     "paymentId": "b8075caf-23dc-46cb-b502-904f8235ddce",
     "paymentState": "UNKNOWN",
     "attempts": 4,
-    "error": "expires before the next attempt: TIMEOUT: request timed out",
+    "error": "expires before the next attempt: TIMEOUT: no complete answer within 2000 ms",
     "createdAt": "2026-12-22T14:24:33.321685Z",
     "diedAt": "2026-12-22T14:24:48.523021Z"
   }
@@ -499,6 +499,10 @@ A separate application at `http://localhost:8090`. When a token is set, everythi
 ### `GET /actuator/health`
 
 On both applications. `status` is `UP` when it is healthy.
+
+### `GET /actuator/health/jobs`
+
+On Settle. `200` normally, `503` with status `OVERRUNNING` and the job's name while a background job has been running for too long ([Observability](../design/observability.md#background-jobs)). Needs no login.
 
 ### `GET /actuator/prometheus`
 

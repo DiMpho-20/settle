@@ -52,6 +52,8 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Instruction lost, then resent | `UNKNOWN` → `CLEARED`; paid once | M1, P1, P5 |
 | Bank unreachable until the instruction expires | Dead letter; never sent after expiry | V2, P5 |
 | Several relays at once | Each event sent once | M1 |
+| Bank sends its headers, then stalls | `TIMEOUT` and `UNKNOWN` within the request timeout; no refund, whatever the status said; the connection is closed | P5, V1, V2 |
+| Every call to a bank is stuck | Cycles still settle; enquiries and statements do not wait for each other | V3 |
 | Operator refunds while the instruction can still arrive | Refused | P5 |
 | Crash before commit | No trace; client retry succeeds once | P1, P2 |
 | Participant timeout, payment actually succeeded | `UNKNOWN` → enquiry → `CLEARED`; no reversal | P1, P3, V1 |
@@ -94,7 +96,7 @@ Maintained here as tests are written. Every row must link at least one test befo
 | All of the above together | `ChaosTest` |
 | S1, S2 | `SettlementTest`, `InvariantCheckerTest`; checker runs after every integration test |
 | S3 | `CutOffsTest`, `SettlementTest`, `SettlementMigrationTest`, `InvariantCheckerTest`; checker runs after every integration test |
-| V3 | `StatementMatcherTest` (random damage to a correct statement is found exactly), `ReconciliationTest`, `SettlementEndToEndTest` (the bank's own statements over HTTP), `InvariantCheckerTest`, `ChaosTest` |
-| V1 | `FailureScenariosTest` (payments reach a final state once the bank recovers), `PaymentLifecyclePropertyTest`, `ChaosTest` |
+| V3 | `StatementMatcherTest` (random damage to a correct statement is found exactly), `ReconciliationTest`, `SettlementEndToEndTest` (the bank's own statements over HTTP), `StalledBankTest` (cycles settle while calls to the bank hang), `InvariantCheckerTest`, `ChaosTest` |
+| V1 | `FailureScenariosTest` (payments reach a final state once the bank recovers), `OffUsRoutingTest` (a call ends even if the bank stops halfway through its answer), `PaymentLifecyclePropertyTest`, `ChaosTest` |
 | V2 | `DeliveryRetryTest` (every event ends delivered or as a dead letter operators can see), `PaymentLifecyclePropertyTest`, `ChaosTest` |
 | O1 | `TraceabilityTest` (every log line about a payment, in both applications, carries its correlation id, and all its spans are one trace, also when another process takes over after a crash) |

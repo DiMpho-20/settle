@@ -94,6 +94,7 @@ Rules. `ArchitectureTest` checks on every build which packages may use which. Th
 - `outbox` stores and hands out events and knows nothing about payments or banks. The relay that acts on them lives in `payments`, because the result of a send is a payment transition.
 - `payments` does not know `settlement`. It declares what it needs when a payment clears (`ClearingCycles`), and `settlement` implements it.
 - `reconciliation` never uses the ledger. It can report a difference, not correct one.
+- `jobs` gives each background job a scheduler of its own and knows the jobs only by name ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
 - No module reads another module's tables directly. Three read-only exceptions exist: the invariant checker, `reconciliation`, which joins payments and their instructions with statement lines, and `console`, whose views join payments with their deliveries and enquiries. Only the API uses `console` ([ADR-0010](../adr/0010-operator-console-as-static-pages.md)).
 
 ## Payment flow (off-us, happy path)

@@ -14,7 +14,7 @@ Exact versions are pinned in `pom.xml` and the modules' own POMs.
 | Database | PostgreSQL (current stable major) | [0004](../adr/0004-postgresql-system-of-record.md) |
 | Data access | Spring `JdbcClient` with explicit SQL; no JPA/Hibernate | [0007](../adr/0007-explicit-sql-over-orm.md) |
 | Migrations | Flyway, plain SQL migrations | 0007 |
-| Background work | In-process workers polling PostgreSQL with `FOR UPDATE SKIP LOCKED` | [0006](../adr/0006-postgres-outbox-no-broker.md) |
+| Background work | In-process workers polling PostgreSQL with `FOR UPDATE SKIP LOCKED`, each with its own scheduler | [0006](../adr/0006-postgres-outbox-no-broker.md), [0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md) |
 | Messaging | Transactional outbox table + relay; HTTP to simulated banks | [0006](../adr/0006-postgres-outbox-no-broker.md) |
 | Simulated banks | Small Spring Boot apps in the same repository, separate processes | [0002](../adr/0002-modular-monolith-with-separate-simulators.md) |
 | Testing | JUnit 6, AssertJ, Testcontainers, ArchUnit, seeded random tests | [chaos testing](../design/chaos-testing.md) |
