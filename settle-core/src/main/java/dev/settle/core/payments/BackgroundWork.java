@@ -26,7 +26,7 @@ class BackgroundWork {
             this.relay = relay;
         }
 
-        @Scheduled(fixedDelayString = "${settle.outbox.poll-interval:500ms}")
+        @Scheduled(scheduler = "outboxJob", fixedDelayString = "${settle.outbox.poll-interval:500ms}")
         void run() {
             keepGoing("Outbox poll", relay::poll);
         }
@@ -42,7 +42,7 @@ class BackgroundWork {
             this.resolver = resolver;
         }
 
-        @Scheduled(fixedDelayString = "${settle.resolution.sweep-interval:1s}")
+        @Scheduled(scheduler = "resolutionJob", fixedDelayString = "${settle.resolution.sweep-interval:1s}")
         void run() {
             keepGoing("Resolution sweep", resolver::sweep);
         }

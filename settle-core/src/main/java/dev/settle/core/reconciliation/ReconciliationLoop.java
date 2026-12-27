@@ -19,7 +19,7 @@ class ReconciliationLoop {
         this.reconciliation = reconciliation;
     }
 
-    @Scheduled(fixedDelayString = "${settle.reconciliation.poll-interval:10s}")
+    @Scheduled(scheduler = "reconciliationJob", fixedDelayString = "${settle.reconciliation.poll-interval:10s}")
     void run() {
         try {
             // One statement per bank and round; go on at once while there is a backlog.

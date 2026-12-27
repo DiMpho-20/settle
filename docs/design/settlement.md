@@ -37,7 +37,9 @@ Quiet days settle too, without an entry, so that a bank's statement for them is 
 
 After a cycle settles, Settle asks every bank what it booked in that period: `GET /statements?currency=ZAR&from=...&to=...`. The answer is inspired by camt.053: a header with totals, and one entry per credit with the instruction it was for, the amount, the account and the booking time. The simulated bank writes it from its own books, which Settle never writes to.
 
-A bank refuses (`409`) while the period is not over by its own clock, because more could still be booked. Settle refuses a statement for another bank, currency or period, or one whose entries do not add up to its totals. Either way it asks again every 10 seconds. It asks for a bank's oldest missing statement first.
+A bank refuses (`409`) while the period is not over by its own clock, because more could still be booked. Settle refuses a statement for another bank, currency or period, or one whose entries do not add up to its totals. Either way it asks again every 10 seconds. It asks for a bank's oldest missing statement first. The whole statement has to arrive within `settle.switch.request-timeout` (2 s).
+
+Settling and reconciling are separate background jobs, and neither waits for the outbox or for enquiries. A bank that does not answer, or stops halfway through an answer, delays its own reconciliation and not the settlement of any cycle ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
 
 ## Matching
 

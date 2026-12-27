@@ -32,6 +32,7 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
@@ -90,6 +91,27 @@ class UnknownOutcomeTest {
         assertThat(enquiries(payment)).hasSize(10).containsOnly(Outcome.HTTP_ERROR);
         assertThat(entryTypes(payment)).containsExactly("PAYMENT_ACCEPTED");
         assertThat(fixtures.holderBalance(alice)).isEqualTo(9_000);
+    }
+
+    /** The headers say 404, which with its body would be evidence. Without the body it is not. */
+    @Test
+    @Timeout(30)
+    void halfAnAnswerNeverReversesEvenAfterTheInstructionExpired() {
+        Payment payment = unacknowledged();
+        bank.neverReceivedAnything().stall(StubParticipant.Stall.SILENT);
+        clock.advance(PAST_EXPIRY);
+
+        sweep();
+
+        assertThat(state(payment)).isEqualTo(PaymentState.UNKNOWN);
+        assertThat(enquiries(payment)).containsExactly(Outcome.TIMEOUT);
+        assertThat(fixtures.holderBalance(alice)).isEqualTo(9_000);
+
+        bank.stall(StubParticipant.Stall.NONE);
+        clock.advance(PAST_EXPIRY);
+        sweep();
+        assertThat(state(payment)).as("the whole answer is evidence").isEqualTo(PaymentState.REVERSED);
+        assertThat(fixtures.holderBalance(alice)).isEqualTo(10_000);
     }
 
     @Test

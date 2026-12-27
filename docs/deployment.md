@@ -29,7 +29,7 @@ These are Render's free-tier rules as of December 2026, and how Settle copes wit
 
 The Blueprint sets `SETTLE_SECURITY_ENABLED=true`. With that on:
 
-- **Operator login.** Every Settle page and endpoint needs the operator login, except `/actuator/health`, the sign-in page and the participant callback. That covers the desk, the failure lab, the API, Swagger and the `/ops` repairs.
+- **Operator login.** Every Settle page and endpoint needs the operator login, except `/actuator/health` (with `/actuator/health/jobs`, which shows only job names and durations), the sign-in page and the participant callback. That covers the desk, the failure lab, the API, Swagger and the `/ops` repairs.
   - Browsers sign in with a form and get a session protected by a CSRF token.
   - Scripts use HTTP Basic, for example `SETTLE_USER=… SETTLE_PASSWORD=… SETTLE_URL=https://… ./scripts/demo.sh`.
 - **Startup checks.** Settle refuses to start if the operator password is shorter than 12 characters or the shared token is missing.

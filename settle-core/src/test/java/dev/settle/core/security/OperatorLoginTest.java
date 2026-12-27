@@ -45,6 +45,7 @@ class OperatorLoginTest {
     @Test
     void healthCheckAndSignInPageNeedNoLogin() throws Exception {
         assertThat(get("/actuator/health").statusCode()).isEqualTo(200);
+        assertThat(get("/actuator/health/jobs").statusCode()).isEqualTo(200);
         assertThat(get("/console/login.html").statusCode()).isEqualTo(200);
         for (String asset : new String[] {"/console/console.css", "/console/login.js", "/console/common.js"}) {
             assertThat(get(asset).statusCode()).as(asset).isEqualTo(200);

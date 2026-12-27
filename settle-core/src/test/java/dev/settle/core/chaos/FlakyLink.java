@@ -8,12 +8,14 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A network link that can fail: a TCP proxy on its own local port. It cuts connections in the
- * middle of whatever they were doing, refuses new ones, or holds bytes back.
+ * middle of whatever they were doing, refuses new ones, holds bytes back, or stops halfway through
+ * an answer.
  */
 final class FlakyLink implements AutoCloseable {
 
@@ -22,6 +24,7 @@ final class FlakyLink implements AutoCloseable {
     private final Set<Socket> open = ConcurrentHashMap.newKeySet();
     private volatile boolean down;
     private volatile long delayMillis;
+    private volatile boolean halfAnswers;
 
     FlakyLink(String host, int port) throws IOException {
         target = new InetSocketAddress(host, port);
@@ -49,8 +52,17 @@ final class FlakyLink implements AutoCloseable {
         delayMillis = millis;
     }
 
+    /**
+     * Passes on an answer's headers and the first byte of its body, and then nothing more on that
+     * connection. It stays open and silent, also after {@link #heal}, until someone closes it.
+     */
+    void stallAnswers() {
+        halfAnswers = true;
+    }
+
     void heal() {
         down = false;
+        halfAnswers = false;
         delayMillis = 0;
     }
 
@@ -77,8 +89,8 @@ final class FlakyLink implements AutoCloseable {
             upstream.connect(target, 1_000);
             client.setTcpNoDelay(true);
             upstream.setTcpNoDelay(true);
-            Thread answers = Thread.ofVirtual().start(() -> copy(upstream, client));
-            copy(client, upstream);
+            Thread answers = Thread.ofVirtual().start(() -> copy(upstream, client, true));
+            copy(client, upstream, false);
             answers.join();
         } catch (IOException e) {
             reset(client);
@@ -92,7 +104,7 @@ final class FlakyLink implements AutoCloseable {
         }
     }
 
-    private void copy(Socket from, Socket to) {
+    private void copy(Socket from, Socket to, boolean answers) {
         byte[] buffer = new byte[16_384];
         try {
             InputStream in = from.getInputStream();
@@ -100,6 +112,12 @@ final class FlakyLink implements AutoCloseable {
             for (int read = in.read(buffer); read >= 0; read = in.read(buffer)) {
                 if (delayMillis > 0) {
                     Thread.sleep(delayMillis);
+                }
+                int body = answers && halfAnswers ? bodyStart(buffer, read) : read;
+                if (body < read) {
+                    out.write(buffer, 0, body + 1);
+                    in.transferTo(OutputStream.nullOutputStream()); // until either side gives up
+                    return;
                 }
                 out.write(buffer, 0, read);
             }
@@ -110,6 +128,12 @@ final class FlakyLink implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** Where the body begins if these bytes contain the end of the headers and some of the body; otherwise their end. */
+    private static int bodyStart(byte[] bytes, int length) {
+        int end = new String(bytes, 0, length, StandardCharsets.ISO_8859_1).indexOf("\r\n\r\n");
+        return end < 0 ? length : end + 4;
     }
 
     /** Closes with RST rather than an orderly end, so the other side sees a broken connection. */

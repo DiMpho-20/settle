@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * @param bankCode the home institution's own code, used as debtor agent on outgoing instructions
  * @param participants routing table entries, synced into the participant table at start-up
- * @param requestTimeout how long to wait for a participant to acknowledge an instruction
+ * @param requestTimeout the longest a call to a participant may take, from connecting to the end of its answer
  */
 @ConfigurationProperties("settle.switch")
 public record SwitchProperties(String bankCode, List<ParticipantConfig> participants, Duration requestTimeout) {

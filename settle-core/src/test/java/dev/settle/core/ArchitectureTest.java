@@ -2,11 +2,15 @@ package dev.settle.core;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import java.util.List;
+import org.springframework.scheduling.annotation.Scheduled;
 
 /** Module boundaries from docs/architecture/overview.md, enforced as tests. */
 @AnalyzeClasses(packages = "dev.settle.core", importOptions = ImportOption.DoNotIncludeTests.class)
@@ -73,6 +77,22 @@ class ArchitectureTest {
             .should().onlyDependOnClassesThat()
             .resideInAnyPackage("dev.settle.core.observability..", "dev.settle.core.db..", "dev.settle.messages..",
                     "io.micrometer..", "jakarta.servlet..", "java..", "org.springframework..", "org.slf4j..");
+
+    /** It runs the jobs without knowing what they do. */
+    @ArchTest
+    static final ArchRule jobsKnowNoOtherSettleModule = classes()
+            .that().resideInAPackage("dev.settle.core.jobs..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.jobs..", "io.micrometer..", "java..", "org.springframework..");
+
+    /** Jobs that share a scheduler wait for each other, so that one stuck job stops them all (ADR-0013). */
+    @ArchTest
+    static void everyScheduledMethodHasASchedulerOfItsOwn(JavaClasses classes) {
+        List<String> schedulers = classes.stream().flatMap(c -> c.getMethods().stream())
+                .filter(method -> method.isAnnotatedWith(Scheduled.class))
+                .map(method -> method.getAnnotationOfType(Scheduled.class).scheduler()).toList();
+        assertThat(schedulers).isNotEmpty().doesNotContain("").doesNotHaveDuplicates();
+    }
 
     @ArchTest
     static final ArchRule outboxDoesNotKnowWhatItCarries = classes()

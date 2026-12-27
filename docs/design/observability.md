@@ -89,10 +89,24 @@ Traces are sent only if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `SETTLE_TRACE_SAMP
 | `settle_status_reports_total{result}` | Reports applied, repeated, ignored or contradictory |
 | `settle_idempotency_replays_total` | Requests answered with an earlier response |
 | `settle_db_transaction_retries_total` | Transactions repeated after a deadlock or serialization failure |
+| `settle_job_running_seconds{job}` | How long the current run of a background job has taken; 0 between runs. The jobs are `outbox`, `resolution`, `settlement` and `reconciliation` |
 
 Spring adds its own, such as `http_server_requests_seconds` and `hikaricp_connections_pending`.
 
-What deserves an alert, in this order: `settle_status_reports_unreviewed_conflicts > 0`, `settle_outbox_dead_letters > 0`, and `settle_payments_in_flight_oldest_seconds` or `settle_outbox_lag_seconds` growing for minutes. The first two always need a person. No alerts are configured.
+What deserves an alert, in this order: `settle_status_reports_unreviewed_conflicts > 0`, `settle_outbox_dead_letters > 0`, and `settle_payments_in_flight_oldest_seconds` or `settle_outbox_lag_seconds` growing for minutes. The first two always need a person. `settle_job_running_seconds > 30` means that a job hangs or is catching up. No alerts are configured.
+
+## Background jobs
+
+`GET /actuator/health/jobs` says whether a background job has been running for longer than `settle.jobs.overrun-after` (30 s):
+
+```json
+{"status": "OVERRUNNING", "components": {"backgroundJobs": {"status": "OVERRUNNING",
+  "details": {"overrunAfterSeconds": 30, "overrunningForSeconds": {"settlement": 42}}}}}
+```
+
+It answers `503` then, and `200` otherwise, so an uptime monitor can watch it. `/actuator/health` stays `UP`, so that a host does not restart Settle for a job that is catching up. Each job has its own thread, so the others go on ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
+
+It shows a run that does not end. It does not show a job that ends quickly but fails every time; the log and the backlog metrics do.
 
 ## Decisions
 

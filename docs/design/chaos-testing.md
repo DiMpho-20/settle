@@ -16,7 +16,7 @@ Two kinds of random test do different jobs:
 Eight clients make on-us and off-us payments without pause. A client that gets no clear answer repeats its request with the same idempotency key until it does. Meanwhile a schedule drawn from the seed picks a fault about once a second:
 
 - **Processes:** Settle or the bank is killed with `kill -9`. Settle is also restarted with a random [fault point](../testing/strategy.md#fault-injection-inside-settle) at which it halts by itself, so it dies exactly between two steps.
-- **Network:** connections to the bank or to PostgreSQL are cut in mid-use, refused for a while, or slowed down.
+- **Network:** connections to the bank or to PostgreSQL are cut in mid-use, refused for a while, or slowed down. Answers from the bank stop after their headers and first byte, with the connection left open. (Added after the runs below: a seed now draws other faults than it did for them.)
 - **The bank:** loses, holds or delays instructions, crashes before or after crediting, sends each report zero to three times or out of order, rejects payments, or stops answering enquiries.
 
 All the while a settlement cycle closes every three seconds, is settled, and is compared with the bank's statement.

@@ -13,10 +13,13 @@ import dev.settle.core.support.Await;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.LedgerFixtures;
 import dev.settle.core.support.StubParticipant;
+import java.time.Duration;
 import java.util.Currency;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 @IntegrationTest
@@ -104,6 +107,27 @@ class OffUsRoutingTest {
         Await.until(() -> state(payment) == PaymentState.UNKNOWN);
 
         assertThat(instructions.attempts(messageId(payment)).getFirst().outcome()).isEqualTo(Outcome.TIMEOUT);
+    }
+
+    /** T-01. The status alone is not an answer: the bank never finished giving it. */
+    @ParameterizedTest
+    @EnumSource(value = StubParticipant.Stall.class, names = {"SILENT", "TRICKLE"})
+    void participantThatStallsAfterItsHeadersIsATimeoutAndLeavesTheOutcomeUnknown(StubParticipant.Stall stall) {
+        bank.stall(stall);
+        Account alice = fixtures.customer(ZAR, 10_000);
+        Payment payment = payments.submit(SubmitPayment.offUs(alice.id(), new Beneficiary(bank.code(), "B-100", "Bob"),
+                Money.of(100, ZAR), "invoice"));
+
+        Await.until(Duration.ofSeconds(5), () -> state(payment) == PaymentState.UNKNOWN);
+
+        assertThat(instructions.attempts(messageId(payment))).singleElement().satisfies(attempt -> {
+            assertThat(attempt.outcome()).isEqualTo(Outcome.TIMEOUT);
+            assertThat(attempt.httpStatus()).isNull();
+        });
+        assertThat(fixtures.holderBalance(alice)).as("no refund without evidence").isEqualTo(9_900);
+        if (stall == StubParticipant.Stall.TRICKLE) {
+            Await.until(Duration.ofSeconds(5), () -> bank.abandoned() == 1); // the connection is given up, not leaked
+        }
     }
 
     @Test
