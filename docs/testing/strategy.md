@@ -92,7 +92,7 @@ Maintained here as tests are written. Every row must link at least one test befo
 | P1 | `PaymentServiceTest` (one entry per payment and type, enforced by a unique index), `ClearedOrReversedConstraintTest`, `IdempotencyApiTest`, `StatusReportTest` (redelivered and concurrent duplicate reports), `InvariantCheckerTest`; checker runs after every integration test |
 | P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest`, `SubmitPaymentTest` (random text never gives two requests one fingerprint) |
 | P3 | `PaymentStateTest`, `MessageOrderPropertyTest` (random event orders against a model), `InvariantCheckerTest` (illegal, missing and inconsistent transitions); checker runs after every integration test |
-| P4 | `StatusReportTest`, `EndToEndTest` (settle-core and the simulator over HTTP), `InvariantCheckerTest` (state vs entries, entry amounts, orphan entries); checker runs after every integration test |
+| P4 | `StatusReportTest`, `EndToEndTest` (settle-core and the simulator over HTTP), `InvariantCheckerTest` (state vs entries, entry amounts and accounts, money in transit, orphan entries); checker runs after every integration test |
 | P5 | `UnknownOutcomeTest`, `PaymentLifecyclePropertyTest`, `MessageOrderPropertyTest`, `FailureScenariosTest`, `DeliveryRetryTest` (operator decisions), `InvariantCheckerTest`; checker runs after every integration test |
 | M2 | `StatusReportTest` (each inbound report applied at most once, by message id), `CrashBetweenStepsTest`, `InvariantCheckerTest`, `SimulatedBankHttpTest` (participant side) |
 | M1 | `CrashBetweenStepsTest`, `DeliveryRetryTest` (database refuses an accepted payment without an event), `InvariantCheckerTest`; checker runs after every integration test |

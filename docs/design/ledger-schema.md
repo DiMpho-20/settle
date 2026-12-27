@@ -102,7 +102,17 @@ A trigger could add each posting to `account_balance` automatically, which guara
 
 ## Invariant checker
 
-`dev.settle.core.invariants.InvariantChecker` holds one read-only query per checkable invariant (L1, L2, L4, L5), each returning the violating rows. An integration-test extension runs it after every test. It caught a real gap while being built: a raw-SQL test fixture created an account without a balance row, which led to `V5__account_balance_row.sql`.
+`dev.settle.core.invariants.InvariantChecker` holds read-only queries that return the rows violating an invariant. For the ledger these are L1, L2, L4, L5 and L6; the others cover payments, messages, settlement and reconciliation. For payments it also knows which account each type of entry must debit and credit:
+
+| Entry | Debit | Credit |
+|---|---|---|
+| `ON_US_TRANSFER` | Payer | Payee |
+| `PAYMENT_ACCEPTED` | Payer | `IN-TRANSIT-{currency}` |
+| `PAYMENT_CLEARED` | `IN-TRANSIT-{currency}` | `DUE-TO-{bank}-{currency}` |
+| `PAYMENT_REVERSED` | `IN-TRANSIT-{currency}` | Payer |
+| `SETTLEMENT` | `DUE-TO-{bank}-{currency}` | `SETTLEMENT-{currency}` |
+
+An integration-test extension runs it after every test. It caught a real gap while being built: a raw-SQL test fixture created an account without a balance row, which led to `V5__account_balance_row.sql`.
 
 ## Posting algorithm (Phase 1)
 

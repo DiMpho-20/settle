@@ -181,6 +181,49 @@ public class InvariantChecker {
                      GROUP BY je.id, je.entry_type, p.id, p.amount
                     HAVING sum(po.amount) FILTER (WHERE po.amount > 0) IS DISTINCT FROM p.amount
                     """),
+            // Which account each entry takes from and pays, written out again like the legal moves above.
+            new Check("P4", "payment entry debits or credits the wrong account", """
+                    WITH expected AS (
+                        SELECT je.id, je.entry_type, p.id AS payment,
+                               CASE je.entry_type
+                                   WHEN 'ON_US_TRANSFER'   THEN payer.code
+                                   WHEN 'PAYMENT_ACCEPTED' THEN payer.code
+                                   WHEN 'PAYMENT_CLEARED'  THEN 'IN-TRANSIT-' || p.currency
+                                   WHEN 'PAYMENT_REVERSED' THEN 'IN-TRANSIT-' || p.currency
+                               END AS debit,
+                               CASE je.entry_type
+                                   WHEN 'ON_US_TRANSFER'   THEN payee.code
+                                   WHEN 'PAYMENT_ACCEPTED' THEN 'IN-TRANSIT-' || p.currency
+                                   WHEN 'PAYMENT_CLEARED'  THEN 'DUE-TO-' || p.creditor_agent || '-' || p.currency
+                                   WHEN 'PAYMENT_REVERSED' THEN payer.code
+                               END AS credit
+                          FROM payment p
+                          JOIN journal_entry je ON je.reference = 'payment:' || p.id
+                          JOIN account payer ON payer.id = p.payer_account_id
+                          LEFT JOIN account payee ON payee.id = p.payee_account_id),
+                    actual AS (
+                        SELECT e.id, string_agg(a.code, ', ' ORDER BY a.code) FILTER (WHERE po.amount > 0) AS debit,
+                               string_agg(a.code, ', ' ORDER BY a.code) FILTER (WHERE po.amount < 0) AS credit
+                          FROM expected e
+                          JOIN posting po ON po.journal_entry_id = e.id
+                          JOIN account a ON a.id = po.account_id
+                         GROUP BY e.id)
+                    SELECT 'entry ' || e.id || ' (' || e.entry_type || ') for payment ' || e.payment || ' moves money from '
+                           || coalesce(a.debit, 'nothing') || ' to ' || coalesce(a.credit, 'nothing') || ', expected '
+                           || coalesce(e.debit, 'nothing') || ' to ' || coalesce(e.credit, 'nothing')
+                      FROM expected e
+                      LEFT JOIN actual a ON a.id = e.id
+                     WHERE a.debit IS DISTINCT FROM e.debit OR a.credit IS DISTINCT FROM e.credit
+                    """),
+            // Acceptance and outcome each commit together with their entry, so this holds at every moment.
+            new Check("P4", "money in transit is not what the payments in flight add up to", """
+                    SELECT a.code || ': ledger ' || -b.balance || ', payments ' || coalesce(o.total, 0)
+                      FROM account a
+                      JOIN account_balance b ON b.account_id = a.id
+                      LEFT JOIN (SELECT 'IN-TRANSIT-' || currency AS code, sum(amount) AS total
+                                   FROM payment WHERE state IN ('ACCEPTED', 'ROUTED', 'UNKNOWN') GROUP BY 1) o ON o.code = a.code
+                     WHERE a.code LIKE 'IN-TRANSIT-%' AND -b.balance <> coalesce(o.total, 0)
+                    """),
             new Check("P4", "ledger entry references a payment that does not exist", """
                     SELECT 'entry ' || je.id || ' references ' || je.reference
                       FROM journal_entry je
@@ -210,6 +253,15 @@ public class InvariantChecker {
                      WHERE je.entry_type = 'SETTLEMENT'
                        AND NOT EXISTS (SELECT 1 FROM settlement_cycle c
                                         WHERE c.journal_entry_id = je.id AND je.reference = 'settlement:' || c.id)
+                    """),
+            new Check("S2", "settlement entry uses the wrong account", """
+                    SELECT 'entry ' || je.id || ' ' || CASE WHEN po.amount > 0 THEN 'debits ' ELSE 'credits ' END || a.code
+                           || ', expected ' || CASE WHEN po.amount > 0 THEN 'an amount due to a bank' ELSE 'SETTLEMENT-' || je.currency END
+                      FROM journal_entry je
+                      JOIN posting po ON po.journal_entry_id = je.id
+                      JOIN account a ON a.id = po.account_id
+                     WHERE je.entry_type = 'SETTLEMENT'
+                       AND CASE WHEN po.amount > 0 THEN a.code NOT LIKE 'DUE-TO-%' ELSE a.code <> 'SETTLEMENT-' || je.currency END
                     """),
             // A settled cycle with positions and no entry shows up here as well.
             new Check("S2", "settlement entry does not pay each bank its net position", """
