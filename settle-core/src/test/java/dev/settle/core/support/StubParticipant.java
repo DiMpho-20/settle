@@ -45,9 +45,9 @@ public final class StubParticipant implements AutoCloseable {
 
     private StubParticipant() throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-        server.createContext("/instructions", exchange -> {
+        server.createContext("/" + code + "/instructions", exchange -> {
             if (exchange.getRequestMethod().equals("GET")) {
-                String id = exchange.getRequestURI().getPath().substring("/instructions/".length());
+                String id = exchange.getRequestURI().getPath().substring(("/" + code + "/instructions/").length());
                 enquiries.add(id);
                 if (stalled(exchange, enquiryStatus)) {
                     return;
@@ -73,7 +73,7 @@ public final class StubParticipant implements AutoCloseable {
             exchange.getResponseBody().write(new byte[answerSize]);
             exchange.close();
         });
-        server.createContext("/statements", exchange -> {
+        server.createContext("/" + code + "/statements", exchange -> {
             statementRequests.add(exchange.getRequestURI().getRawQuery());
             if (stalled(exchange, 200)) {
                 return;
@@ -127,8 +127,12 @@ public final class StubParticipant implements AutoCloseable {
         return code;
     }
 
+    /**
+     * Contains the code, because a later stub can get the port of one that was closed. Settle still
+     * asks the closed bank for statements, and those requests must not count as the new one's.
+     */
     public String baseUrl() {
-        return "http://localhost:" + server.getAddress().getPort();
+        return "http://localhost:" + server.getAddress().getPort() + "/" + code;
     }
 
     public StubParticipant respondWith(int status) {
