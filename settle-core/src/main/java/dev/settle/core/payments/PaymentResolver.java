@@ -110,7 +110,7 @@ public class PaymentResolver {
             switch (result.outcome()) {
                 case ANSWERED -> reports.handle(paymentSwitch.participantOf(paymentId), result.report(), result.payload());
                 case NOT_RECEIVED -> gate.enter(() -> tx.run(status -> reverseIfNeverReceived(paymentId, askedAt)));
-                case INVALID_ANSWER, HTTP_ERROR, TIMEOUT, CONNECTION_ERROR -> { }
+                case INVALID_ANSWER, HTTP_ERROR, TIMEOUT, CONNECTION_ERROR, TOO_LARGE -> { }
             }
         });
     }

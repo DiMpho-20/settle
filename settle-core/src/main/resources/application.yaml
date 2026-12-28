@@ -88,6 +88,9 @@ settle:
     # This institution's bank code (debtor agent on outgoing instructions).
     bank-code: SETTLE
     request-timeout: 2s       # for the whole call, to the last byte of the answer
+    # Reading stops at these sizes, and the answer then counts as none.
+    max-answer-size: ${SETTLE_MAX_ANSWER_SIZE:64KB}         # to an instruction or an enquiry; a report takes less than 1 KB
+    max-statement-size: ${SETTLE_MAX_STATEMENT_SIZE:10MB}   # about 40,000 payments with one bank in one cycle
     participants:
       - code: SIMA
         name: Simulated Bank A

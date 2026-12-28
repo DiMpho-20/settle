@@ -17,6 +17,8 @@ public record EnquiryResult(UUID messageId, Outcome outcome, Integer httpStatus,
         NOT_RECEIVED,
         /** Something answered, but not with a usable statement about this instruction. */
         INVALID_ANSWER,
-        HTTP_ERROR, TIMEOUT, CONNECTION_ERROR
+        HTTP_ERROR, TIMEOUT, CONNECTION_ERROR,
+        /** The answer was larger than Settle reads. */
+        TOO_LARGE
     }
 }

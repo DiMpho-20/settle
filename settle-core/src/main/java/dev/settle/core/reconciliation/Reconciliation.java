@@ -79,7 +79,7 @@ public class Reconciliation {
         }
         StatementResult answer = client.statement(participant, cycle.currency(), cycle.opensAt(), cycle.closesAt());
         if (answer.statement() == null) {
-            log.warn("No statement from {} for settlement cycle {}: {}", participantCode, cycleId, answer.problem());
+            log.warn("No statement from {} for settlement cycle {}: {}", participantCode, cycleId, answer.detail());
             return false;
         }
         StatementReader.Lines lines;

@@ -94,8 +94,9 @@ function renderLists() {
 
 const OPERATOR_ACTIONS = { RETRY_DELIVERY: 'Sent again by', CLEAR: 'Marked as paid by', REVERSE: 'Refunded by', REVIEW_CONFLICT: 'Reviewed by' };
 const NO_ANSWER = ['warn', 'no answer'];
-const DELIVERIES = { DELIVERED: ['', 'the bank confirmed it'], HTTP_ERROR: ['warn', 'the bank answered with an error'], CONNECTION_ERROR: ['warn', 'the bank could not be reached'], TIMEOUT: NO_ANSWER };
-const ENQUIRIES = { ANSWERED: ['', 'it answered'], NOT_RECEIVED: ['warn', 'it has not received the payment'], INVALID_ANSWER: ['warn', 'its answer made no sense'], HTTP_ERROR: ['warn', 'it answered with an error'], CONNECTION_ERROR: ['warn', 'it could not be reached'], TIMEOUT: NO_ANSWER };
+const TOO_LARGE = ['warn', 'the answer was too large to read'];
+const DELIVERIES = { DELIVERED: ['', 'the bank confirmed it'], HTTP_ERROR: ['warn', 'the bank answered with an error'], CONNECTION_ERROR: ['warn', 'the bank could not be reached'], TOO_LARGE: TOO_LARGE, TIMEOUT: NO_ANSWER };
+const ENQUIRIES = { ANSWERED: ['', 'it answered'], NOT_RECEIVED: ['warn', 'it has not received the payment'], INVALID_ANSWER: ['warn', 'its answer made no sense'], HTTP_ERROR: ['warn', 'it answered with an error'], CONNECTION_ERROR: ['warn', 'it could not be reached'], TOO_LARGE: TOO_LARGE, TIMEOUT: NO_ANSWER };
 const REPORTS = { ACSC: 'The bank says it is paid', RJCT: 'The bank says it is rejected', PDNG: 'The bank is still deciding' };
 
 function describe(event, payment) {

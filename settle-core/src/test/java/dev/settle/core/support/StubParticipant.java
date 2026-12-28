@@ -22,6 +22,7 @@ public final class StubParticipant implements AutoCloseable {
     private final List<String> received = new CopyOnWriteArrayList<>();
     private volatile int status = 202;
     private volatile long delayMillis;
+    private volatile int answerSize;
     private volatile ToIntFunction<String> onInstruction;
     private final List<String> enquiries = new CopyOnWriteArrayList<>();
     private volatile UnaryOperator<String> enquiryBody = id -> "";
@@ -68,7 +69,8 @@ public final class StubParticipant implements AutoCloseable {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            exchange.sendResponseHeaders(answer, -1);
+            exchange.sendResponseHeaders(answer, answerSize == 0 ? -1 : answerSize);
+            exchange.getResponseBody().write(new byte[answerSize]);
             exchange.close();
         });
         server.createContext("/statements", exchange -> {
@@ -137,6 +139,12 @@ public final class StubParticipant implements AutoCloseable {
     /** Decides the HTTP status for each instruction from its body, instead of a fixed one. */
     public StubParticipant onInstruction(ToIntFunction<String> decide) {
         this.onInstruction = decide;
+        return this;
+    }
+
+    /** Answers every instruction with a body of this many bytes instead of none. */
+    public StubParticipant answerSize(int bytes) {
+        this.answerSize = bytes;
         return this;
     }
 

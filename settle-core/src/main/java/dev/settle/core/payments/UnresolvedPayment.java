@@ -26,7 +26,7 @@ public record UnresolvedPayment(Payment payment, Duration age, Instant nextCheck
             case NOT_RECEIVED -> received
                     ? "the beneficiary bank had it but now says it never received it; needs a person"
                     : "not received so far; reversed once the instruction can no longer arrive";
-            case INVALID_ANSWER, HTTP_ERROR, TIMEOUT, CONNECTION_ERROR ->
+            case INVALID_ANSWER, HTTP_ERROR, TIMEOUT, CONNECTION_ERROR, TOO_LARGE ->
                     "the beneficiary bank does not answer enquiries";
         };
     }
