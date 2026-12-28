@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.settle.core.support.Await;
 import dev.settle.core.support.IntegrationTest;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -24,6 +26,7 @@ class BackgroundJobsTest {
     @LocalServerPort int port;
     @Autowired JobScheduler settlementJob;
     @Autowired JobScheduler outboxJob;
+    @Autowired List<JobScheduler> jobs;
     @Autowired MeterRegistry registry;
 
     @Test
@@ -52,6 +55,51 @@ class BackgroundJobsTest {
     }
 
     @Test
+    void whicheverJobHangsAllTheOthersGoOn() {
+        for (JobScheduler hanging : jobs) {
+            CountDownLatch stuck = new CountDownLatch(1);
+            try {
+                hanging.execute(() -> await(stuck));
+                for (JobScheduler other : jobs) {
+                    if (other != hanging) {
+                        AtomicInteger ran = new AtomicInteger();
+                        other.execute(ran::incrementAndGet);
+                        Await.until(() -> ran.get() == 1);
+                    }
+                }
+                assertThat(hanging.runningFor()).as(hanging.job()).isPositive();
+            } finally {
+                stuck.countDown();
+            }
+        }
+        assertThat(jobs).hasSize(4);
+    }
+
+    /** The runs are due much more often than they end, and none may start before the last one has ended. */
+    @Test
+    void aJobNeverRunsTwiceAtOnceHoweverLateItIs() {
+        AtomicInteger running = new AtomicInteger();
+        AtomicInteger runs = new AtomicInteger();
+        AtomicInteger most = new AtomicInteger();
+        Runnable slow = () -> {
+            most.accumulateAndGet(running.incrementAndGet(), Math::max);
+            sleep(50);
+            running.decrementAndGet();
+            runs.incrementAndGet();
+        };
+        var delayed = settlementJob.scheduleWithFixedDelay(slow, Duration.ofMillis(1));
+        var atRate = settlementJob.scheduleAtFixedRate(slow, Duration.ofMillis(1)); // stricter than any job in use
+        try {
+            Await.until(() -> runs.get() >= 6);
+        } finally {
+            delayed.cancel(false);
+            atRate.cancel(false);
+        }
+        assertThat(most.get()).isEqualTo(1);
+        Await.until(() -> settlementJob.runningFor().isZero());
+    }
+
+    @Test
     void aRunThatFailsCountsAsEnded() {
         AtomicInteger later = new AtomicInteger();
         settlementJob.execute(() -> {
@@ -70,6 +118,14 @@ class BackgroundJobsTest {
     private ResponseEntity<Map> health(String group) {
         return RestClient.builder().baseUrl("http://localhost:" + port).defaultStatusHandler(HttpStatusCode::isError, (req, res) -> {})
                 .build().get().uri("/actuator/health" + group).retrieve().toEntity(Map.class);
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void await(CountDownLatch latch) {

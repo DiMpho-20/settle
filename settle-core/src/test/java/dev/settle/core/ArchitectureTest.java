@@ -5,11 +5,13 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import java.util.List;
+import org.springframework.context.annotation.Bean;
 import org.springframework.scheduling.annotation.Scheduled;
 
 /** Module boundaries from docs/architecture/overview.md, enforced as tests. */
@@ -92,6 +94,9 @@ class ArchitectureTest {
                 .filter(method -> method.isAnnotatedWith(Scheduled.class))
                 .map(method -> method.getAnnotationOfType(Scheduled.class).scheduler()).toList();
         assertThat(schedulers).isNotEmpty().doesNotContain("").doesNotHaveDuplicates();
+        assertThat(schedulers).as("and it is one that is watched").containsExactlyInAnyOrderElementsOf(
+                classes.get("dev.settle.core.jobs.BackgroundJobs").getMethods().stream()
+                        .filter(method -> method.isAnnotatedWith(Bean.class)).map(JavaMethod::getName).toList());
     }
 
     @ArchTest
