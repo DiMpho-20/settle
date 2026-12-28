@@ -14,6 +14,7 @@ import dev.settle.core.payments.SubmitPayment;
 import dev.settle.core.paymentswitch.InstructionLog;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.support.Await;
+import dev.settle.core.support.ClearedPayments;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.LedgerFixtures;
 import dev.settle.core.support.MutableClock;
@@ -31,12 +32,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
 
 /** The metrics say what happened, and nothing that was rolled back. */
 @IntegrationTest
 @AutoConfigureMetrics
+@Import(ClearedPayments.class)
 class MetricsTest {
 
     static final Currency ZAR = Currency.getInstance("ZAR");
@@ -48,6 +51,7 @@ class MetricsTest {
     @Autowired StatusReportHandler reports;
     @Autowired ParticipantRegistry participants;
     @Autowired LedgerFixtures fixtures;
+    @Autowired ClearedPayments currencies;
     @Autowired TransactionRunner tx;
     @Autowired MeterRegistry registry;
     @Autowired BacklogMetrics backlog;
@@ -117,8 +121,8 @@ class MetricsTest {
         double before = gauge("settle.reconciliation.refused.statements");
         long cycle = jdbc.sql("""
                         INSERT INTO settlement_cycle (currency, business_date, opens_at, closes_at, status, settled_at)
-                        VALUES ('XTS', '2020-01-02', '2020-01-01', '2020-01-02', 'SETTLED', now()) RETURNING id
-                        """).query(Long.class).single();
+                        VALUES (?, '2020-01-02', '2020-01-01', '2020-01-02', 'SETTLED', now()) RETURNING id
+                        """).param(currencies.unusedCurrency().getCurrencyCode()).query(Long.class).single();
         jdbc.sql("INSERT INTO refused_statement (cycle_id, participant_code, kind, reason) VALUES (?, ?, 'TOO_LARGE', 'x')")
                 .params(cycle, bank.code()).update();
         assertThat(gauge("settle.reconciliation.refused.statements")).isEqualTo(before + 1);
