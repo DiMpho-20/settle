@@ -99,6 +99,13 @@ class LedgerRepository {
                 .list();
     }
 
+    /** Waits until nobody holds the account's balance row, and does not keep it: the savepoint gives it back. */
+    void awaitUnlocked(AccountId id) {
+        jdbc.sql("SAVEPOINT await_unlocked").update();
+        jdbc.sql("SELECT 1 FROM account_balance WHERE account_id = ? FOR UPDATE").param(id.value()).query(Integer.class).optional();
+        jdbc.sql("ROLLBACK TO SAVEPOINT await_unlocked").update();
+    }
+
     long insertJournalEntry(JournalEntryRequest request) {
         return jdbc.sql("""
                         INSERT INTO journal_entry (entry_type, reference, description, currency)

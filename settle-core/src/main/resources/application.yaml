@@ -102,6 +102,9 @@ settle:
     # Payments that work on the in-transit account at once. Fewer than the pool's connections, so
     # that some are left for everything else while that account is locked.
     max-concurrent-in-transit: 6
+    # Payments from or to one customer account at once. They take turns at its row anyway, and
+    # while it is locked they leave connections for everyone else.
+    max-concurrent-per-account: 3
   outbox:
     # Delivery of instructions. See docs/design/outbox.md.
     poll-interval: 500ms

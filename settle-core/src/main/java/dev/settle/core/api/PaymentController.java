@@ -4,6 +4,7 @@ import dev.settle.core.idempotency.IdempotencyService;
 import dev.settle.core.idempotency.StoredResponse;
 import dev.settle.core.ledger.AccountId;
 import dev.settle.core.ledger.Money;
+import dev.settle.core.payments.AccountGate;
 import dev.settle.core.payments.Beneficiary;
 import dev.settle.core.payments.InTransitGate;
 import dev.settle.core.payments.Payment;
@@ -38,14 +39,16 @@ class PaymentController {
 
     private final PaymentService payments;
     private final IdempotencyService idempotency;
+    private final AccountGate accounts;
     private final InTransitGate gate;
     private final JsonMapper json;
     private final Counter replays;
 
-    PaymentController(PaymentService payments, IdempotencyService idempotency, InTransitGate gate, JsonMapper json,
+    PaymentController(PaymentService payments, IdempotencyService idempotency, AccountGate accounts, InTransitGate gate, JsonMapper json,
                       MeterRegistry metrics) {
         this.payments = payments;
         this.idempotency = idempotency;
+        this.accounts = accounts;
         this.gate = gate;
         this.json = json;
         this.replays = Counter.builder("settle.idempotency.replays")
@@ -69,7 +72,8 @@ class PaymentController {
             int status = payment.state().isTerminal() ? 201 : 202;
             return StoredResponse.of(status, json.writeValueAsString(PaymentResponse.from(payment)), payment.id().toString());
         });
-        StoredResponse response = command.beneficiary() == null ? once.get() : gate.enter(once);
+        StoredResponse response = accounts.enter(command.payer(), command.payee(),
+                () -> command.beneficiary() == null ? once.get() : gate.enter(once));
 
         if (response.replayed()) {
             replays.increment();

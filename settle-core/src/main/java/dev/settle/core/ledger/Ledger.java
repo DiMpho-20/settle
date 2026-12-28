@@ -94,6 +94,14 @@ public class Ledger {
         return toBalance(repository.findBalance(id).orElseThrow(() -> notFound(id).toException()));
     }
 
+    /**
+     * Waits, inside a transaction, until the account's balance row is free. Call it before posting an
+     * entry that also needs a row many others need, so that the wait does not hold that one.
+     */
+    public void awaitUnlocked(AccountId id) {
+        repository.awaitUnlocked(id);
+    }
+
     /** Records a balanced journal entry, throwing {@link LedgerException} if it is rejected. */
     public JournalEntryId post(JournalEntryRequest request) {
         return switch (tryPost(request)) {

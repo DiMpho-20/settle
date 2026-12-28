@@ -19,7 +19,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -29,8 +28,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
 
 /**
- * Something holds the row that every payment to another bank needs. Those payments are turned away
- * for now, and the rest of Settle goes on. More of them arrive than the pool has connections (10).
+ * Something holds a row that many payments need: the one of money in transit, or a customer's. Those
+ * payments are turned away for now, and the rest of Settle goes on. More of them arrive than the
+ * pool has connections (10).
  */
 @IntegrationTest
 class LockContentionTest {
@@ -118,7 +118,6 @@ class LockContentionTest {
 
     /** The same for a customer's own row, which payments from and to that customer need. */
     @Test
-    @Tag("known-gap")
     void aLockedCustomerAccountHoldsUpOnlyItsOwnPayments() throws Exception {
         long locked = ApiFixtures.openAccount(http, "100.00");
         ExecutorService clients = Executors.newVirtualThreadPerTaskExecutor();
@@ -141,7 +140,6 @@ class LockContentionTest {
 
     /** A payment locks its rows one after the other. While it waits for one, it keeps those it already has. */
     @Test
-    @Tag("known-gap")
     void aPaymentThatWaitsForItsPayerHoldsUpNoOtherPaymentToABank() throws Exception {
         offUs(UUID.randomUUID().toString(), alice); // from now on the in-transit account exists, with a lower id than the next payer
         long locked = ApiFixtures.openAccount(http, "100.00");
