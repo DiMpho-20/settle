@@ -22,9 +22,10 @@ The invariant checker verifies this for every payment in the database (P5). When
 
 Each instruction therefore carries an `expiryDateTime` (20 s after it is created). The receiving bank must reject an instruction that first arrives at or after that instant (`RJCT`, `TM01`). Once it has passed, "never received" also means "never will be". Because the two banks' clocks differ, Settle adds a margin (5 s) before it believes the answer. The time that counts is when the question was asked, not when the answer came.
 
-Three more conditions keep weak evidence out:
+Four more conditions keep weak evidence out:
 
 - A `404` counts only if its body names the instruction asked about. A wrong URL or a proxy also answers `404`.
+- An answer counts only if its text can be stored. One with control characters, other than line breaks and tabs, is unreadable, as it is in a status report or a statement.
 - An answer counts only if all of it arrived in time. A bank that sends `404`, or `202`, and then goes silent has not answered: after the request timeout Settle closes the connection and records a timeout ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
 - If the bank acknowledged the instruction, or ever reported on it, and later says it never received it, its statements contradict each other. Settle does not pick one: the payment stays `UNKNOWN` and is shown to operators.
 

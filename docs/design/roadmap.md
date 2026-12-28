@@ -57,11 +57,11 @@ At this pace the first demonstrable milestone (end of Phase 3) lands after Sprin
 | R-01 | A bank that stalls cannot hold up background work ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)) | `OffUsRoutingTest`, `StalledBankTest`, `BackgroundJobsTest` |
 | R-02 | A bank's token is checked before its report is read, and request bodies are limited | `RequestLimitsTest` |
 | R-03 | Different requests never have the same idempotency fingerprint | `SubmitPaymentTest`, `IdempotencyApiTest` |
-| R-04 | PostgreSQL closes committed ledger entries and refuses clearing plus reversal (V15) | `AppendOnlyLedgerTest`, `ClearedOrReversedConstraintTest`, `LedgerRulesMigrationTest` |
+| R-04 | PostgreSQL closes committed ledger entries and refuses clearing plus reversal (V15, V16) | `AppendOnlyLedgerTest`, `ClearedOrReversedConstraintTest`, `LedgerRulesMigrationTest` |
 | R-05 | The invariant checker knows which accounts each entry moves money between | `InvariantCheckerTest` |
 | R-06 | Simultaneous first payments in a currency share its internal accounts | `NewCurrencyConcurrencyTest` |
-| R-07 | Waits for locks and connections are bounded ([ADR-0014](../adr/0014-every-wait-for-the-database-is-bounded.md)) | `LockContentionTest` |
-| R-08 | Input is read strictly, and every error has the same form | `StrictInputTest` |
+| R-07 | Waits for the database are bounded, and one locked account cannot stop the rest ([ADR-0014](../adr/0014-every-wait-for-the-database-is-bounded.md)) | `LockContentionTest`, `AccountGateTest`, `FrozenDatabaseTest` |
+| R-08 | Input is read strictly, also from banks, and every error has the same form | `StrictInputTest`, `UnknownOutcomeTest`, `ReconciliationTest` |
 | R-09 | CI runs the Compose stack and the demo; local ports are private; dependencies are watched | The CI job "Compose stack and demo" |
 
 The description of pull request #61 has R-04 and R-05 the wrong way round. This table is right.
