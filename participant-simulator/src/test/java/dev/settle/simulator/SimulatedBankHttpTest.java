@@ -23,6 +23,10 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
+/**
+ * All tests share one bank, whose books only ever grow. A test therefore compares a balance with the
+ * one it started from, and never expects an account to be empty.
+ */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SimulatedBankHttpTest {
 
@@ -63,6 +67,7 @@ class SimulatedBankHttpTest {
     @Test
     void creditsAKnownAccountAndReportsAcceptance() throws Exception {
         var instruction = instruction("B-200", "12.34");
+        long before = balance("B-200");
 
         int status = http.post().uri("/instructions").contentType(MediaType.APPLICATION_JSON).body(instruction)
                 .retrieve().toBodilessEntity().getStatusCode().value();
@@ -70,12 +75,13 @@ class SimulatedBankHttpTest {
         assertThat(status).isEqualTo(202);
         awaitReports(1);
         assertThat(reports.getFirst()).contains("\"transactionStatus\":\"ACSC\"", instruction.endToEndId());
-        assertThat(balance("B-200")).isEqualTo(1234);
+        assertThat(balance("B-200")).isEqualTo(before + 1234);
     }
 
     @Test
     void duplicateInstructionHasOneEffectAndOneReport() throws Exception {
         var instruction = instruction("B-300", "1.00");
+        long before = balance("B-300");
         for (int i = 0; i < 3; i++) {
             http.post().uri("/instructions").contentType(MediaType.APPLICATION_JSON).body(instruction)
                     .retrieve().toBodilessEntity();
@@ -83,7 +89,7 @@ class SimulatedBankHttpTest {
         awaitReports(1);
         TimeUnit.MILLISECONDS.sleep(200);
         assertThat(reports).hasSize(1);
-        assertThat(balance("B-300")).isEqualTo(100);
+        assertThat(balance("B-300")).isEqualTo(before + 100);
     }
 
     @Test
@@ -163,6 +169,7 @@ class SimulatedBankHttpTest {
 
     @Test
     void theStatementListsWhatWasCredited() throws Exception {
+        long before = balance("B-100");
         Instant from = Instant.now();
         var first = instruction("B-100", "1.50");
         var second = instruction("B-200", "2.00");
@@ -178,7 +185,7 @@ class SimulatedBankHttpTest {
                 .containsExactly(first.messageId(), second.messageId());
         assertThat(statement.numberOfEntries()).isEqualTo(2);
         assertThat(statement.sum()).isEqualTo("3.50");
-        assertThat(balance("B-100")).isGreaterThanOrEqualTo(150);
+        assertThat(balance("B-100")).isEqualTo(before + 150);
     }
 
     @Test
