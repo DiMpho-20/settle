@@ -34,3 +34,6 @@ A bank that sent the headers of its answer and then went silent stopped all of S
 - If a bank's `202` is cut off after its headers, Settle does not count it as an acknowledgement. It sends the same message id again, which the bank recognises.
 - One job can still delay itself: a relay or resolver run waits for its slowest call, now for at most the request timeout.
 - Four mostly idle platform threads.
+- **Not covered: jobs that fail quickly.** The health check notices a run that does not end. A job whose every run fails at once appears only in the log and in the backlog metrics.
+- **Not covered: large answers.** The deadline limits how long an answer may take, not how large it may be. A bank that sends fast can still make Settle hold a large one in memory.
+- **Not covered: the keep-awake ping** (`settle.switch.keep-awake-interval`, off by default). It has a scheduler of its own and moves no money, so the health check does not watch it. Its calls have the same deadline.

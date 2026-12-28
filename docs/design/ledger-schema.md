@@ -92,7 +92,7 @@ A `CHECK` sees one row. "Postings sum to zero" is a property of a *group* of row
 
 An entry with two postings could once be given two more in a later transaction, as long as those also summed to zero. The entry still balanced, but history had changed. Now each entry records the transaction that wrote it (`created_in`), and a posting is accepted only in that transaction. A trigger sets the value, so a statement cannot choose another. Corrections are still possible, as new entries.
 
-Transaction numbers belong to one PostgreSQL cluster. After a dump is restored into another one, an old entry is open to the single future transaction that happens to get its number. The restored entries themselves are not affected, and the invariant checker still compares every balance with its postings.
+Transaction numbers belong to one PostgreSQL cluster. After a dump is restored into another one, an old entry is open to the single future transaction that happens to get its number. The restored entries themselves are not affected, and the invariant checker still compares every balance with its postings. This is a [known gap](../testing/known-gaps.md#an-entry-can-be-extended-after-a-restore).
 
 If a database already holds a payment that was both cleared and reversed, V15 stops and names it. It changes nothing, because only a person can say which entry was wrong.
 

@@ -1,4 +1,4 @@
-# ADR-0014: Every wait for the database is bounded, and money in transit cannot use every connection
+# ADR-0014: Waits for locks and connections are bounded, and money in transit cannot use every connection
 
 - **Status:** Proposed
 - **Date:** 2026-12-27
@@ -11,7 +11,7 @@ There were two further faults. A lock wait inside a payment was reported as `409
 
 ## Decision
 
-- **Every connection of the pool has limits**, set when it connects: `lock_timeout` 2 s, `statement_timeout` 30 s and `idle_in_transaction_session_timeout` 30 s. Waiting for a free connection ends after 5 s. Flyway uses its own connection without these limits, because a migration may rightly take longer.
+- **Every connection of the pool has limits**, set when it connects and enforced by PostgreSQL: `lock_timeout` 2 s, `statement_timeout` 30 s and `idle_in_transaction_session_timeout` 30 s. Waiting for a free connection ends after 5 s. Flyway uses its own connection without these limits, because a migration may rightly take longer. Neither does a database tool, so a person can still hold a lock for as long as they like. The limits protect whoever waits for it.
 - **At most six transactions work on money in transit at once** (`settle.payments.max-concurrent-in-transit`), out of ten connections. `InTransitGate` counts them. A request enters before it takes a connection and waits at most 2 s for a place. Payments to other banks, banks' status reports, refunds and operator resolutions pass through it.
 - **Temporary problems get `503 temporarily-unavailable` with `Retry-After`**: a lock or statement timeout, a deadlock that outlived its retries, a lost or missing connection, or no place in the gate. The transaction was rolled back, or its fate is unknown because the connection broke while it committed. In both cases the same request with the same key is safe.
 - **`409` now means only what it says**: the same key is being processed.
@@ -27,8 +27,14 @@ There were two further faults. A lock wait inside a payment was reported as `409
 ## Consequences
 
 - While the in-transit row is locked, payments between Settle's own customers go through, and the health check answers.
-- Six at a time does not lower throughput while the database keeps up, because these transactions already take turns at the row.
+- Six at a time costs a little throughput and shortens the slowest answers. With 30 clients paying another bank from different accounts, on a 4-core machine shared with the database, Settle accepted about 104 payments a second with six places and 112 without a limit. The slowest one percent took over 0.45 to 0.57 s instead of over 0.81 s.
+- The waits add up. In the worst case a payment to another bank waits about 13 s: 2 s for a place, 5 s for a connection, and 2 s each for its key, the payer's row and the in-transit row. Retrying a deadlock adds to that.
+- A repeated request goes through the gate too, although it only reads the stored answer. While the row is locked it can get `503` for a payment that was made. Repeating it later returns the answer.
+- `--check-invariants` has the same 30 s limit for a statement. A very large ledger needs a higher `SETTLE_DB_STATEMENT_TIMEOUT` for it.
 - Under more load than the row can carry, payments to other banks are turned away after about 2 s instead of waiting longer. Clients must retry with the same key.
 - Settling a cycle waits for the in-transit row for at most 2 s, then fails and runs again at the next interval.
 - The number belongs to one process. Several instances of Settle would each let six in, and each has its own pool.
-- Other rows are not covered. Many payments from one locked customer account can still fill the pool, for as long as their 2 s waits last.
+- **Not covered: one customer's row.** While it is locked, about ten simultaneous payments from or to that customer hold every connection. With 30 clients, other payments took over 4 s or got `503`, and so did the health check and the outbox relay.
+- **Not covered: a database that stops answering.** PostgreSQL enforces the limits, so they do not help if the server freezes or the network silently drops its answers. The driver then waits without end.
+
+Both are in [Known gaps](../testing/known-gaps.md), with proposed fixes.
