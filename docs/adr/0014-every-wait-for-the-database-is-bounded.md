@@ -34,7 +34,7 @@ There were two further faults. A lock wait inside a payment was reported as `409
 - Under more load than the row can carry, payments to other banks are turned away after about 2 s instead of waiting longer. Clients must retry with the same key.
 - Settling a cycle waits for the in-transit row for at most 2 s, then fails and runs again at the next interval.
 - The number belongs to one process. Several instances of Settle would each let six in, and each has its own pool.
-- **Not covered: one customer's row.** While it is locked, about ten simultaneous payments from or to that customer hold every connection. With 30 clients, other payments took over 4 s or got `503`, and so did the health check and the outbox relay.
+- **Not covered: one customer's row.** While it is locked, a payment from that customer to another bank can hold the in-transit row and wait, and all other payments to banks wait with it. About ten simultaneous payments from or to that customer hold every connection. With 30 clients paying from it, other payments took over 4 s or got `503`, and so did the health check and the outbox relay.
 - **Not covered: a database that stops answering.** PostgreSQL enforces the limits, so they do not help if the server freezes or the network silently drops its answers. The driver then waits without end.
 
 Both are in [Known gaps](../testing/known-gaps.md), with proposed fixes.

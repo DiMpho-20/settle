@@ -10,7 +10,7 @@ To close a gap, fix it, remove the tag from its test and delete its section here
 
 | Gap | Priority | Test |
 |---|---|---|
-| [One locked customer account can stop everything](#one-locked-customer-account) | P1 | `LockContentionTest.aLockedCustomerAccountHoldsUpOnlyItsOwnPayments` |
+| [One locked customer account can stop other payments](#one-locked-customer-account) | P1 | `LockContentionTest.aPaymentThatWaitsForItsPayerHoldsUpNoOtherPaymentToABank`, `LockContentionTest.aLockedCustomerAccountHoldsUpOnlyItsOwnPayments` |
 | [A database that stops answering is waited for without end](#a-database-that-stops-answering) | P1 | None yet; reproduced by pausing PostgreSQL |
 | [An entry can be extended after a restore](#an-entry-can-be-extended-after-a-restore) | P2, with R-21 | `LedgerRulesMigrationTest.aRestoredEntryStaysClosedToTheTransactionThatGetsItsNumber` |
 | [NUL characters from banks](#nul-characters-from-banks) | P2 | `UnknownOutcomeTest.anAnswerWithNulInItsTextCountsAsUnreadable`, `UnknownOutcomeTest.anErrorPageWithNulIsStillRecorded`, `ReconciliationTest.aStatementWithNulInItsTextIsRefused` |
@@ -18,9 +18,11 @@ To close a gap, fix it, remove the tag from its test and delete its section here
 
 ## One locked customer account
 
-Every payment locks the balance rows of its accounts. If something holds a customer's row, each payment from or to that customer keeps a connection for the 2 s of its lock timeout. The pool has ten.
+Every payment locks the balance rows of its accounts. If something else holds a customer's row, that customer's payments wait up to 2 s. Others suffer in two ways.
 
-Measured with the row locked and clients that keep paying from that account:
+**One payment is enough to hold up all payments to other banks.** Rows are locked in ascending account id ([ADR-0008](../adr/0008-concurrency-control-policy.md)). The in-transit account is created with the first payment to a bank, so it has a lower id than every later customer. A payment to a bank from a locked customer therefore takes the in-transit row first and keeps it while it waits for the customer's. A refund to that customer does the same.
+
+**About ten payments are enough to hold up everything.** Each one waiting keeps a connection, and the pool has ten. Measured with the row locked and clients that keep paying from that account:
 
 | Clients | Other payments | Health check | Outbox relay |
 |---|---|---|---|
@@ -28,9 +30,14 @@ Measured with the row locked and clients that keep paying from that account:
 | 10 | about 1.9 s | `200` after 1.9 s | about 1.8 s |
 | 30 | over 4 s, or `503` | over 8 s, or `503` | over 4 s, or fails |
 
-The timeouts keep this from lasting: it ends when the lock does, and no payment is lost or made twice. They do not prevent it. If the payments go to another bank, they fill the places of `InTransitGate` instead, and only other payments to banks suffer.
+The timeouts keep this from lasting: it ends when the lock does, and no payment is lost or made twice. They do not prevent it.
 
-**Proposed fix:** a second gate like `InTransitGate`, with at most three payments in progress for each customer account. They take turns at the row anyway.
+**Proposed fix, in two parts:**
+
+1. A payment to a bank, or a refund, first waits until the payer's row is free, without keeping it. Only then does it lock both rows in the usual order. Locking the in-transit row last would be simpler, but it moves the problem: a refund that waits for that row then holds up the customer's other payments. `LockContentionTest` showed this.
+2. A second gate like `InTransitGate`, with at most three payments in progress for each customer account. They take turns at the row anyway.
+
+In a trial of both, the two tests and the rest of the suite passed. Its effect on throughput has not been measured. Payments that share an account with the waiting ones, such as the same payee, still wait up to 2 s.
 
 ## A database that stops answering
 
