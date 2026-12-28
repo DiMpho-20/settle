@@ -31,7 +31,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -376,7 +375,6 @@ class UnknownOutcomeTest {
 
     /** PostgreSQL cannot store NUL, so text with it has to be refused before anything is written. */
     @Test
-    @Tag("known-gap")
     void anAnswerWithNulInItsTextCountsAsUnreadable() {
         Payment payment = unacknowledged();
         String messageId = instructions.forPayment(payment.id()).orElseThrow().messageId().toString();
@@ -393,7 +391,6 @@ class UnknownOutcomeTest {
     }
 
     @Test
-    @Tag("known-gap")
     void anErrorPageWithNulIsStillRecorded() {
         Payment payment = unacknowledged();
         bank.answerEnquiries(500, id -> "broken\0page");

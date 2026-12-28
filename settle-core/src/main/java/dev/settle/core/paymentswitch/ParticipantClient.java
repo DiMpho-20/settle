@@ -25,6 +25,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 
 /**
  * Talks to one participant over HTTP and classifies what happened. It never throws for a
@@ -46,7 +47,9 @@ public class ParticipantClient {
                              @Value("${settle.security.participant-token:}") String token,
                              ObservationRegistry observations) {
         this.properties = properties;
-        this.json = json;
+        this.json = json.rebuild()
+                .addModule(new SimpleModule("bank text").addDeserializer(String.class, new PlainText()))
+                .build();
         this.token = token == null ? "" : token;
         this.observations = observations;
         this.http = HttpClient.newBuilder().connectTimeout(properties.requestTimeout()).build();
@@ -213,6 +216,10 @@ public class ParticipantClient {
     }
 
     private static String abbreviate(String body) {
-        return body == null || body.length() <= 500 ? body : body.substring(0, 500);
+        if (body == null) {
+            return null;
+        }
+        String text = body.length() <= 500 ? body : body.substring(0, 500);
+        return text.replace('\0', '\uFFFD'); // PostgreSQL cannot store NUL
     }
 }
