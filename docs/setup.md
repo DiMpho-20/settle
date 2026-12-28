@@ -128,6 +128,8 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh
 | `SETTLE_SIMA_URL` | `http://localhost:8090` | Where Simulated Bank A listens |
 | `SETTLE_INSTRUCTION_LIFETIME` | `20s` | How long an instruction may be processed after it is created |
 | `SETTLE_REPORT_DEADLINE` | `30s` | How long to wait for a report before asking |
+| `SETTLE_MAX_ANSWER_SIZE` | `64KB` | Settle stops reading a bank's answer to an instruction or an enquiry at this size |
+| `SETTLE_MAX_STATEMENT_SIZE` | `10MB` | The same for a statement, enough for about 40,000 payments with one bank in one cycle |
 | `SETTLE_CYCLE_LENGTH` | empty | Settle every so often, for example `20s`, instead of daily at 17:00 Johannesburg time. For demonstrations |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | Where to send traces, for example `http://localhost:4318`. Empty means nowhere. The simulated bank has it too |
 | `SETTLE_TRACE_SAMPLING` | `1.0` | Share of payments traced. The simulated bank has it too |

@@ -12,7 +12,7 @@ Phase 5 design: what Settle does when it cannot tell whether an off-us payment h
 | `RJCT`, reported or in answer to an enquiry | `REVERSED` |
 | "Never received", **asked after the instruction expired**, from a bank that never showed it had the instruction | `REVERSED`, reason `NOT_RECEIVED` |
 | `PDNG`: received, not decided | `ROUTED`, keep waiting |
-| Timeout, dropped connection, error response, unreadable or incomplete answer | none; ask again later |
+| Timeout, dropped connection, error response, unreadable, incomplete or too large answer | none; ask again later |
 
 The invariant checker verifies this for every payment in the database (P5). When the bank cannot be brought to give evidence, an operator may decide instead, once the instruction can no longer arrive; that is recorded with a name and a reason ([outbox.md](outbox.md#what-operators-can-do)).
 
@@ -27,6 +27,7 @@ Four more conditions keep weak evidence out:
 - A `404` counts only if its body names the instruction asked about. A wrong URL or a proxy also answers `404`.
 - An answer counts only if its text can be stored. One with control characters, other than line breaks and tabs, is unreadable, as it is in a status report or a statement.
 - An answer counts only if all of it arrived in time. A bank that sends `404`, or `202`, and then goes silent has not answered: after the request timeout Settle closes the connection and records a timeout ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
+- An answer counts only if it is not too large. Settle stops reading at 64 KB (`settle.switch.max-answer-size`), closes the connection and records `TOO_LARGE`, also without the status.
 - If the bank acknowledged the instruction, or ever reported on it, and later says it never received it, its statements contradict each other. Settle does not pick one: the payment stays `UNKNOWN` and is shown to operators.
 
 ## How a payment is resolved

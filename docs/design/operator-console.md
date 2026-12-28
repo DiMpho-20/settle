@@ -1,6 +1,6 @@
 # Operator console
 
-Two pages at `http://localhost:8080/console/`. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
+Two pages. `http://localhost:8080` opens the desk, and the failure lab is linked from it. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
 
 ## Operator desk
 
@@ -12,6 +12,8 @@ Lists what needs a person, what is on its way, and what finished lately. Choosin
 | Unknown, "You can decide" | The instruction can no longer arrive | Mark it as paid, or refund it |
 | Unknown, "Next check" | The instruction could still arrive | Wait; the desk says from when a decision is allowed |
 | "You can retry" | Delivery was given up, and the instruction has not expired | Send it again under the same id |
+
+Below them, "Bank statements Settle cannot use" lists refused statements with the reason and how many later cycles wait. There is nothing to press: the bank has to send a correct one ([settlement](settlement.md#refused-statements)).
 
 Every action needs a name and a reason. The rules are Settle's, described in [outbox.md](outbox.md#what-operators-can-do); the page only shows them.
 

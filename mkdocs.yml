@@ -42,6 +42,7 @@ nav:
   - Testing:
       - Strategy: testing/strategy.md
       - Known gaps: testing/known-gaps.md
+      - Dependency security: testing/dependency-security.md
       - Quickstart: testing/quickstart.md
   - Project:
       - Overview: project/overview.md
@@ -58,6 +59,7 @@ nav:
       - Operator Console: design/operator-console.md
       - Chaos Testing: design/chaos-testing.md
       - Observability: design/observability.md
+      - Limits explained: design/limits-explained.md
       - Load Testing: design/load-testing.md
   - Decisions:
       - Overview: adr/README.md

@@ -1,35 +1,74 @@
 # Known gaps
 
-Weaknesses that are known and not fixed.
+Weaknesses that were found and what became of them. **Resolved** means that the weakness is gone and a test would notice if it came back. **Partially resolved** means that a part remains, which is described. **Still outstanding** means that nothing has been done about it yet.
 
-| Gap | Priority |
-|---|---|
-| [Vulnerable dependencies](#vulnerable-dependencies) | P1 |
-| [Refused statements hold up later ones](#refused-statements) | P2, R-15 |
-| [A bank's answer can be very large](#large-answers) | P2 |
-| [Many refunds to one locked customer](#many-refunds-to-one-locked-customer) | P3 |
-| [Old idempotency keys](#old-idempotency-keys) | P3 |
+| Gap | Priority | Status |
+|---|---|---|
+| [A bank's answer can be very large](#large-answers) | P2 | Resolved |
+| [Many refunds to one locked customer](#many-refunds-to-one-locked-customer) | P3 | Resolved |
+| [Old idempotency keys](#old-idempotency-keys) | P3 | Resolved |
+| [Vulnerable dependencies](#vulnerable-dependencies) | P1 | Partially resolved |
+| [Refused statements hold up later ones](#refused-statements) | P2, R-15 | Partially resolved |
+| [Many locked customers at once](#many-locked-customers-at-once) | P3 | Still outstanding |
+| [Jobs that fail quickly](#jobs-that-fail-quickly) | P3 | Still outstanding |
+| [The keep-awake ping is not watched](#keep-awake-ping) | P3 | Still outstanding |
 
-## Vulnerable dependencies
+## Resolved
 
-No version in use has been checked against published vulnerabilities. Dependabot alerts will do that for the Maven dependencies in `pom.xml`, the GitHub Actions and the packages in `requirements.txt`. These need a separate check:
+### Large answers
 
-- the operating system packages and the Java runtime in the images `eclipse-temurin`, `postgres`, `grafana`, `prometheus`, `jaeger` and `k6`;
-- the Swagger UI files packed inside the springdoc library;
-- the project's own code, its configuration and its secrets.
+**Was:** Settle limited how long a bank's answer may take, but not how large it may be. A bank that sends fast could make Settle hold a large answer in memory.
 
-## Refused statements
+**Now:** `LimitedBody` stops reading at `settle.switch.max-answer-size` (64 KB) or, for a statement, `max-statement-size` (10 MB), and closes the connection. The whole answer is then discarded, whatever its status said. The payment's outcome stays unknown and is asked for again. A statement is refused whole, so no part of it is ever reconciled, and operators see it.
 
-A statement that cannot be used is refused, for example because its totals do not add up or its text contains control characters. Settle asks again at every interval, and that bank's later statements wait until a good one arrives. The log is the only place that says so. R-15 will show it to operators.
+**Tests:** `AnswerSizeTest`, `OffUsRoutingTest`, `ReconciliationTest`, `AttemptOutcomeMigrationTest`.
 
-## Large answers
+### Many refunds to one locked customer
 
-Settle limits how long a bank's answer may take, but not how large it may be ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)). A bank that sends fast can make Settle hold a large answer in memory.
+**Was:** six rejections at the same moment for one customer whose account is locked took all six places for money in transit. For up to 2 s, payments to other banks were turned away.
 
-## Many refunds to one locked customer
+**Now:** at most three refunds to one customer are in progress at once, and they are counted before they take a place for money in transit. A refund or payment that has such a place waits for the customer's row for 0.5 s instead of 2 s. A refund that gives up is rolled back whole. The bank sends its report again, or Settle asks again, and the refund is then made once.
 
-Six rejections at the same moment for one customer whose account is locked can hold up payments to other banks for up to 2 s ([ADR-0014](../adr/0014-every-wait-for-the-database-is-bounded.md)).
+**Tests:** `LockContentionTest`, with six and more refunds to one locked customer, and with refunds to two of them. Both tests failed before the change.
 
-## Old idempotency keys
+### Old idempotency keys
 
-Keys stored before migration V14 keep the weaker fingerprint, because the original request is not stored.
+**Was:** keys stored before migration V14 kept a weaker fingerprint, under which two different requests could look the same.
+
+**Now:** a request with such a key is also compared with the payment the key made. The payment holds every field of the original request, so nothing has to be guessed and no stored data was changed. If a key led to no payment, only the old fingerprint can decide. No money moved in that case.
+
+**Tests:** `IdempotencyApiTest`.
+
+## Partially resolved
+
+### Vulnerable dependencies
+
+**Was:** no version in use had been checked against published vulnerabilities.
+
+**Now:** libraries, documentation tools and all container images have been scanned. Two things were fixed, and a weekly CI job repeats the scan. What was checked, what was found and why some findings stay is in [Dependency security](dependency-security.md).
+
+**Remains:** findings without a fix, findings in images that others publish, and components that no scanner here can check.
+
+### Refused statements
+
+**Was:** a statement that cannot be used was refused, and only the log said so. That bank's later statements waited without anyone being told.
+
+**Now:** each refusal is stored with its reason and the beginning of the answer. It is shown on the operator desk, at `GET /ops/refused-statements` and in the metric `settle_reconciliation_refused_statements`, with the number of later cycles that wait. It disappears by itself when a usable statement arrives. Two faults that had never been reported as refusals are now: a statement that reuses the id of an earlier one, and one whose amounts add up to more than a number can hold.
+
+**Remains:** later statements still wait for the refused one. This is deliberate. Statements are matched in order, and skipping one would leave a cycle unchecked without anyone having decided so. An action that lets an operator skip a statement would need its own rules and is not built. The bank has to send a correct one.
+
+**Tests:** `ReconciliationTest`, `MetricsTest`.
+
+## Still outstanding
+
+### Many locked customers at once
+
+The limits work for each customer. If about eight or more different customers are locked at the same moment, their payments and refunds can still take all six places for money in transit for a short time, and others can get `503`. Repeating the request is safe. PostgreSQL ends a wait after seconds, so it needs somebody to hold many rows on purpose. A lower wait would turn ordinary queues into errors.
+
+### Jobs that fail quickly
+
+`/actuator/health/jobs` notices a run that does not end. A job whose every run fails at once shows only in the log and in the backlog metrics ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)). A metric for the time since the last successful run would cover it.
+
+### Keep-awake ping
+
+The ping that keeps free hosting awake (`settle.switch.keep-awake-interval`, off by default) has a scheduler of its own, and the health check does not watch it. It moves no money, and its calls have the same deadline as all others.

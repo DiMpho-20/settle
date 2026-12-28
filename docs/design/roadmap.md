@@ -66,7 +66,17 @@ At this pace the first demonstrable milestone (end of Phase 3) lands after Sprin
 
 The description of pull request #61 has R-04 and R-05 the wrong way round. This table is right.
 
-What is still open is in [Known gaps](../testing/known-gaps.md).
+## Hardening after Sprint 9
+
+| ID | Requirement | Main tests |
+|---|---|---|
+| R-15 | Operators see which statements are refused and why | `ReconciliationTest`, `MetricsTest` |
+| | A bank's answer has a largest size | `AnswerSizeTest`, `OffUsRoutingTest` |
+| | Refunds to one locked customer leave room for others | `LockContentionTest` |
+| | Keys from before V14 are compared with the payment they made | `IdempotencyApiTest` |
+| | Libraries and images are checked for published vulnerabilities | [Dependency security](../testing/dependency-security.md) |
+
+Why the limits have the values and the order they have is in [Limits explained](limits-explained.md). What is still open is in [Known gaps](../testing/known-gaps.md).
 
 ## Why this order
 
