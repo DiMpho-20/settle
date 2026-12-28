@@ -1,0 +1,65 @@
+name: Security
+
+# Looks for published vulnerabilities in everything Settle is built from and runs on. Weekly, because
+# new ones are published for versions that do not change, and whenever one of those versions changes.
+# What it covers and what it does not: docs/testing/dependency-security.md.
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "**/pom.xml"
+      - "**/Dockerfile"
+      - "compose*.yaml"
+      - requirements.txt
+      - ".github/**"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Known vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Install the scanner
+        # Go checks the download against its public checksum database.
+        run: |
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: List the Java libraries, with those that others bring in
+        run: ./mvnw -B -q org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeAggregateBom -DoutputFormat=json -DincludeTestScope=true
+      - name: Build Settle's images
+        run: docker compose build --pull
+      - name: Scan
+        # The scanner exits with 1 when it finds something. The next step decides what that means.
+        run: |
+          mkdir -p target/security
+          scan() { name=$1; shift; osv-scanner scan "$@" --all-packages --format json > "target/security/$name.json" || [ $? -eq 1 ]; }
+          scan libraries source -L target/bom.json -L requirements.txt
+          docker compose --profile load -f compose.yaml -f compose.observability.yaml config --images | sort -u > target/security/images.txt
+          while read -r image; do
+            case $image in
+              settle-*) kind=own ;;
+              *) kind=other; docker pull -q "$image" ;;
+            esac
+            scan "$kind-$(echo "$image" | tr '/:' '--')" image "$image"
+          done < target/security/images.txt
+      - name: Fail if a library or one of Settle's images has a fix waiting
+        run: |
+          results() { for file in target/security/$1*.json; do echo "$(basename "$file" .json)=$file"; done; }
+          code=0
+          {
+            python3 .github/scripts/vulnerability-summary.py --fail-from 0 $(results libraries) || code=1
+            python3 .github/scripts/vulnerability-summary.py --fail-from 7 $(results own-) || code=1
+            python3 .github/scripts/vulnerability-summary.py $(results other-) || code=1
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
