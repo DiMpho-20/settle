@@ -14,6 +14,8 @@ COPY participant-simulator/src participant-simulator/src
 RUN ./mvnw -B -pl settle-core -am package -DskipTests
 
 FROM eclipse-temurin:25-jre
+# The base image is rebuilt less often than Ubuntu publishes fixes. Build with --pull --no-cache to get them all.
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 settle
 USER settle
 WORKDIR /app
