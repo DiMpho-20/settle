@@ -15,6 +15,8 @@ spring:
       maximum-pool-size: 10
       connection-timeout: 5000   # milliseconds to wait for a free connection
       data-source-properties:
+        # Seconds without any answer, for a server or network that has gone silent. Keep it longer than statement_timeout.
+        socketTimeout: ${SETTLE_DB_SOCKET_TIMEOUT:35}
         options: >-
           -c lock_timeout=${SETTLE_DB_LOCK_TIMEOUT:2s}
           -c statement_timeout=${SETTLE_DB_STATEMENT_TIMEOUT:30s}
