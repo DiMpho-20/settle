@@ -1,5 +1,6 @@
 package dev.settle.core.console;
 
+import dev.settle.core.reconciliation.RefusedStatement;
 import java.time.Instant;
 import java.util.List;
 
@@ -8,8 +9,10 @@ import java.util.List;
  *
  * @param now Settle's clock, so that a viewer with a wrong clock still sees correct ages
  * @param inTransit money taken from payers whose payments have no outcome yet
+ * @param refusedStatements statements of other banks that Settle could not use, with no good one since
  */
-public record Desk(Instant now, List<Amount> inTransit, List<Item> open, List<PaymentSummary> finished) {
+public record Desk(Instant now, List<Amount> inTransit, List<Item> open, List<RefusedStatement> refusedStatements,
+                   List<PaymentSummary> finished) {
 
     public record Amount(String amount, String currency) {}
 

@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
 
 /** The metrics say what happened, and nothing that was rolled back. */
@@ -51,6 +52,7 @@ class MetricsTest {
     @Autowired MeterRegistry registry;
     @Autowired BacklogMetrics backlog;
     @Autowired MutableClock clock;
+    @Autowired JdbcClient jdbc;
 
     StubParticipant bank;
     Account alice;
@@ -111,6 +113,24 @@ class MetricsTest {
     }
 
     @Test
+    void aRefusedStatementCountsUntilAGoodOneArrives() {
+        double before = gauge("settle.reconciliation.refused.statements");
+        long cycle = jdbc.sql("""
+                        INSERT INTO settlement_cycle (currency, business_date, opens_at, closes_at, status, settled_at)
+                        VALUES ('XTS', '2020-01-02', '2020-01-01', '2020-01-02', 'SETTLED', now()) RETURNING id
+                        """).query(Long.class).single();
+        jdbc.sql("INSERT INTO refused_statement (cycle_id, participant_code, kind, reason) VALUES (?, ?, 'TOO_LARGE', 'x')")
+                .params(cycle, bank.code()).update();
+        assertThat(gauge("settle.reconciliation.refused.statements")).isEqualTo(before + 1);
+
+        jdbc.sql("""
+                INSERT INTO participant_statement (statement_id, participant_code, cycle_id, entry_count, total_amount, payload)
+                VALUES ('S', ?, ?, 0, 0, '{}')
+                """).params(bank.code(), cycle).update();
+        assertThat(gauge("settle.reconciliation.refused.statements")).isEqualTo(before);
+    }
+
+    @Test
     void prometheusCanScrapeThem() {
         offUs();
         String scraped = RestClient.create("http://localhost:" + port).get().uri("/actuator/prometheus")
@@ -118,7 +138,8 @@ class MetricsTest {
 
         assertThat(scraped).contains("settle_payments_in_flight{", "settle_outbox_lag_seconds", "settle_outbox_dead_letters",
                 "settle_payment_transitions_total{", "settle_db_transaction_retries_total", "settle_idempotency_replays_total",
-                "settle_reconciliation_open_exceptions", "settle_status_reports_unreviewed_conflicts",
+                "settle_reconciliation_open_exceptions", "settle_reconciliation_refused_statements",
+                "settle_status_reports_unreviewed_conflicts",
                 "hikaricp_connections_pending");
     }
 

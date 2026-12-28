@@ -28,7 +28,8 @@ class BacklogMetrics implements MeterBinder {
     private static final List<String> IN_FLIGHT = List.of("ACCEPTED", "ROUTED", "UNKNOWN");
 
     private record Backlog(Map<String, Long> inFlight, double oldestInFlightSeconds, long outboxPending,
-                           double outboxLagSeconds, long deadLetters, long unreviewedConflicts, long openExceptions) {}
+                           double outboxLagSeconds, long deadLetters, long unreviewedConflicts, long openExceptions,
+                           long refusedStatements) {}
 
     private final JdbcClient jdbc;
     private final TransactionRunner tx;
@@ -57,6 +58,8 @@ class BacklogMetrics implements MeterBinder {
                 Backlog::unreviewedConflicts);
         gauge(registry, "settle.reconciliation.open.exceptions", null, "Reconciliation exceptions nobody has resolved",
                 Backlog::openExceptions);
+        gauge(registry, "settle.reconciliation.refused.statements", null, "Statements that could not be used, with no good one since",
+                Backlog::refusedStatements);
         FunctionCounter.builder("settle.db.transaction.retries", tx, TransactionRunner::retryCount)
                 .description("Transactions run again after a deadlock or serialization failure").register(registry);
     }
@@ -102,10 +105,14 @@ class BacklogMetrics implements MeterBinder {
                                (SELECT count(*) FROM inbound_message m WHERE m.outcome = 'CONFLICT'
                                    AND NOT EXISTS (SELECT 1 FROM operator_action a WHERE a.message_id = m.message_id)) AS conflicts,
                                (SELECT count(*) FROM reconciliation_item i WHERE i.result <> 'MATCHED'
-                                   AND NOT EXISTS (SELECT 1 FROM reconciliation_resolution r WHERE r.item_id = i.id)) AS exceptions
+                                   AND NOT EXISTS (SELECT 1 FROM reconciliation_resolution r WHERE r.item_id = i.id)) AS exceptions,
+                               (SELECT count(*) FROM refused_statement r
+                                 WHERE NOT EXISTS (SELECT 1 FROM participant_statement s
+                                                    WHERE s.cycle_id = r.cycle_id AND s.participant_code = r.participant_code)) AS refused
                         """)
                 .query((rs, row) -> new Backlog(inFlight, Math.max(0, rs.getDouble("oldest")), rs.getLong("pending"),
-                        Math.max(0, rs.getDouble("lag")), rs.getLong("dead"), rs.getLong("conflicts"), rs.getLong("exceptions")))
+                        Math.max(0, rs.getDouble("lag")), rs.getLong("dead"), rs.getLong("conflicts"), rs.getLong("exceptions"),
+                        rs.getLong("refused")))
                 .single();
     }
 }

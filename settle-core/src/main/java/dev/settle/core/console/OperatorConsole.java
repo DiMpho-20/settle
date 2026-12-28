@@ -5,6 +5,7 @@ import dev.settle.core.payments.ResolutionProperties;
 import dev.settle.core.payments.UnresolvedPayment;
 import dev.settle.core.payments.UnresolvedPayments;
 import dev.settle.core.paymentswitch.PaymentSwitch;
+import dev.settle.core.reconciliation.Reconciliation;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,14 +27,16 @@ public class OperatorConsole {
     private final JdbcClient jdbc;
     private final UnresolvedPayments unresolved;
     private final PaymentSwitch paymentSwitch;
+    private final Reconciliation reconciliation;
     private final ResolutionProperties resolution;
     private final Clock clock;
 
     OperatorConsole(JdbcClient jdbc, UnresolvedPayments unresolved, PaymentSwitch paymentSwitch,
-                    ResolutionProperties resolution, Clock clock) {
+                    Reconciliation reconciliation, ResolutionProperties resolution, Clock clock) {
         this.jdbc = jdbc;
         this.unresolved = unresolved;
         this.paymentSwitch = paymentSwitch;
+        this.reconciliation = reconciliation;
         this.resolution = resolution;
         this.clock = clock;
     }
@@ -43,7 +46,7 @@ public class OperatorConsole {
         Instant now = clock.instant();
         List<Desk.Item> open = new ArrayList<>(conflicts());
         unresolved.olderThan(Duration.ZERO, MAX_OPEN).forEach(payment -> inFlight(payment, now).ifPresent(open::add));
-        return new Desk(now, inTransit(), open, finished());
+        return new Desk(now, inTransit(), open, reconciliation.refused(true, MAX_OPEN), finished());
     }
 
     /** Everything recorded about a payment, in order. Empty if there is no such payment. */
