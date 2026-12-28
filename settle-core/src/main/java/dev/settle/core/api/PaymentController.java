@@ -14,6 +14,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.util.Currency;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -66,7 +67,7 @@ class PaymentController {
         String key = Requests.idempotencyKey(idempotencyKey);
         SubmitPayment command = toCommand(request);
 
-        Supplier<StoredResponse> once = () -> idempotency.execute(SCOPE, key, command.fingerprint(), command.legacyFingerprint(), () -> {
+        Supplier<StoredResponse> once = () -> idempotency.execute(SCOPE, key, command.fingerprint(), beforeV14(command), () -> {
             Payment payment = payments.submit(command);
             // 201 when the outcome is final; 202 while an off-us payment is still in flight.
             int status = payment.state().isTerminal() ? 201 : 202;
@@ -85,6 +86,19 @@ class PaymentController {
                 .location(URI.create("/payments/" + response.resourceId()))
                 .header("Idempotent-Replayed", Boolean.toString(response.replayed()))
                 .body(response.body());
+    }
+
+    private IdempotencyService.BeforeV14 beforeV14(SubmitPayment command) {
+        return new IdempotencyService.BeforeV14(command.legacyFingerprint(), id -> paymentId(id).flatMap(payments::find)
+                .map(made -> new SubmitPayment(made.payer(), made.payee(), made.beneficiary(), made.amount(), made.reference()).fingerprint()));
+    }
+
+    private static Optional<UUID> paymentId(String id) {
+        try {
+            return Optional.of(UUID.fromString(id));
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
     }
 
     @GetMapping("/{id}")
