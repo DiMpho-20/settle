@@ -139,6 +139,32 @@ class LockContentionTest {
         assertThat(ApiFixtures.balance(http, locked)).isEqualTo("100.00");
     }
 
+    /** A payment locks its rows one after the other. While it waits for one, it keeps those it already has. */
+    @Test
+    @Tag("known-gap")
+    void aPaymentThatWaitsForItsPayerHoldsUpNoOtherPaymentToABank() throws Exception {
+        offUs(UUID.randomUUID().toString(), alice); // from now on the in-transit account exists, with a lower id than the next payer
+        long locked = ApiFixtures.openAccount(http, "100.00");
+        List<Long> milliseconds = new ArrayList<>();
+        ExecutorService client = Executors.newVirtualThreadPerTaskExecutor();
+        try (Connection holder = PostgresTestcontainer.ownerConnection()) {
+            holder.createStatement().execute("SELECT 1 FROM account_balance WHERE account_id = " + locked + " FOR UPDATE");
+            Future<ResponseEntity<String>> blocked = client.submit(() -> offUs(UUID.randomUUID().toString(), locked));
+            TimeUnit.MILLISECONDS.sleep(500);
+            for (int i = 0; i < 2; i++) {
+                long started = System.nanoTime();
+                assertThat(offUs(UUID.randomUUID().toString(), alice).getStatusCode().value()).isEqualTo(202);
+                milliseconds.add((System.nanoTime() - started) / 1_000_000);
+            }
+            assertTurnedAway(List.of(blocked));
+            holder.rollback();
+        } finally {
+            client.shutdownNow();
+            ApiFixtures.rejectAll(http, jdbc, bank.code(), alice, 3);
+        }
+        assertThat(milliseconds).allSatisfy(taken -> assertThat(taken).isLessThan(1_000));
+    }
+
     private static void lockMoneyInTransit(Connection holder) throws SQLException {
         holder.createStatement().execute("""
                 SELECT 1 FROM account_balance WHERE account_id = (SELECT id FROM account WHERE code = 'IN-TRANSIT-ZAR') FOR UPDATE
