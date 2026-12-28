@@ -6,6 +6,7 @@ import dev.settle.core.ledger.LedgerRepository.LockedBalance;
 import dev.settle.core.ledger.PostingResult.Posted;
 import dev.settle.core.ledger.PostingResult.Rejected;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.Currency;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class Ledger {
+
+    private static final Duration ACCOUNT_WAIT = Duration.ofMillis(500);
 
     private static final String NUMERIC_VALUE_OUT_OF_RANGE = "22003";
 
@@ -96,10 +99,12 @@ public class Ledger {
 
     /**
      * Waits, inside a transaction, until the account's balance row is free. Call it before posting an
-     * entry that also needs a row many others need, so that the wait does not hold that one.
+     * entry that also needs a row many others need, so that the wait does not hold that one. It gives
+     * up sooner than other waits for a lock: whoever waits here also keeps a place in the queue for
+     * the shared row, and few can wait for the same account, so its owner has had time to finish.
      */
     public void awaitUnlocked(AccountId id) {
-        repository.awaitUnlocked(id);
+        repository.awaitUnlocked(id, ACCOUNT_WAIT);
     }
 
     /** Records a balanced journal entry, throwing {@link LedgerException} if it is rejected. */

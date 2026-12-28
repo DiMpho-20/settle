@@ -163,6 +163,73 @@ class LockContentionTest {
         assertThat(milliseconds).allSatisfy(taken -> assertThat(taken).isLessThan(1_000));
     }
 
+    /** A refund needs its customer's row as well. Banks reject many payments at once when they come back after an outage. */
+    @Test
+    void refundsToALockedCustomerLeaveRoomForOtherPaymentsToBanks() throws Exception {
+        for (int i = 0; i < BLOCKED; i++) {
+            offUs(UUID.randomUUID().toString(), alice);
+        }
+        List<String> reports = ApiFixtures.rejections(jdbc, alice, BLOCKED);
+        long other = ApiFixtures.openAccount(http, "100.00");
+        ExecutorService banks = Executors.newVirtualThreadPerTaskExecutor();
+        try (Connection holder = PostgresTestcontainer.ownerConnection()) {
+            lockCustomers(holder, alice);
+            List<Future<ResponseEntity<String>>> blocked = new ArrayList<>();
+            reports.forEach(report -> blocked.add(banks.submit(() -> ApiFixtures.report(http, bank.code(), report))));
+            TimeUnit.MILLISECONDS.sleep(300);
+            paymentsToBanksGoThrough(other, 1_000);
+            assertTurnedAway(blocked);
+            holder.rollback();
+        } finally {
+            banks.shutdownNow();
+        }
+        assertThat(ApiFixtures.balance(http, alice)).as("nothing was refunded halfway").isEqualTo("70.00");
+
+        reports.forEach(report -> assertThat(ApiFixtures.report(http, bank.code(), report).getBody()).contains("\"APPLIED\""));
+        reports.forEach(report -> assertThat(ApiFixtures.report(http, bank.code(), report).getBody()).contains("\"DUPLICATE\""));
+        assertThat(ApiFixtures.balance(http, alice)).as("each refunded once").isEqualTo("100.00");
+        ApiFixtures.rejectAll(http, jdbc, bank.code(), other, 5);
+    }
+
+    /** Three for each of two customers would fill all six places. None may keep one for long. */
+    @Test
+    void twoLockedCustomersTogetherLeaveRoomForOtherPaymentsToBanks() throws Exception {
+        long first = ApiFixtures.openAccount(http, "100.00");
+        long second = ApiFixtures.openAccount(http, "100.00");
+        ExecutorService clients = Executors.newVirtualThreadPerTaskExecutor();
+        try (Connection holder = PostgresTestcontainer.ownerConnection()) {
+            lockCustomers(holder, first, second);
+            List<Future<ResponseEntity<String>>> blocked = new ArrayList<>();
+            for (int i = 0; i < BLOCKED; i++) {
+                long payer = i % 2 == 0 ? first : second;
+                blocked.add(clients.submit(() -> offUs(UUID.randomUUID().toString(), payer)));
+            }
+            TimeUnit.MILLISECONDS.sleep(300);
+            paymentsToBanksGoThrough(alice, 1_500);
+            assertTurnedAway(blocked);
+            holder.rollback();
+        } finally {
+            clients.shutdownNow();
+        }
+        assertThat(ApiFixtures.balance(http, first)).isEqualTo("100.00");
+        assertThat(ApiFixtures.balance(http, second)).isEqualTo("100.00");
+        ApiFixtures.rejectAll(http, jdbc, bank.code(), alice, 5);
+    }
+
+    private static void lockCustomers(Connection holder, long... accounts) throws SQLException {
+        for (long account : accounts) {
+            holder.createStatement().execute("SELECT 1 FROM account_balance WHERE account_id = " + account + " FOR UPDATE");
+        }
+    }
+
+    private void paymentsToBanksGoThrough(long payer, int milliseconds) {
+        for (int i = 0; i < 5; i++) {
+            long started = System.nanoTime();
+            assertThat(offUs(UUID.randomUUID().toString(), payer).getStatusCode().value()).isEqualTo(202);
+            assertThat((System.nanoTime() - started) / 1_000_000).as("milliseconds").isLessThan(milliseconds);
+        }
+    }
+
     private static void lockMoneyInTransit(Connection holder) throws SQLException {
         holder.createStatement().execute("""
                 SELECT 1 FROM account_balance WHERE account_id = (SELECT id FROM account WHERE code = 'IN-TRANSIT-ZAR') FOR UPDATE
