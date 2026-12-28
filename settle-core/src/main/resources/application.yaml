@@ -11,7 +11,7 @@ spring:
     username: ${SETTLE_DB_USER:settle_app}
     password: ${SETTLE_DB_PASSWORD:settle_app}
     hikari:
-      # No wait is endless (ADR-0014). Migrations use a connection of their own without these limits.
+      # PostgreSQL ends a wait for a lock and a statement that runs too long (ADR-0014). Migrations use a connection of their own without these limits.
       maximum-pool-size: 10
       connection-timeout: 5000   # milliseconds to wait for a free connection
       data-source-properties:

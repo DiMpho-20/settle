@@ -19,6 +19,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -113,6 +114,29 @@ class LockContentionTest {
 
         reports.forEach(report -> assertThat(ApiFixtures.report(http, bank.code(), report).getBody()).contains("\"APPLIED\""));
         assertThat(ApiFixtures.balance(http, alice)).isEqualTo("95.00"); // all refunded once; five on-us payments
+    }
+
+    /** The same for a customer's own row, which payments from and to that customer need. */
+    @Test
+    @Tag("known-gap")
+    void aLockedCustomerAccountHoldsUpOnlyItsOwnPayments() throws Exception {
+        long locked = ApiFixtures.openAccount(http, "100.00");
+        ExecutorService clients = Executors.newVirtualThreadPerTaskExecutor();
+        try (Connection holder = PostgresTestcontainer.ownerConnection()) {
+            holder.createStatement().execute("SELECT 1 FROM account_balance WHERE account_id = " + locked + " FOR UPDATE");
+            List<Future<ResponseEntity<String>>> blocked = new ArrayList<>();
+            for (int i = 0; i < BLOCKED; i++) {
+                blocked.add(clients.submit(() -> ApiFixtures.pay(http, UUID.randomUUID().toString(),
+                        IdempotencyApiTest.body(locked, ApiFixtures.openAccount(http, null), "1.00"))));
+            }
+            TimeUnit.MILLISECONDS.sleep(500);
+            otherPaymentsGoThrough();
+            assertTurnedAway(blocked);
+            holder.rollback();
+        } finally {
+            clients.shutdownNow();
+        }
+        assertThat(ApiFixtures.balance(http, locked)).isEqualTo("100.00");
     }
 
     private static void lockMoneyInTransit(Connection holder) throws SQLException {

@@ -30,6 +30,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
@@ -325,6 +326,19 @@ class ReconciliationTest {
     void anOpenCycleCannotBeReconciled() {
         long cycle = payments.cycleOf(payments.cleared(currency, bank, 100));
         assertThatThrownBy(() -> reconciliation.reconcile(cycle, bank.code())).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** PostgreSQL cannot store NUL: such a statement is unusable, like one that does not add up. */
+    @Test
+    @Tag("known-gap")
+    void aStatementWithNulInItsTextIsRefused() {
+        Payment payment = payments.cleared(currency, bank, 100);
+        books.add(entry(payments.messageId(payment), payment, "1.00", "B-1\0"));
+        long cycle = settle(payment);
+
+        assertThat(reconcile(cycle, books)).isFalse();
+
+        assertThat(reconciliation.statements(cycle)).isEmpty();
     }
 
     private long settle(Payment anyInTheCycle) {

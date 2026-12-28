@@ -12,6 +12,7 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -61,6 +62,24 @@ class LedgerRulesMigrationTest {
         assertThatThrownBy(() -> entry("PAYMENT_CLEARED", payment, transit, payer)).isInstanceOf(DataAccessException.class);
         assertThat(entry("PAYMENT_ACCEPTED", "payment:" + UUID.randomUUID(), payer, transit)).isGreaterThan(accepted);
         assertThat(jdbc.sql("SELECT fingerprint_version FROM idempotency_key").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    /**
+     * A dump keeps each entry's transaction number, and the server it is restored to counts from its
+     * own. Sooner or later a transaction there gets the number of an old entry.
+     */
+    @Test
+    @Tag("known-gap")
+    void aRestoredEntryStaysClosedToTheTransactionThatGetsItsNumber() {
+        migrate("latest");
+        long restored = entry("PAYMENT_ACCEPTED", "payment:" + UUID.randomUUID(), payer, transit);
+
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            jdbc.sql("SET LOCAL session_replication_role = replica").update(); // no triggers, as when a dump is loaded
+            jdbc.sql("UPDATE journal_entry SET created_in = pg_current_xact_id() WHERE id = ?").param(restored).update();
+            jdbc.sql("SET LOCAL session_replication_role = origin").update();
+            insertPostings(restored, payer, transit);
+        })).isInstanceOf(DataAccessException.class).hasMessageContaining("closed");
     }
 
     /** Someone has to look at such a payment. A migration must not decide which entry was right. */

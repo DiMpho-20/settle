@@ -31,6 +31,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -371,6 +372,36 @@ class UnknownOutcomeTest {
     private Payment submit() {
         return payments.submit(SubmitPayment.offUs(alice.id(), new Beneficiary(bank.code(), "B-100", "Bob"),
                 Money.of(1_000, ZAR), "invoice"));
+    }
+
+    /** PostgreSQL cannot store NUL, so text with it has to be refused before anything is written. */
+    @Test
+    @Tag("known-gap")
+    void anAnswerWithNulInItsTextCountsAsUnreadable() {
+        Payment payment = unacknowledged();
+        String messageId = instructions.forPayment(payment.id()).orElseThrow().messageId().toString();
+        bank.answerEnquiries(200, id -> """
+                {"messageId": "RPT-%s", "originalMessageId": "%s", "originalEndToEndId": "%s",
+                 "transactionStatus": "RJCT", "statusReason": "AC04", "additionalInformation": "closed\\u0000"}
+                """.formatted(UUID.randomUUID(), messageId, payment.id()));
+
+        clock.advance(Duration.ofSeconds(1));
+        resolver.sweep();
+
+        assertThat(enquiries(payment)).containsExactly(Outcome.INVALID_ANSWER);
+        assertThat(state(payment)).isEqualTo(PaymentState.UNKNOWN);
+    }
+
+    @Test
+    @Tag("known-gap")
+    void anErrorPageWithNulIsStillRecorded() {
+        Payment payment = unacknowledged();
+        bank.answerEnquiries(500, id -> "broken\0page");
+
+        clock.advance(Duration.ofSeconds(1));
+        resolver.sweep();
+
+        assertThat(enquiries(payment)).containsExactly(Outcome.HTTP_ERROR);
     }
 
     private Payment unacknowledged() {
