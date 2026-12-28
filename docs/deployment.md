@@ -32,9 +32,11 @@ The Blueprint sets `SETTLE_SECURITY_ENABLED=true`. With that on:
 - **Operator login.** Every Settle page and endpoint needs the operator login, except `/actuator/health` (with `/actuator/health/jobs`, which shows only job names and durations), the sign-in page and the participant callback. That covers the desk, the failure lab, the API, Swagger and the `/ops` repairs.
   - Browsers sign in with a form and get a session protected by a CSRF token.
   - Scripts use HTTP Basic, for example `SETTLE_USER=… SETTLE_PASSWORD=… SETTLE_URL=https://… ./scripts/demo.sh`.
+- **Body limit.** Both applications refuse a request body larger than 64 KB with 413, counting it if its length is not declared.
 - **Startup checks.** Settle refuses to start if the operator password is shorter than 12 characters or the shared token is missing.
 - **Shared token, both ways.** Render generates the token once and gives it to both services through the `settle-participants` environment group.
   - The bank must send it with status reports, or Settle answers 401. Without it, anyone could clear or reverse a payment.
+  - It is checked before the body is read, so a caller without it cannot make Settle hold one.
   - Settle sends it on every call to the bank, and the bank answers 401 without it. Without it, anyone could read the bank's accounts or change its failure behaviour.
 - **Least privilege.** Settle connects as `settle_app`, which cannot update or delete ledger history. Flyway creates that role on first start, using the owner credentials from the database's connection string.
 - **Failure lab.** A running scenario changes how the bank treats *every* payment until it ends. Only the signed-in operator can start one, and leaving the page puts the bank back to normal.

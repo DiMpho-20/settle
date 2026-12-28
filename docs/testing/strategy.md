@@ -23,6 +23,7 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 | Chaos / fault injection | Crashes between steps, killed simulator processes, dropped DB connections, network latency and partitions | Fault points, real processes, a proxy that breaks connections | Two short runs on every push; ten longer ones nightly |
 | Reconciliation | Statements with missing, extra, duplicated and mismatched lines | Generated statements | Every push |
 | Regression | A test for every bug found, named after the issue | JUnit | Every push |
+| Compose stack | The images build, the stack starts, `scripts/demo.sh` gets the expected results and the invariant checker finds nothing | Docker Compose | Every push |
 | Load | Throughput and latency percentiles under concurrent load | k6 ([method and results](../design/load-testing.md)) | On demand; results published with hardware |
 
 ## Failure scenarios with a real participant
@@ -45,6 +46,7 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Opposite-direction transfers between two accounts at once | No deadlock (lock ordering) or deadlock retried successfully | L4, L6 |
 | Same request sent twice sequentially | Second returns identical response; one payment, one entry | P1, P2 |
 | Same request sent twice concurrently | One proceeds; other gets "in progress" then the stored result | P2 |
+| First payments in a new currency at the same moment | All accepted; one internal account | M1 |
 | Same key, different body | Rejected with a clear error | P2 |
 | Crash after ledger commit, before message send | Outbox delivers after restart; exactly one instruction effect | M1, P1, V2 |
 | Crash after the bank answered, before that is recorded | Sent again under the same message id; one effect | M1, P1 |
@@ -53,6 +55,7 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Bank unreachable until the instruction expires | Dead letter; never sent after expiry | V2, P5 |
 | Several relays at once | Each event sent once | M1 |
 | Bank sends its headers, then stalls | `TIMEOUT` and `UNKNOWN` within the request timeout; no refund, whatever the status said; the connection is closed | P5, V1, V2 |
+| The in-transit account stays locked while payments and bank reports pile up | They get `503` within seconds and succeed once when repeated; payments between customers go on | P1, P2 |
 | Every call to a bank is stuck | Cycles still settle; enquiries and statements do not wait for each other | V3 |
 | Operator refunds while the instruction can still arrive | Refused | P5 |
 | Crash before commit | No trace; client retry succeeds once | P1, P2 |
@@ -72,7 +75,9 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Statement missing a line, or with an extra, repeated or altered one | Exception raised with rule and reason; ledger unchanged | V3 |
 | Bank and Settle book a payment in different cycles | Matched, or explained by the next statement | V3 |
 | Statement that does not add up or covers the wrong period | Refused and asked for again | V3 |
-| Attempt to update or delete a posting | Rejected by the database | L3 |
+| Attempt to update or delete a posting, or to add one to a committed entry | Rejected by the database | L3 |
+| Clearing and reversing one payment, one after the other or at once | The second is rejected by the database | P1 |
+| Upgrading a database that is in use | History unchanged; stops by name at a payment that breaks a new rule | L3, P1, P2 |
 
 ## Invariant-to-test mapping
 
@@ -82,14 +87,14 @@ Maintained here as tests are written. Every row must link at least one test befo
 |---|---|
 | L1 | `BalancedEntryConstraintTest`, `JournalEntryRequestTest`, `InvariantCheckerTest` |
 | L2 | `SingleCurrencyConstraintTest`, `LedgerTest`, `InvariantCheckerTest` |
-| L3 | `AppendOnlyLedgerTest` |
+| L3 | `AppendOnlyLedgerTest`, `LedgerRulesMigrationTest` |
 | L4, L5 | `CachedBalancePropertyTest`, `LedgerTest`, `InvariantCheckerTest`; checker runs after every integration test |
 | L6 | `HotAccountConcurrencyTest`, `LedgerTest`, `InvariantCheckerTest` |
 | L4, L6 under concurrency | `HotAccountConcurrencyTest` (naive implementation fails), `OppositeDirectionConcurrencyTest`, `TransactionRunnerTest` |
-| P1 | `PaymentServiceTest` (one entry per payment and type, enforced by a unique index), `IdempotencyApiTest`, `StatusReportTest` (redelivered and concurrent duplicate reports), `InvariantCheckerTest`; checker runs after every integration test |
-| P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest` |
+| P1 | `PaymentServiceTest` (one entry per payment and type, enforced by a unique index), `ClearedOrReversedConstraintTest`, `IdempotencyApiTest`, `StatusReportTest` (redelivered and concurrent duplicate reports), `InvariantCheckerTest`; checker runs after every integration test |
+| P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest`, `LockContentionTest` (payments turned away while a row is locked are made once when repeated), `SubmitPaymentTest` (random text never gives two requests one fingerprint) |
 | P3 | `PaymentStateTest`, `MessageOrderPropertyTest` (random event orders against a model), `InvariantCheckerTest` (illegal, missing and inconsistent transitions); checker runs after every integration test |
-| P4 | `StatusReportTest`, `EndToEndTest` (settle-core and the simulator over HTTP), `InvariantCheckerTest` (state vs entries, entry amounts, orphan entries); checker runs after every integration test |
+| P4 | `StatusReportTest`, `EndToEndTest` (settle-core and the simulator over HTTP), `InvariantCheckerTest` (state vs entries, entry amounts and accounts, money in transit, orphan entries); checker runs after every integration test |
 | P5 | `UnknownOutcomeTest`, `PaymentLifecyclePropertyTest`, `MessageOrderPropertyTest`, `FailureScenariosTest`, `DeliveryRetryTest` (operator decisions), `InvariantCheckerTest`; checker runs after every integration test |
 | M2 | `StatusReportTest` (each inbound report applied at most once, by message id), `CrashBetweenStepsTest`, `InvariantCheckerTest`, `SimulatedBankHttpTest` (participant side) |
 | M1 | `CrashBetweenStepsTest`, `DeliveryRetryTest` (database refuses an accepted payment without an event), `InvariantCheckerTest`; checker runs after every integration test |

@@ -10,6 +10,7 @@ public class LedgerException extends RuntimeException {
         UNBALANCED_ENTRY,
         INSUFFICIENT_FUNDS,
         DUPLICATE_ENTRY,
+        AMOUNT_OUT_OF_RANGE,
         INTEGRITY_VIOLATION
     }
 

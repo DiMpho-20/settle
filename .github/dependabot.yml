@@ -1,0 +1,42 @@
+# Weekly pull requests for newer versions. Small updates come together, so that one CI run covers
+# them. Actions are pinned to commits, and this is what keeps the pins current.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      maven-minor:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories: [/settle-core, /participant-simulator]
+    schedule:
+      interval: weekly
+    ignore:
+      # The Java version is decided in pom.xml.
+      - dependency-name: eclipse-temurin
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # A new major version cannot read the old data directory; it needs a migration.
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly

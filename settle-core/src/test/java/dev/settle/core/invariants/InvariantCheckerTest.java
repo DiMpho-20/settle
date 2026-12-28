@@ -5,9 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.PostgresTestcontainer;
 import java.sql.Connection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -111,6 +115,7 @@ class InvariantCheckerTest {
     @Test
     void detectsPaymentBothClearedAndReversed() throws Exception {
         List<Violation> violations = withPlantedState(jdbc -> {
+            jdbc.sql("DROP INDEX journal_entry_cleared_or_reversed").update(); // it refuses this state
             long payer = account(jdbc, "ZAR");
             long transit = account(jdbc, "ZAR");
             UUID payment = payment(jdbc, "CLEARED", payer, transit, 100);
@@ -131,6 +136,51 @@ class InvariantCheckerTest {
         });
         assertThat(violations).extracting(Violation::description)
                 .contains("payment entry moves a different amount from the payment");
+    }
+
+    @Test
+    void detectsMoneyThatWentToTheWrongAccount() throws Exception {
+        assertThat(entryBetween("COMPLETED", "ON_US_TRANSFER", "payer", "payee")).isEmpty();
+        assertThat(entryBetween("COMPLETED", "ON_US_TRANSFER", "payer", "other")).hasSize(1);
+        assertThat(entryBetween("COMPLETED", "ON_US_TRANSFER", "other", "payee")).hasSize(1);
+        assertThat(entryBetween("COMPLETED", "ON_US_TRANSFER", "payee", "payer")).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ACCEPTED, PAYMENT_ACCEPTED, payer, IN-TRANSIT-ZAR", "CLEARED, PAYMENT_CLEARED, IN-TRANSIT-ZAR, DUE-TO-SIMA-ZAR",
+            "REVERSED, PAYMENT_REVERSED, IN-TRANSIT-ZAR, payer"})
+    void detectsMoneyThatWentToTheWrongAccountOnItsWayToAnotherBank(String state, String type, String debit, String credit)
+            throws Exception {
+        assertThat(entryBetween(state, type, debit, credit)).isEmpty();
+        assertThat(entryBetween(state, type, debit, "other")).singleElement().asString()
+                .contains(type, "expected " + (debit.equals("payer") ? "P-payer" : debit));
+        assertThat(entryBetween(state, type, "other", credit)).hasSize(1);
+    }
+
+    @Test
+    void detectsAnInTransitBalanceThatNoPaymentExplains() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long transit = named(jdbc, "IN-TRANSIT-XTS", "XTS");
+            long entry = entry(jdbc, "XTS");
+            posting(jdbc, entry, account(jdbc, "XTS"), 50, true);
+            posting(jdbc, entry, transit, -50, true);
+        });
+        assertThat(details(violations, "P4")).containsExactly("IN-TRANSIT-XTS: ledger 50, payments 0");
+    }
+
+    @Test
+    void detectsASettlementPaidFromTheWrongAccount() throws Exception {
+        for (boolean right : new boolean[] {true, false}) {
+            List<Violation> violations = withPlantedState(jdbc -> {
+                long payingAccount = named(jdbc, right ? "SETTLEMENT-XTS" : "CUST-NOT-OURS", "XTS");
+                long entry = jdbc.sql("INSERT INTO journal_entry (entry_type, currency) VALUES ('SETTLEMENT', 'XTS') RETURNING id")
+                        .query(Long.class).single();
+                posting(jdbc, entry, named(jdbc, "DUE-TO-SIMA-XTS", "XTS"), 50, true);
+                posting(jdbc, entry, payingAccount, -50, true);
+            });
+            assertThat(violations.stream().filter(v -> v.description().equals("settlement entry uses the wrong account"))
+                    .map(Violation::detail)).hasSize(right ? 0 : 1).allMatch(d -> d.contains("CUST-NOT-OURS"));
+        }
     }
 
     @Test
@@ -397,6 +447,40 @@ class InvariantCheckerTest {
                                      settlement_cycle_id, cleared_at)
                 VALUES (?, ?, ?, 'SIMA', 'B-1', ?, 'XTS', ?, now() + ?::interval)
                 """).params(UUID.randomUUID(), state, account(jdbc, "XTS"), amount, cycle, clearedAfterNow).update();
+    }
+
+    /** What the checker says about the accounts of the one entry of a payment from payer, to payee or to SIMA. */
+    private static List<String> entryBetween(String state, String type, String debit, String credit) throws Exception {
+        return withPlantedState(jdbc -> {
+            UUID payment = UUID.randomUUID();
+            Map<String, Long> accounts = new HashMap<>();
+            for (String name : List.of("payer", "payee", "other", "IN-TRANSIT-ZAR", "DUE-TO-SIMA-ZAR")) {
+                accounts.put(name, name.contains("-")
+                        ? jdbc.sql("SELECT id FROM account WHERE code = ?").param(name).query(Long.class).single()
+                        : named(jdbc, "P-" + name + payment, "ZAR"));
+            }
+            boolean onUs = type.equals("ON_US_TRANSFER");
+            jdbc.sql("""
+                    INSERT INTO payment (id, state, payer_account_id, payee_account_id, creditor_agent, creditor_account,
+                                         amount, currency, next_check_at, settlement_cycle_id, cleared_at, journal_entry_id)
+                    VALUES (:id, :state, :payer, :payee, :bank, :bankAccount, 100, 'ZAR',
+                            CASE WHEN :state = 'ACCEPTED' THEN now() END, :cycle, CASE WHEN :state = 'CLEARED' THEN now() END,
+                            CASE WHEN :state = 'COMPLETED' THEN -1 END)
+                    """)
+                    .param("id", payment).param("state", state).param("payer", accounts.get("payer"))
+                    .param("payee", onUs ? accounts.get("payee") : null, java.sql.Types.BIGINT)
+                    .param("bank", onUs ? null : "SIMA", java.sql.Types.VARCHAR)
+                    .param("bankAccount", onUs ? null : "B-1", java.sql.Types.VARCHAR)
+                    .param("cycle", state.equals("CLEARED") ? cycle(jdbc, "XTS", "OPEN") : null, java.sql.Types.BIGINT).update();
+            paymentEntry(jdbc, payment, type, accounts.get(debit), accounts.get(credit), 100);
+        }).stream().filter(v -> v.description().equals("payment entry debits or credits the wrong account"))
+                .map(Violation::detail).toList();
+    }
+
+    private static long named(JdbcClient jdbc, String code, String currency) {
+        long id = account(jdbc, currency);
+        jdbc.sql("UPDATE account SET code = ? WHERE id = ?").params(code, id).update();
+        return id;
     }
 
     private static List<String> clearedByOperator(String action) throws Exception {

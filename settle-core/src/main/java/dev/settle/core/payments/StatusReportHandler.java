@@ -50,6 +50,7 @@ public class StatusReportHandler {
     private final InboundMessageLog inbound;
     private final PaymentOutcomes outcomes;
     private final TransactionRunner tx;
+    private final InTransitGate gate;
     private final ResolutionProperties resolution;
     private final FaultPoints faults;
     private final PaymentContext context;
@@ -57,13 +58,14 @@ public class StatusReportHandler {
     private final Clock clock;
 
     StatusReportHandler(PaymentRepository payments, InstructionLog instructions, InboundMessageLog inbound,
-                        PaymentOutcomes outcomes, TransactionRunner tx, ResolutionProperties resolution,
+                        PaymentOutcomes outcomes, TransactionRunner tx, InTransitGate gate, ResolutionProperties resolution,
                         FaultPoints faults, PaymentContext context, PaymentMetrics metrics, Clock clock) {
         this.payments = payments;
         this.instructions = instructions;
         this.inbound = inbound;
         this.outcomes = outcomes;
         this.tx = tx;
+        this.gate = gate;
         this.resolution = resolution;
         this.faults = faults;
         this.context = context;
@@ -84,7 +86,7 @@ public class StatusReportHandler {
             return duplicate(seen.get());
         }
         try {
-            return tx.run(status -> apply(participantCode, report, payload));
+            return gate.enter(() -> tx.run(status -> apply(participantCode, report, payload)));
         } catch (DuplicateKeyException e) {
             // A concurrent delivery of the same report committed first; this one rolled back whole.
             return duplicate(inbound.find(report.messageId()).orElseThrow(() -> e));

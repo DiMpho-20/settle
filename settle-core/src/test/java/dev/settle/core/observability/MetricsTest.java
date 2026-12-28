@@ -87,6 +87,7 @@ class MetricsTest {
 
     @Test
     void theBacklogGrowsWhileABankIsDownAndShrinksWhenItAnswers() {
+        drain(); // so that only this payment moves the numbers
         double pending = gauge("settle.outbox.pending");
         double unknown = inFlight("UNKNOWN");
         bank.respondWith(503);
@@ -98,7 +99,7 @@ class MetricsTest {
 
         bank.respondWith(202);
         clock.advance(Duration.ofSeconds(2));
-        relay.poll();
+        drain();
         assertThat(inFlight("UNKNOWN")).isEqualTo(unknown);
         assertThat(gauge("settle.outbox.pending")).isLessThanOrEqualTo(pending);
         assertThat(calls("HTTP_202")).isEqualTo(1);
@@ -119,6 +120,12 @@ class MetricsTest {
                 "settle_payment_transitions_total{", "settle_db_transaction_retries_total", "settle_idempotency_replays_total",
                 "settle_reconciliation_open_exceptions", "settle_status_reports_unreviewed_conflicts",
                 "hikaricp_connections_pending");
+    }
+
+    private void drain() {
+        while (relay.poll() > 0) {
+            // Other tests leave events in the shared database; clear every due batch.
+        }
     }
 
     private Payment offUs() {

@@ -34,14 +34,25 @@ Errors are RFC 9457 problem details, with content type `application/problem+json
 |---|---|---|
 | `invalid-request` | `400` | A header or field is missing or malformed |
 | `unauthorized` | `401` | A bank's report came without the right token |
+| `request-too-large` | `413` | The body is larger than 64 KB (`settle.http.max-request-size`) |
 | `not-found` | `404` | No such payment, account, bank, event or report |
 | `idempotency-request-in-progress` | `409` | The first request with this key is still running. Try again after `Retry-After` seconds |
 | `repair-not-allowed` | `409` | The operator action would be unsafe or pointless. Nothing changed |
 | `invalid-payment` | `422` | The request is well formed but cannot be accepted |
 | `idempotency-key-reused` | `422` | The key was used before with a different request |
+| `amount-out-of-range` | `422` | The amount would take a balance past what the ledger can hold (about 92 quadrillion rand) |
+| `internal-error` | `500` | A bug. The log has the details under the response's `Correlation-Id` |
+| `temporarily-unavailable` | `503` | Settle could not do it just now, for example because a lock or a database connection did not become free in time. Send the same request again after `Retry-After` seconds, with the same `Idempotency-Key` if it had one |
 | `bank-unavailable` | `503` | A simulated bank did not answer a simulation endpoint |
 
-Unreadable JSON, or a path value of the wrong kind, answers `400` without a `type`.
+Errors say what is wrong in terms of the request and never show internals. Other statuses that the web server answers by itself, such as `405` and `415`, are problem details without a `type`.
+
+**Requests are read strictly.** All of these get `400` with the name of the field:
+
+- text that is not a JSON string, for example `"amount": 1.5`;
+- control characters in text, except line breaks and tabs;
+- a whole number with a fraction, or one that is out of range;
+- a field that does not exist, so that a misspelled `reference` is not silently lost. Only messages from banks may have extra fields.
 
 ---
 
@@ -87,7 +98,7 @@ Submits a payment, at most once per key. The full contract is in [Payments API a
 
 Both carry `Location: /payments/{id}` and `Idempotent-Replayed`, which is `true` when the stored response of an earlier request is returned.
 
-**Errors:** `400` `invalid-request`; `409` `idempotency-request-in-progress`; `422` `invalid-payment` (for example an unknown account or bank, or payer and payee are the same) or `idempotency-key-reused`
+**Errors:** `400` `invalid-request`; `409` `idempotency-request-in-progress`; `422` `invalid-payment` (for example an unknown account or bank, or payer and payee are the same) or `idempotency-key-reused`; `503` `temporarily-unavailable`
 
 ### `GET /payments/{id}`
 
@@ -159,7 +170,7 @@ Called by a bank to say what happened to an instruction. Safe to repeat: a `mess
 | `CONFLICT` | It contradicts the payment's final outcome. Recorded for an operator |
 | `UNMATCHED` | Settle sent this bank no such instruction |
 
-**Errors:** `400` (invalid report), `401` (missing or wrong token, when deployed), `404` (unknown bank)
+**Errors:** `400` (invalid report), `401` (missing or wrong token, when deployed; the body is not read), `404` (unknown bank)
 
 ---
 
@@ -481,7 +492,7 @@ What the bank's own books say. The balance is in cents.
 
 ## Simulated bank
 
-A separate application at `http://localhost:8090`. When a token is set, everything but its health check needs the `Settle-Participant-Token` header.
+A separate application at `http://localhost:8090`. When a token is set, everything but its health check needs the `Settle-Participant-Token` header. Bodies larger than 64 KB (`sim.max-request-size`) get `413`.
 
 | Method and path | Purpose |
 |---|---|
@@ -498,11 +509,11 @@ A separate application at `http://localhost:8090`. When a token is set, everythi
 
 ### `GET /actuator/health`
 
-On both applications. `status` is `UP` when it is healthy.
+On both applications. `status` is `UP` when it is healthy. On Settle it is `DEGRADED`, still with `200`, while a background job has been running for too long.
 
 ### `GET /actuator/health/jobs`
 
-On Settle. `200` normally, `503` with status `OVERRUNNING` and the job's name while a background job has been running for too long ([Observability](../design/observability.md#background-jobs)). Needs no login.
+On Settle. `200` normally, `503` with status `DEGRADED` and the job's name while a background job has been running for too long ([Observability](../design/observability.md#background-jobs)). Needs no login.
 
 ### `GET /actuator/prometheus`
 

@@ -72,13 +72,7 @@ class SimulationController {
     }
 
     private Account fundingAccount(Currency currency) {
-        String code = "SIM-FUNDING-" + currency.getCurrencyCode();
-        return ledger.accountByCode(code).orElseGet(() -> {
-            try {
-                return ledger.openAccount(code, "Simulation funding " + currency, AccountType.EQUITY, currency);
-            } catch (LedgerException e) {
-                return ledger.accountByCode(code).orElseThrow(() -> e); // lost a creation race
-            }
-        });
+        return ledger.ensureAccount("SIM-FUNDING-" + currency.getCurrencyCode(), "Simulation funding " + currency,
+                AccountType.EQUITY, currency);
     }
 }

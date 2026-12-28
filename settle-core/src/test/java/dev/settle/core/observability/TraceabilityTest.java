@@ -134,7 +134,7 @@ class TraceabilityTest {
         String id = pay("order-crash", "T-1");
         Await.until(crashes::happened);
 
-        relay.poll(); // what a restarted Settle does; it knows only what is in the database
+        drain(); // what a restarted Settle does; it knows only what is in the database
         awaitState(id, "CLEARED");
 
         assertEveryLineAbout(id, "order-crash");
@@ -165,6 +165,12 @@ class TraceabilityTest {
             }).retrieve().toBodilessEntity();
             String used = response.getHeaders().getFirst(CorrelationId.HEADER);
             assertThat(UUID.fromString(used)).as("for <%s>", sent).isNotNull();
+        }
+    }
+
+    private void drain() {
+        while (relay.poll() > 0) {
+            // Other tests leave events in the shared database; clear every due batch.
         }
     }
 

@@ -5,6 +5,7 @@ import dev.settle.core.idempotency.StoredResponse;
 import dev.settle.core.ledger.AccountId;
 import dev.settle.core.ledger.Money;
 import dev.settle.core.payments.Beneficiary;
+import dev.settle.core.payments.InTransitGate;
 import dev.settle.core.payments.Payment;
 import dev.settle.core.payments.PaymentService;
 import dev.settle.core.payments.SubmitPayment;
@@ -13,6 +14,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.util.Currency;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -36,13 +38,15 @@ class PaymentController {
 
     private final PaymentService payments;
     private final IdempotencyService idempotency;
+    private final InTransitGate gate;
     private final JsonMapper json;
     private final Counter replays;
 
-    PaymentController(PaymentService payments, IdempotencyService idempotency, JsonMapper json,
+    PaymentController(PaymentService payments, IdempotencyService idempotency, InTransitGate gate, JsonMapper json,
                       MeterRegistry metrics) {
         this.payments = payments;
         this.idempotency = idempotency;
+        this.gate = gate;
         this.json = json;
         this.replays = Counter.builder("settle.idempotency.replays")
                 .description("Payment requests answered with the response of an earlier one").register(metrics);
@@ -59,12 +63,13 @@ class PaymentController {
         String key = Requests.idempotencyKey(idempotencyKey);
         SubmitPayment command = toCommand(request);
 
-        StoredResponse response = idempotency.execute(SCOPE, key, command.fingerprint(), () -> {
+        Supplier<StoredResponse> once = () -> idempotency.execute(SCOPE, key, command.fingerprint(), command.legacyFingerprint(), () -> {
             Payment payment = payments.submit(command);
             // 201 when the outcome is final; 202 while an off-us payment is still in flight.
             int status = payment.state().isTerminal() ? 201 : 202;
             return StoredResponse.of(status, json.writeValueAsString(PaymentResponse.from(payment)), payment.id().toString());
         });
+        StoredResponse response = command.beneficiary() == null ? once.get() : gate.enter(once);
 
         if (response.replayed()) {
             replays.increment();

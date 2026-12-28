@@ -5,6 +5,7 @@ import dev.settle.core.ledger.LedgerException.Reason;
 import dev.settle.core.ledger.LedgerRepository.LockedBalance;
 import dev.settle.core.ledger.PostingResult.Posted;
 import dev.settle.core.ledger.PostingResult.Rejected;
+import java.sql.SQLException;
 import java.util.Currency;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class Ledger {
+
+    private static final String NUMERIC_VALUE_OUT_OF_RANGE = "22003";
 
     private final LedgerRepository repository;
     private final TransactionRunner tx;
@@ -66,6 +69,17 @@ public class Ledger {
         } catch (DuplicateKeyException e) {
             throw new LedgerException(Reason.DUPLICATE_ACCOUNT_CODE, "Account code already exists: " + code, e);
         }
+    }
+
+    /**
+     * The account with this code, opened now if it does not exist yet. Safe when several
+     * transactions need it first at the same moment: a duplicate key would abort all but one.
+     */
+    public Account ensureAccount(String code, String name, AccountType type, Currency currency) {
+        return repository.findAccountByCode(code).orElseGet(() -> tx.run(status -> {
+            repository.insertAccountIfAbsent(code, name, type, currency);
+            return repository.findAccountByCode(code).orElseThrow();
+        }));
     }
 
     public java.util.Optional<Account> accountByCode(String code) {
@@ -134,6 +148,8 @@ public class Ledger {
             });
         } catch (DataIntegrityViolationException e) {
             throw translate(e);
+        } catch (ArithmeticException e) {
+            throw new LedgerException(Reason.AMOUNT_OUT_OF_RANGE, "A balance would exceed what the ledger can hold", e);
         }
     }
 
@@ -154,6 +170,9 @@ public class Ledger {
 
     private static LedgerException translate(DataIntegrityViolationException e) {
         String message = String.valueOf(e.getMostSpecificCause().getMessage());
+        if (e.getMostSpecificCause() instanceof SQLException sql && NUMERIC_VALUE_OUT_OF_RANGE.equals(sql.getSQLState())) {
+            return new LedgerException(Reason.AMOUNT_OUT_OF_RANGE, message, e);
+        }
         if (message.contains("unbalanced") || message.contains("at least 2")) {
             return new LedgerException(Reason.UNBALANCED_ENTRY, message, e);
         }

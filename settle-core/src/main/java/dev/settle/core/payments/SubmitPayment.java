@@ -44,10 +44,36 @@ public record SubmitPayment(AccountId payer, AccountId payee, Beneficiary benefi
     /**
      * SHA-256 of a canonical form of the request, used to tell an idempotent retry from a
      * different request that reuses a key. Built from parsed values, so formatting differences
-     * in the JSON (whitespace, field order, "10.5" vs "10.50") do not change it.
+     * in the JSON (whitespace, field order, "10.5" vs "10.50") do not change it. Each field is
+     * preceded by its length, so no text can pass for the fields that follow it.
      */
     public String fingerprint() {
-        String canonical = String.join("|",
+        StringBuilder canonical = new StringBuilder();
+        for (Object field : new Object[] {
+                payer.value(),
+                payee == null ? null : payee.value(),
+                beneficiary == null ? null : beneficiary.bankCode(),
+                beneficiary == null ? null : beneficiary.accountNumber(),
+                beneficiary == null ? null : beneficiary.name(),
+                amount.minorUnits(),
+                amount.currency().getCurrencyCode(),
+                reference}) {
+            if (field == null) {
+                canonical.append("-;"); // absent, which is not the same as empty ("0:;")
+            } else {
+                String text = field.toString();
+                canonical.append(text.length()).append(':').append(text).append(';');
+            }
+        }
+        return sha256(canonical.toString());
+    }
+
+    /**
+     * How fingerprints were calculated before V14, for comparison with keys stored then. Text that
+     * contains the separator can make two different requests equal.
+     */
+    public String legacyFingerprint() {
+        return sha256(String.join("|",
                 Long.toString(payer.value()),
                 payee == null ? "" : Long.toString(payee.value()),
                 beneficiary == null ? "" : beneficiary.bankCode(),
@@ -55,7 +81,10 @@ public record SubmitPayment(AccountId payer, AccountId payee, Beneficiary benefi
                 beneficiary == null || beneficiary.name() == null ? "" : beneficiary.name(),
                 Long.toString(amount.minorUnits()),
                 amount.currency().getCurrencyCode(),
-                reference == null ? "" : reference);
+                reference == null ? "" : reference));
+    }
+
+    private static String sha256(String canonical) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(hash);

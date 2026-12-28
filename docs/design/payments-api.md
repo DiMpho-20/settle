@@ -26,7 +26,8 @@ Body:
 ```
 
 - `amount` is a **decimal string in major units**, never a JSON number, so no client or parser converts it through binary floating point. It must be positive and have no more decimal places than the currency allows.
-- `reference` is optional free text (max 140 characters).
+- `reference` is optional free text (max 140 characters), without control characters other than line breaks and tabs.
+- A field that is not listed here is refused with `400`, so a misspelled one is not silently ignored.
 
 Responses:
 
@@ -36,6 +37,7 @@ Responses:
 | `400 Bad Request` | Missing/invalid `Idempotency-Key`, malformed JSON, invalid amount | Problem details |
 | `409 Conflict` | A request with the same key is still being processed and did not finish within the wait limit | Problem details, `Retry-After: 1` |
 | `422 Unprocessable Content` | Same key reused with a different request body; or an account does not exist; or payer and payee are the same account; or currency mismatch | Problem details |
+| `503 Service Unavailable` | A lock or a database connection did not become free in time ([ADR-0014](../adr/0014-every-wait-for-the-database-is-bounded.md)). Safe to repeat with the same key | Problem details, `Retry-After: 2` |
 
 A rejected payment is still a payment: it is stored, has an id, and is returned again on replay. Validation failures (`400`, `422`) create no payment.
 
@@ -73,7 +75,9 @@ The behaviour follows the IETF HTTP API working group's Idempotency-Key header d
 | Same key, same request, original still in progress | The duplicate **waits** for the original to commit (up to 2 seconds), then returns the stored response. If the wait times out → `409` with `Retry-After` |
 | Same key, different request | `422`, nothing processed |
 
-"Same request" means the same **fingerprint**: SHA-256 of a canonical form of the parsed request (`payer|payee|amount in minor units|currency|reference`), not of the raw bytes, so whitespace or field order do not matter while any change in meaning does.
+"Same request" means the same **fingerprint**: SHA-256 of a canonical form of the parsed request, not of the raw bytes, so whitespace or field order do not matter while any change in meaning does. The form holds the payer, payee, beneficiary bank, account and name, amount in minor units, currency and reference, in that order. Each is written as its length, a colon, its text and a semicolon (`3:ZAR;`), and an absent one as `-;`. The length says where a field ends, so text in a name or reference can never pass for the next field.
+
+Until V14 the fields were joined with `|`, and text containing `|` could make two different requests look the same. A stored fingerprint cannot be recalculated, so each key records which form it was stored with (`fingerprint_version`), and a retry is compared in that form. Keys from before V14 therefore still replay. They keep the old weakness, which only the key's own client could ever use against itself.
 
 Keys are scoped to the endpoint (`POST /payments`). Keys are kept forever for now: there is no job that expires them.
 
@@ -81,7 +85,7 @@ Keys are scoped to the endpoint (`POST /payments`). Keys are kept forever for no
 
 Everything for one request happens in **one database transaction**:
 
-1. `INSERT INTO idempotency_key … ON CONFLICT DO NOTHING` with `lock_timeout = 2s`.
+1. `INSERT INTO idempotency_key … ON CONFLICT DO NOTHING` with `lock_timeout = 2s`. Running into it gives `409`. The later steps use the connection's own lock timeout, and running into that gives `503`.
    - If another transaction holds an uncommitted row for the same key, PostgreSQL makes this insert **wait** for it. This is how in-flight duplicates are serialised without polling.
    - If the insert returns no row, the key already exists: compare fingerprints and return the stored response (or `422`).
 2. Insert the payment as `RECEIVED`, then call `Ledger.tryPost`.

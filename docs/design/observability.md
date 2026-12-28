@@ -100,11 +100,11 @@ What deserves an alert, in this order: `settle_status_reports_unreviewed_conflic
 `GET /actuator/health/jobs` says whether a background job has been running for longer than `settle.jobs.overrun-after` (30 s):
 
 ```json
-{"status": "OVERRUNNING", "components": {"backgroundJobs": {"status": "OVERRUNNING",
+{"status": "DEGRADED", "components": {"backgroundJobs": {"status": "DEGRADED",
   "details": {"overrunAfterSeconds": 30, "overrunningForSeconds": {"settlement": 42}}}}}
 ```
 
-It answers `503` then, and `200` otherwise, so an uptime monitor can watch it. `/actuator/health` stays `UP`, so that a host does not restart Settle for a job that is catching up. Each job has its own thread, so the others go on ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
+It answers `503` then, and `200` otherwise, so an uptime monitor can watch it. `/actuator/health` says `DEGRADED` as well, but with `200`, so that a host does not restart Settle for a job that is catching up. Read the status, not only the code. Each job has its own thread, so the others go on ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
 
 It shows a run that does not end. It does not show a job that ends quickly but fails every time; the log and the backlog metrics do.
 

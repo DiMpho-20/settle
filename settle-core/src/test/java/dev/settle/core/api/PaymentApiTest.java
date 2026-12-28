@@ -66,7 +66,7 @@ class PaymentApiTest {
     }
 
     @Test
-    void numericOrOverPreciseAmountsAre400() {
+    void malformedAmountStringsAre400() {
         long alice = openAccount("10.00");
         long bob = openAccount(null);
         assertThat(pay(UUID.randomUUID().toString(), alice, bob, "1.005").getStatusCode().value()).isEqualTo(400);

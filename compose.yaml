@@ -1,3 +1,5 @@
+# For local use only: known passwords and no login. The ports are therefore open to this computer
+# alone, not to its network. docs/deployment.md describes a deployment that others can reach.
 name: settle
 
 services:
@@ -10,7 +12,7 @@ services:
     ports:
       # Host port for psql or an IDE. Defaults to 5433 so it does not clash with a local
       # PostgreSQL on 5432; override with SETTLE_DB_PORT. Containers talk on 5432 internally.
-      - "${SETTLE_DB_PORT:-5433}:5432"
+      - "127.0.0.1:${SETTLE_DB_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
@@ -33,7 +35,7 @@ services:
       # Settle every so often instead of at 17:00, for scripts/demo-settlement.sh. For example 20s.
       SETTLE_CYCLE_LENGTH: ${SETTLE_CYCLE_LENGTH:-}
     ports:
-      - "${SETTLE_PORT:-8080}:8080"
+      - "127.0.0.1:${SETTLE_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -56,7 +58,7 @@ services:
       - sim-bank-a-data:/data
     restart: on-failure
     ports:
-      - "${SIM_BANK_A_PORT:-8090}:8090"
+      - "127.0.0.1:${SIM_BANK_A_PORT:-8090}:8090"
 
   # Load tests, only on request: scripts/load-test.sh. See docs/design/load-testing.md.
   k6:

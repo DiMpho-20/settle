@@ -15,7 +15,7 @@ A bank that sent the headers of its answer and then went silent stopped all of S
 - **One deadline for the whole call**, from connecting to the last byte of the answer. `ParticipantClient` waits for the complete answer for `settle.switch.request-timeout`, then cancels the call, which closes its connection.
 - **An incomplete answer is no answer.** It is recorded as `TIMEOUT` without a status, even if the headers said `202` or `404`. As before, a timeout only makes the outcome unknown. It never refunds ([ADR-0009](0009-refund-only-on-evidence.md)).
 - **One scheduler, with one thread, for each job.** `BackgroundJobs` creates them and each `@Scheduled` names its own. An architecture test fails if a job names none or shares one. A job's own runs still never overlap.
-- **A run that takes too long is shown, not killed.** `settle_job_running_seconds{job}` says how long the current run has taken, and `/actuator/health/jobs` answers `503` once a run exceeds `settle.jobs.overrun-after` (30 s). The overall health status ignores this, because a host that restarts Settle when it is `DOWN` would also do so when reconciliation is catching up after an outage.
+- **A run that takes too long is shown, not killed.** `settle_job_running_seconds{job}` says how long the current run has taken, and `/actuator/health/jobs` answers `503` once a run exceeds `settle.jobs.overrun-after` (30 s). `/actuator/health` then says `DEGRADED` instead of `UP`, but still answers `200`: Settle takes payments, and a host that restarts it on an error status would also do so when reconciliation is catching up after an outage.
 
 ## Alternatives considered
 
@@ -25,7 +25,7 @@ A bank that sent the headers of its answer and then went silent stopped all of S
 - **Wait for a JDK that covers the body.** The change was made in December 2025, after JDK 25, the long-term release Settle uses. A deadline of its own also does not depend on the JDK's definition.
 - **One shared pool with several threads.** Enough while the pool is at least as large as the number of jobs. Nothing would remind anyone to enlarge it for a fifth job.
 - **Interrupt a run that takes too long.** Settling a large cycle may rightly take long, and stopping it would only make it start again. Calls to banks, the one thing known to hang, now end by themselves.
-- **Report `DOWN`.** See above. A restart is safe, but it should be a person's decision or an explicit setting of the host.
+- **Report `DOWN`, or leave the overall status `UP`.** The first would cause the restarts described above. The second would tell operators that all is well while settlement stands still. A restart is safe, but it should be a person's decision or an explicit setting of the host.
 
 ## Consequences
 

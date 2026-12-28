@@ -33,6 +33,8 @@ The first build downloads the JDK image and the Maven dependencies, which can ta
 | Simulated Bank A | <http://localhost:8090> |
 | PostgreSQL | `localhost:5433` |
 
+All ports are open to your own computer only, because the stack has no login and known passwords.
+
 ### 3. Run the demos
 
 ```bash
@@ -40,7 +42,7 @@ The first build downloads the JDK image and the Maven dependencies, which can ta
 ./scripts/demo-failures.sh
 ```
 
-`demo.sh` creates accounts, makes a payment, retries it, reuses its key with a different amount and attempts an overdraft. It then pays an account at Simulated Bank A, which clears, and one that bank does not have, which is refunded.
+`demo.sh` creates accounts, makes a payment, retries it, reuses its key with a different amount and attempts an overdraft. It then pays an account at Simulated Bank A, which clears, and one that bank does not have, which is refunded. It stops with an error if a status, state or balance is not the expected one.
 
 `demo-failures.sh` makes the bank lose an answer, lose an instruction and crash, and shows how each payment ends.
 
@@ -121,6 +123,7 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh
 | `SETTLE_DB_URL` | `jdbc:postgresql://localhost:5433/settle?currentSchema=settle` | Database connection |
 | `SETTLE_DB_USER`, `SETTLE_DB_PASSWORD` | `settle_app` | The application's own role, which cannot edit history |
 | `SETTLE_DB_OWNER`, `SETTLE_DB_OWNER_PASSWORD` | `settle` | The schema owner, used only for migrations |
+| `SETTLE_DB_LOCK_TIMEOUT`, `SETTLE_DB_STATEMENT_TIMEOUT`, `SETTLE_DB_IDLE_TRANSACTION_TIMEOUT` | `2s`, `30s`, `30s` | How long a connection may wait for a lock, run one statement, or sit idle in a transaction |
 | `SETTLE_SIMA_URL` | `http://localhost:8090` | Where Simulated Bank A listens |
 | `SETTLE_INSTRUCTION_LIFETIME` | `20s` | How long an instruction may be processed after it is created |
 | `SETTLE_REPORT_DEADLINE` | `30s` | How long to wait for a report before asking |
