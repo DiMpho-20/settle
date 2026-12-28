@@ -19,4 +19,4 @@ Each ADR records one significant decision: its context, the decision, the altern
 | [0013](0013-one-deadline-per-bank-call-one-scheduler-per-job.md) | One deadline for a whole call to a bank, and one scheduler for each background job | Proposed |
 | [0014](0014-every-wait-for-the-database-is-bounded.md) | Waits for the database are bounded, and one locked account cannot use every connection | Proposed |
 
-"Proposed" ADRs become "Accepted" once reviewed. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.
+"Proposed" ADRs become "Accepted" once reviewed. The status is about the decision. A line "Implementation" says how far the code is. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.
