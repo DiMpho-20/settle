@@ -12,7 +12,6 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -20,7 +19,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** V14 and V15 on a database that has been in use since V13. */
+/** V14 to V16 on a database that is already in use. */
 class LedgerRulesMigrationTest {
 
     static final AtomicInteger COUNTER = new AtomicInteger();
@@ -64,12 +63,25 @@ class LedgerRulesMigrationTest {
         assertThat(jdbc.sql("SELECT fingerprint_version FROM idempotency_key").query(Integer.class).single()).isEqualTo(1);
     }
 
+    @Test
+    void entriesWrittenUnderV15StayAsTheyAreAndClosed() {
+        migrate("15");
+        long old = entry("PAYMENT_ACCEPTED", "payment:" + UUID.randomUUID(), payer, transit);
+        List<Map<String, Object>> entries = history("SELECT * FROM journal_entry ORDER BY id");
+
+        migrate("latest");
+
+        assertThat(history("SELECT * FROM journal_entry ORDER BY id")).isEqualTo(entries);
+        assertThatThrownBy(() -> insertPostings(old, payer, transit))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("closed");
+        assertThat(entry("PAYMENT_ACCEPTED", "payment:" + UUID.randomUUID(), payer, transit)).isGreaterThan(old);
+    }
+
     /**
      * A dump keeps each entry's transaction number, and the server it is restored to counts from its
      * own. Sooner or later a transaction there gets the number of an old entry.
      */
     @Test
-    @Tag("known-gap")
     void aRestoredEntryStaysClosedToTheTransactionThatGetsItsNumber() {
         migrate("latest");
         long restored = entry("PAYMENT_ACCEPTED", "payment:" + UUID.randomUUID(), payer, transit);
