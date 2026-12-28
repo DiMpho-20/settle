@@ -121,9 +121,8 @@
     </dependencies>
 
     <properties>
-        <!-- Benchmarks and chaos runs are slow; run them explicitly with -Pbenchmark or -Pchaos.
-             Tests of known gaps fail until the gap is closed; -Pknown-gaps runs them (docs/testing/known-gaps.md). -->
-        <surefire.excludedGroups>benchmark,chaos,known-gap</surefire.excludedGroups>
+        <!-- Benchmarks and chaos runs are slow; run them explicitly with -Pbenchmark or -Pchaos. -->
+        <surefire.excludedGroups>benchmark,chaos</surefire.excludedGroups>
         <surefire.groups></surefire.groups>
     </properties>
 
@@ -150,13 +149,6 @@
             <properties>
                 <surefire.excludedGroups></surefire.excludedGroups>
                 <surefire.groups>benchmark</surefire.groups>
-            </properties>
-        </profile>
-        <profile>
-            <id>known-gaps</id>
-            <properties>
-                <surefire.excludedGroups></surefire.excludedGroups>
-                <surefire.groups>known-gap</surefire.groups>
             </properties>
         </profile>
         <profile>
