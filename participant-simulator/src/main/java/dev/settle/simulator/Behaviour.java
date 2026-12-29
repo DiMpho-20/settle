@@ -8,7 +8,8 @@ import java.time.Duration;
  * test or demo reproduces exactly the failure it names. Omitted fields mean well-behaved.
  *
  * @param instructionFault what goes wrong while receiving the instruction
- * @param holdMillis how long the caller waits for an answer (LOSE, WITHHOLD_ACK) or how long the
+ * @param holdMillis how long the caller waits for an answer (LOSE, WITHHOLD_ACK) or for the
+ *     rest of one (STALL_ANSWER), or how long the
  *     instruction spends in transit (ARRIVE_LATE)
  * @param processingMillis how long the bank takes to decide; meanwhile it reports PDNG
  * @param rejectReason reject every payment with this status reason
@@ -36,6 +37,8 @@ public record Behaviour(
         LOSE,
         /** The bank processes the instruction, but its acknowledgement does not arrive in time. */
         WITHHOLD_ACK,
+        /** The bank processes the instruction, sends the status and half of its acknowledgement, then goes silent. */
+        STALL_ANSWER,
         /** The instruction is still in transit when the caller gives up, and arrives afterwards. */
         ARRIVE_LATE,
         /** The bank dies before recording the instruction. */

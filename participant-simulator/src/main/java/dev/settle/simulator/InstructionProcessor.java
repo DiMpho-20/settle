@@ -33,8 +33,7 @@ class InstructionProcessor {
     }
 
     /** Returns whether this was the first delivery, or empty if the instruction was lost. */
-    Optional<Boolean> accept(CreditTransferInstruction instruction) {
-        Behaviour behaviour = settings.behaviour();
+    Optional<Boolean> accept(CreditTransferInstruction instruction, Behaviour behaviour) {
         switch (behaviour.instructionFault()) {
             case LOSE -> {
                 pause(behaviour.hold());
@@ -101,7 +100,7 @@ class InstructionProcessor {
                 accepted ? StatusReason.NARRATIVE : null, "simulated contradiction");
     }
 
-    private static void pause(Duration duration) {
+    static void pause(Duration duration) {
         try {
             Thread.sleep(duration);
         } catch (InterruptedException e) {

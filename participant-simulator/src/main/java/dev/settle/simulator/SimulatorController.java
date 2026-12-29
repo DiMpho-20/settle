@@ -3,8 +3,13 @@ package dev.settle.simulator;
 import dev.settle.messages.BankStatement;
 import dev.settle.messages.CreditTransferInstruction;
 import dev.settle.messages.InstructionNotReceived;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,14 +42,31 @@ class SimulatorController {
      * a status report. A duplicate (same message id) is acknowledged but has no further effect.
      */
     @PostMapping("/instructions")
-    ResponseEntity<Map<String, String>> receive(@RequestBody CreditTransferInstruction instruction) {
+    ResponseEntity<Map<String, String>> receive(@RequestBody CreditTransferInstruction instruction,
+                                                HttpServletResponse response) throws IOException {
         if (!bank.bankCode().equals(instruction.creditorAgent())) {
             return ResponseEntity.badRequest().body(Map.of("error", "not the creditor agent"));
         }
-        return processor.accept(instruction)
+        Behaviour behaviour = settings.behaviour();
+        Optional<Boolean> accepted = processor.accept(instruction, behaviour);
+        if (behaviour.instructionFault() == Behaviour.InstructionFault.STALL_ANSWER) {
+            sendHalfAnAnswer(response, behaviour.hold());
+            return null; // the response is already written
+        }
+        return accepted
                 .map(first -> ResponseEntity.accepted().body(Map.of("messageId", instruction.messageId(),
                         "duplicate", Boolean.toString(!first))))
                 .orElseGet(() -> ResponseEntity.status(504).build());
+    }
+
+    /** The status, the headers and the start of the body leave at once. The rest follows after the hold, if anyone still listens. */
+    private static void sendHalfAnAnswer(HttpServletResponse response, Duration hold) throws IOException {
+        response.setStatus(202);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.getOutputStream().print("{\"messageId\":");
+        response.flushBuffer();
+        InstructionProcessor.pause(hold);
+        response.getOutputStream().print("null}");
     }
 
     /** Status enquiry: the decision, PDNG while undecided, or a 404 naming an instruction never received. */

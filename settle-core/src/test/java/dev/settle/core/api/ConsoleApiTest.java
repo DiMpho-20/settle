@@ -144,6 +144,22 @@ class ConsoleApiTest {
     }
 
     @Test
+    void labScenarioStopsTheAnswerHalfwayAndTheHistoryShowsATimeout() {
+        try (var bank = new SimulatedBankProcess("LABTEST4", List.of("L-1"), null, "http://localhost:" + port).start()) {
+            participants.upsert("LABTEST4", "Lab bank", bank.url());
+            assertThat(scenario("LABTEST4", "STALL_ANSWER")).isEqualTo(204);
+
+            String payment = pay("LABTEST4", "L-1");
+            Await.until(() -> "UNKNOWN".equals(settle.paymentState(payment)));
+
+            assertThat(get("/sim/banks/LABTEST4/accounts/L-1")).as("the bank paid").containsEntry("balanceMinorUnits", 400);
+            assertThat(list(get("/ops/payments/" + payment + "/history").get("events")))
+                    .extracting(e -> e.get("kind") + " " + e.get("what"))
+                    .containsExactly("STATE RECEIVED", "STATE ACCEPTED", "DELIVERY TIMEOUT", "STATE UNKNOWN");
+        }
+    }
+
+    @Test
     void everyScenarioIsOneTheBankUnderstands() {
         try (var bank = new SimulatedBankProcess("LABTEST3", List.of("L-1"), null, "http://localhost:" + port).start()) {
             participants.upsert("LABTEST3", "Lab bank", bank.url());

@@ -75,6 +75,7 @@ Instructions Settle gave up on, and the actions operators can take, are in [outb
 |---|---|
 | `instructionFault: "LOSE"` | The instruction never reaches the bank; the caller times out |
 | `instructionFault: "WITHHOLD_ACK"` | Processed, but the acknowledgement comes too late |
+| `instructionFault: "STALL_ANSWER"` | Processed; the status and half of the acknowledgement arrive, and the rest only after `holdMillis` |
 | `instructionFault: "ARRIVE_LATE"` | Reaches the bank only after `holdMillis` |
 | `instructionFault: "CRASH_BEFORE_PROCESSING"`, `"CRASH_AFTER_PROCESSING"` | The process halts at that point |
 | `processingMillis` | Takes this long to decide; reports `PDNG` meanwhile |

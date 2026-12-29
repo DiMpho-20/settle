@@ -21,6 +21,18 @@ Every action needs a name and a reason. The rules are Settle's, described in [ou
 
 Each run is real. The page opens an account with R250.00, makes SIMA fail in the chosen way, pays account B-200 and draws what Settle records until the payment ends. Then it returns SIMA to normal.
 
+| Failure | What SIMA does | How it ends |
+|---|---|---|
+| Lose the answer | Pays, but Settle never hears | Paid once |
+| Stop halfway | Pays, sends the status and half of its answer, then goes silent | Paid once |
+| Lose the instruction | Never receives the payment | Refunded once, after the instruction expired |
+| Deliver it late | Receives it after it expired | Refunded once |
+| Crash the bank | Stops right after paying | Paid once, when SIMA is back |
+| Answer twice | Sends the same report two times | Paid once |
+| Contradict itself | Says paid, then says rejected | Paid once, with a conflict on the desk |
+
+"Stop halfway" shows why the time limit covers the whole answer. SIMA holds the connection for 30 seconds, and the payment ends long before that, because Settle hangs up after `settle.switch.request-timeout` and asks what happened. `FailureScenariosTest` shows that payments to another bank clear meanwhile, and `StalledBankTest` that settlement cycles do.
+
 The verdict is not scripted. It compares three independent things:
 
 - how much SIMA's own books say it paid;

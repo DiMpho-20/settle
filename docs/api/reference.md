@@ -504,6 +504,7 @@ Makes a simulated bank fail in a named way until it is changed. Takes `scenario`
 |---|---|
 | `NORMAL` | Behaves well |
 | `LOSE_ANSWER` | Pays, but Settle hears nothing |
+| `STALL_ANSWER` | Pays, starts to answer, then stops halfway for 30 seconds |
 | `LOSE_INSTRUCTION` | Never receives the instruction |
 | `DELIVER_LATE` | Receives it after it expired |
 | `CRASH_BANK` | Stops right after paying |
