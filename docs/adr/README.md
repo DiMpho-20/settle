@@ -16,7 +16,7 @@ Each ADR records one significant decision: its context, the decision, the altern
 | [0010](0010-operator-console-as-static-pages.md) | Operator console as static pages served by Settle | Accepted |
 | [0011](0011-payments-join-their-settlement-cycle-when-they-clear.md) | Payments join their settlement cycle when they clear | Accepted |
 | [0012](0012-trace-context-stored-with-the-payment.md) | The trace context is stored with the payment | Proposed |
-| [0013](0013-one-deadline-per-bank-call-one-scheduler-per-job.md) | One deadline for a whole call to a bank, and one scheduler for each background job | Proposed |
-| [0014](0014-every-wait-for-the-database-is-bounded.md) | Waits for the database are bounded, and one locked account cannot use every connection | Proposed |
+| [0013](0013-one-deadline-per-bank-call-one-scheduler-per-job.md) | One deadline for a whole call to a bank, and one scheduler for each background job | Accepted |
+| [0014](0014-every-wait-for-the-database-is-bounded.md) | Waits for the database are bounded, and one locked account cannot use every connection | Accepted |
 
 "Proposed" ADRs become "Accepted" once reviewed. The status is about the decision. A line "Implementation" says how far the code is. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.

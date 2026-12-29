@@ -15,6 +15,8 @@ Phase 6 gave operators safe repair actions, but only as HTTP calls. Someone deci
 - Reads that cross modules live in a `console` package that nothing but the API uses (checked by ArchUnit). It never writes. It reads other modules' tables directly, which is an exception to the module rules; the alternative was a public read method on every module for one screen.
 - Pages poll. The desk refreshes every 2 seconds.
 
+**Since then:** the deployment setup added a login ([Deployment](../deployment.md)), and Sprint 10 added a third page, for settlement, built the same way ([Operator console](../design/operator-console.md)). The decision stands.
+
 ## Alternatives considered
 
 - **React with Vite.** Better for a growing interface, but it adds Node, a second build and a second set of dependencies for two pages. Worth revisiting if the console gains routing, forms or shared state.

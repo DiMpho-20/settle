@@ -28,6 +28,8 @@ erDiagram
         bigint account_id PK, FK
         bigint balance "sum of postings, debit-positive"
         bigint version
+        smallint normal_sign "1 or -1"
+        bigint holder_floor "null: no floor"
         timestamptz updated_at
     }
     JOURNAL_ENTRY {
@@ -60,8 +62,8 @@ erDiagram
 | | `version` | `bigint` | no | Incremented on every change; used for optimistic-locking experiments in Phase 2 |
 | | `updated_at` | `timestamptz` | no | |
 | `journal_entry` | `id` | `bigint` identity | no | Primary key |
-| | `entry_type` | `text` | no | e.g. `TRANSFER`, `PAYMENT_ACCEPTED`, `REVERSAL`, `OPENING_BALANCE` |
-| | `reference` | `text` | yes | Link to the causing record; uniqueness rules per entry type come with payments (P1) |
+| | `entry_type` | `text` | no | `ON_US_TRANSFER`, `PAYMENT_ACCEPTED`, `PAYMENT_CLEARED`, `PAYMENT_REVERSED`, `SETTLEMENT` or `SIMULATED_DEPOSIT` |
+| | `reference` | `text` | yes | Link to the causing record; a payment has at most one entry of each type (P1) |
 | | `description` | `text` | yes | |
 | | `currency` | `char(3)` | no | All postings must be in this currency |
 | | `created_at` | `timestamptz` | no | The start of the transaction that wrote the entry, set by a trigger |
@@ -71,7 +73,22 @@ erDiagram
 | | `account_id` | `bigint` | no | FK, indexed with `id` for balance rebuilds and statements |
 | | `amount` | `bigint` | no | `CHECK (amount <> 0)` |
 
-A later migration added overdraft floors (L6) to `account`. There is no separate customer table: a customer account is a liability account whose code starts with `CUST-`.
+Overdraft floors (L6) are on `account_balance` (`holder_floor`, `normal_sign`, V6), so that one `CHECK` sees the balance and its floor in the same row. There is no separate customer table: a customer account is a liability account whose code starts with `CUST-`.
+
+### Every other table
+
+| Tables | Hold | Since |
+|---|---|---|
+| `payment`, `payment_transition`, `reversal` | Payments, each change of state, and the link from a refund to what it undoes | V7, V9 |
+| `idempotency_key` | The key, the fingerprint of its request and the stored response | V8 |
+| `participant`, `payment_instruction`, `payment_attempt` | Banks, what was sent to them, and how each delivery and enquiry ended | V9 |
+| `inbound_message` | Every report from a bank, by its message id | V9 |
+| `outbox_event`, `operator_action` | What has to be sent, and what operators did about it | V11 |
+| `settlement_cycle`, `settlement_position` | Cycles and what each bank receives | V12 |
+| `participant_statement`, `statement_line`, `reconciliation_item`, `reconciliation_resolution` | Statements, their lines, what each was matched with, and how a difference was closed | V12 |
+| `refused_statement` | Statements that could not be used | V18 |
+
+Columns and constraints are in the migrations, in `settle-core/src/main/resources/db/migration`.
 
 ## How each invariant is enforced
 

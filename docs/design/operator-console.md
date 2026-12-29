@@ -1,10 +1,16 @@
 # Operator console
 
-Two pages. `http://localhost:8080` opens the desk, and the failure lab is linked from it. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
+Three pages: the operator desk, settlement and the failure lab. `http://localhost:8080` opens the desk. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
 
 ## Operator desk
 
-Lists what needs a person, what is on its way, and what finished lately. Choosing a payment shows everything recorded about it.
+Lists what needs a person, what is on its way, and what finished lately. Choosing a payment, or entering its id, shows everything recorded about it:
+
+- **What happened:** its states, each message to and from the bank, and what operators did.
+- **Where the money went:** its ledger entries, with every debit and credit, and what is still in transit.
+- A link to its settlement cycle, once it has cleared.
+
+The address contains the payment's id, so a link to one payment can be passed on.
 
 | Shown as | When | The operator can |
 |---|---|---|
@@ -16,6 +22,27 @@ Lists what needs a person, what is on its way, and what finished lately. Choosin
 Below them, "Bank statements Settle cannot use" lists refused statements with the reason and how many later cycles wait. There is nothing to press: the bank has to send a correct one ([settlement](settlement.md#refused-statements)).
 
 Every action needs a name and a reason. The rules are Settle's, described in [outbox.md](outbox.md#what-operators-can-do); the page only shows them.
+
+## Settlement
+
+![The settlement page: a list of cycles, and for the chosen one both records of a difference](images/console-settlement.png)
+
+Lists settlement cycles, newest first. Settlement and reconciliation share this page, because every difference belongs to one cycle.
+
+| Shown as | When |
+|---|---|
+| Open | The cut-off has not passed. The amount is what has cleared so far |
+| Waiting | Settled, but a bank that was paid has sent no statement yet |
+| Refused | A bank's statement cannot be used. Settle keeps asking ([why](settlement.md#refused-statements)) |
+| Difference | Something needs a person |
+| Explained | There were differences, and each has been closed |
+| Matched | Everything agrees |
+
+Choosing a cycle shows what was paid, what each bank's statement came to, every difference with Settle's record and the bank's side by side, and the ledger entry that paid the banks. A link leads from a difference to its payment.
+
+A person closes a difference with a name and a reason. That moves no money ([why](settlement.md#exceptions-never-correct-the-ledger)). An older cycle stays on the list as long as something in it needs a person.
+
+If Settle stops answering, the page keeps the last data and says how old it is. "Paid" means an entry in Settle's own ledger. No real bank is involved.
 
 ## Failure lab
 
@@ -46,14 +73,17 @@ If they do not agree on "paid once" or "refunded once", the page says something 
 | Endpoint | Purpose |
 |---|---|
 | `GET /ops/desk` | Open items with what may be done about each, money in transit, and the last 20 finished payments |
-| `GET /ops/payments/{id}/history` | States, deliveries, enquiries, reports and operator actions, in order |
+| `GET /ops/payments/{id}/history` | States, deliveries, enquiries, reports and operator actions, in order, with the ledger entries and the settlement cycle |
+| `GET /ops/ledger-entries/{id}` | One ledger entry with its accounts |
 | `GET /ops/invariants` | Runs the invariant checker now |
 | `PUT /sim/banks/{code}/scenario` | Makes a simulated bank fail in a named way; `NORMAL` stops it |
 | `GET /sim/banks/{code}/accounts/{account}` | What the bank's own books say |
 
 ## Limits
 
-- **No login**, like the rest of `/ops`.
+- **No login by default**, like the rest of `/ops`. The [deployment](../deployment.md) switches one on.
+- **The browser part is not tested automatically.** Tests cover the endpoints and that the pages are served.
+- The settlement page loads at most 50 cycles and 100 open differences.
 - A lab run changes how SIMA treats **every** payment until it ends, so two people should not run it at once. Another payment to B-200 during a run can produce a false alarm.
 - `GET /ops/invariants` reads every table. That is fine for a simulator's data and would not be for a large database.
 - A status report delivered twice is stored once, so the history cannot show the second copy.

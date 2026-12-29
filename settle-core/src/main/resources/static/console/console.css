@@ -132,7 +132,7 @@ td:last-child { padding-right: 0; text-align: right; font-weight: 600; }
 .both b { display: block; font-size: 20px; }
 .both span { display: block; }
 .difference-card a, .difference-card .link { color: var(--teal); font-weight: 600; }
-.difference-card .link { margin-left: 18px; text-decoration: underline; }
+.difference-card .link { display: block; text-decoration: underline; }
 
 /* Failure lab */
 .faults { flex: 1 1 270px; padding: 32px 0 28px 28px; display: flex; flex-direction: column; gap: 8px; }

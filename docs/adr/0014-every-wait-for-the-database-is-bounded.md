@@ -1,6 +1,6 @@
 # ADR-0014: Waits for the database are bounded, and one locked account cannot use every connection
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-27
 - **Implementation:** complete and covered by tests, see [Verification](#verification)
 

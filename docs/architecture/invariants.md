@@ -1,6 +1,6 @@
 # Invariants specification
 
-This is Settle's correctness contract. Each invariant has an identifier, a precise statement, where it is enforced and how it is verified. Every invariant must have at least one test that **fails against a naive implementation** and passes against Settle.
+This is Settle's correctness contract. Each invariant has an identifier, a precise statement, where it is enforced and how it is verified. Every invariant has tests that notice when it is broken ([mapping](../testing/strategy.md#invariant-to-test-mapping)). For the two rules about concurrent transfers, L4 and L6, a deliberately naive implementation runs through the same tests and fails them.
 
 Status: all implemented.
 
@@ -14,7 +14,7 @@ Status: all implemented.
 | **L4 Derivable balances** | Every cached balance equals the sum of that account's postings | Balance updated in the same transaction as postings | Invariant checker: rebuild and compare |
 | **L5 Conservation** | For each currency, the sum of all account balances is zero (follows from L1, checked independently) | L1 | Invariant checker |
 | **L6 Overdraft floor** | No account's balance passes its floor at any commit | Locked check-then-post inside the transaction; `CHECK` on cached balance | Concurrent transfer tests |
-| **P1 Exactly-once effect** | A payment has at most one acceptance entry, at most one clearing entry and at most one reversal entry; clearing and reversal never both exist | Unique indexes, one on payment and entry type and one across clearing and reversal; state machine | SQL check; duplicate and chaos tests |
+| **P1 Exactly-once effect** | A payment has at most one entry of each type; clearing and reversal never both exist | Unique indexes, one on payment and entry type and one across clearing and reversal; state machine | SQL check; duplicate and chaos tests |
 | **P2 Idempotent requests** | One idempotency key maps to at most one payment. Same key and same fingerprint returns the original response; same key and different fingerprint is rejected | Unique key; stored fingerprint and response | API idempotency tests, including concurrent duplicates |
 | **P3 Legal transitions** | Every payment transition is in the allowed set; terminal states never change | State machine; conditional `UPDATE … WHERE state = :expected` | Invariant checker over the transition log; state-machine unit tests; property tests with random event orders |
 | **P4 Ledger matches lifecycle** | The ledger effects of a payment match its state (e.g. `ACCEPTED`/`ROUTED`/`UNKNOWN` ⇒ funds in transit; `REVERSED` ⇒ net effect on the customer is zero), and each entry moves the payment's amount between the right accounts | Ledger writes and transitions in one transaction | Invariant checker (entries for each state, their amounts and accounts, and money in transit equal to the payments in flight) |

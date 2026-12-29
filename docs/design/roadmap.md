@@ -29,7 +29,7 @@ flowchart LR
 | **4. State machine and switch** | Off-us payments to well-behaved participants | Payment state machine with transition log; switch routing; one simulated bank process; pacs.008/002-like messages; clearing entries | Happy-path off-us payment clears end to end across processes; P3 and P4 tests pass | 25 |
 | **5. Failure simulation** | Correct behaviour when participants misbehave | Configurable behaviour profiles (timeout, delay, duplicate, reorder, reject, crash); `UNKNOWN` state; status enquiry; explicit reversals | Timeout-but-succeeded and timeout-never-arrived scenarios resolve correctly; no reversal without evidence | 30 |
 | **6. Reliable messaging** | Nothing committed is lost, nothing applied twice | Transactional outbox and relay with `SKIP LOCKED`; inbound message dedup; retries with backoff; dead-letter queue; audited manual repair | Crash-between-steps tests pass for M1, M2, P1; dead letters visible | 25 |
-| **7. Invariant checker and chaos** | Proof under random failure | SQL invariant checker (CLI and post-test hook); fault points inside Settle; network faults; random step-by-step tests; seeded chaos runner; nightly CI job | Chaos runs with recorded seeds end with zero violations; results published in README | 30 |
+| **7. Invariant checker and chaos** | Proof under random failure | SQL invariant checker (CLI and post-test hook); fault points inside Settle; network faults; random step-by-step tests; seeded chaos runner; nightly CI job | Chaos runs with recorded seeds end with zero violations; results published in [Chaos testing](chaos-testing.md#results) | 30 |
 | **8. Settlement and reconciliation** | Prove independent records agree | Settlement cycles and cut-off; net positions and settlement entries; camt.053-like statements from simulators; matching rules with reasons; exception queue | S1–S3 and V3 tests pass, including cut-off boundaries and injected mismatches; reruns post nothing | 35 |
 | **9. Observability and load** | Make behaviour visible and measured | Correlation ids end to end; metrics; OpenTelemetry tracing; load tests | Honest throughput and latency numbers published with hardware details | 20 |
 | **10. Extensions** | Optional ideas, not planned (decided 2026-12-23) | Multi-currency and FX; account partitioning with consistency analysis; rules-based limits/fraud engine; ~~minimal operator console~~ (built after Phase 6, see [ADR-0010](../adr/0010-operator-console-as-static-pages.md)) | Each scoped and approved separately | — |
@@ -47,8 +47,9 @@ flowchart LR
 | 7 | `sprint-7` | Phase 8 settlement and reconciliation | ~35 |
 | 8 | `sprint-8` | Phase 9 observability and load | ~20 |
 | 9 | `sprint-9` | Findings of the pre-release audit, R-01 to R-09 | ~30 |
+| 10 | `sprint-10` | Settlement in the console, a seventh lab failure, documentation, R-10 to R-13 | ~30 |
 
-At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1–8 are merged. Sprint 9 follows an audit of the finished system and is described below.
+At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1 to 9 are merged. Sprints 9 and 10 follow an audit of the finished system and are described below.
 
 ## Sprint 9: findings of the audit
 
@@ -77,6 +78,17 @@ The description of pull request #61 has R-04 and R-05 the wrong way round. This 
 | | Libraries and images are checked for published vulnerabilities | [Dependency security](../testing/dependency-security.md) |
 
 Why the limits have the values and the order they have is in [Limits explained](limits-explained.md). What is still open is in [Known gaps](../testing/known-gaps.md).
+
+## Sprint 10: showing it
+
+| ID | Requirement | Where |
+|---|---|---|
+| R-10 | Settlement cycles, statements and differences in the console, and the ledger entries of a payment | [Operator console](operator-console.md), `ReconciliationTest`, `ConsoleApiTest` |
+| R-11 | A failure in the lab where the bank stops halfway through its answer | [Failure lab](operator-console.md#failure-lab), `FailureScenariosTest`, `SimulatedBankHttpTest` |
+| R-12 | Documentation that matches the code, a licence and a security policy | This site, `LICENSE`, `SECURITY.md` |
+| R-13 | An introduction, a one-page tour and a demo | [Technical tour](../tour.md), [Demo](../demo.md) |
+
+Nothing is planned after Sprint 10. The remaining ideas from the audit need a decision of their own first.
 
 ## Why this order
 
