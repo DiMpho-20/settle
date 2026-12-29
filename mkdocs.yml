@@ -4,8 +4,8 @@ site_description: Technical documentation for Settle, a payment ledger and switc
 theme:
   name: material
   palette:
-    primary: teal
-    accent: teal
+    primary: indigo
+    accent: indigo
   features:
     - navigation.sections
     - navigation.top
@@ -34,21 +34,21 @@ nav:
   - Technical Tour: tour.md
   - Demo: demo.md
   - Setup Guide: setup.md
+  - System Architecture: architecture/overview.md
+  - Methodology: project/methodology.md
+  - API Reference: api/reference.md
+  - Testing: testing/strategy.md
+  - Testing Quickstart: testing/quickstart.md
+  - User Stories: project/user-stories.md
+  - Third-Party Code: project/third-party.md
   - Deployment: deployment.md
-  - Architecture:
-      - Overview: architecture/overview.md
+  - Reference:
+      - Project Overview: project/overview.md
       - Domain Model: architecture/domain-model.md
       - Invariants: architecture/invariants.md
       - Technology Stack: architecture/tech-stack.md
-  - API Reference: api/reference.md
-  - Testing:
-      - Strategy: testing/strategy.md
-      - Known gaps: testing/known-gaps.md
-      - Dependency security: testing/dependency-security.md
-      - Quickstart: testing/quickstart.md
-  - Project:
-      - Overview: project/overview.md
-      - Methodology: project/methodology.md
+      - Known Gaps: testing/known-gaps.md
+      - Dependency Security: testing/dependency-security.md
   - Design:
       - Roadmap: design/roadmap.md
       - Ledger Schema: design/ledger-schema.md
@@ -61,7 +61,7 @@ nav:
       - Operator Console: design/operator-console.md
       - Chaos Testing: design/chaos-testing.md
       - Observability: design/observability.md
-      - Limits explained: design/limits-explained.md
+      - Limits Explained: design/limits-explained.md
       - Load Testing: design/load-testing.md
   - Decisions:
       - Overview: adr/README.md

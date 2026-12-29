@@ -1,35 +1,38 @@
-# Settle: project documentation
+# Settle — Project Documentation
 
 Welcome to the technical documentation for **Settle**, a payment ledger and switch simulator that moves money exactly once, even when networks, other banks and its own processes fail.
 
 Everything is simulated. There are no real banks and no real money.
 
-## Start here
+## Quick Links
 
-- **[Technical tour](tour.md):** the whole system on one page.
+- **[Technical Tour](tour.md):** the whole system on one page.
 - **[Demo](demo.md):** what to show, in which order, and what it proves.
-- **[Setup guide](setup.md):** run Settle locally, try the demos, change ports and settings, and fix common problems.
-- **[Deployment](deployment.md):** run Settle online on Render, and what protects it there.
-- **[Architecture](architecture/overview.md):** the components, what each is responsible for, and how a payment flows through them.
+- **[Setup Guide](setup.md):** run Settle locally, try the demos, change ports and settings, and fix common problems.
+- **[System Architecture](architecture/overview.md):** the components, what each is responsible for, and how a payment flows through them.
+- **[Methodology](project/methodology.md):** how the work is planned, reviewed and recorded.
+- **[API Reference](api/reference.md):** every endpoint with its request, response and errors.
+- **[Testing](testing/strategy.md):** how each rule is tested, including under failure.
+- **[User Stories](project/user-stories.md):** what Settle does for the people who use it, with acceptance tests.
+- **[Third-Party Code](project/third-party.md):** every library and service, and why it was chosen.
 - **[Invariants](architecture/invariants.md):** the rules that must always hold, and what enforces each one.
-- **[API reference](api/reference.md):** every endpoint with its request, response and errors.
-- **[Testing strategy](testing/strategy.md):** how each invariant is tested, including under failure.
+- **[Deployment](deployment.md):** run Settle online on Render, and what protects it there.
 
-## Documentation map
+## Documentation Map
 
 The pages are grouped by subject, one folder per group.
 
 | Group | Pages |
 |---|---|
 | **Root** | This page, the [Technical tour](tour.md), the [Demo](demo.md), the [Setup guide](setup.md) and [Deployment](deployment.md) |
-| **Architecture** | [Overview](architecture/overview.md): components and payment flow; [Domain model](architecture/domain-model.md): accounts, entries, payments and their states; [Invariants](architecture/invariants.md): the correctness specification; [Technology stack](architecture/tech-stack.md): what was chosen and why |
-| **API** | [API reference](api/reference.md): every endpoint of Settle and of the simulated bank |
-| **Testing** | [Strategy](testing/strategy.md): test layers, failure scenarios and the invariant-to-test mapping; [Quickstart](testing/quickstart.md): what to do when adding a feature; [Known gaps](testing/known-gaps.md); [Dependency security](testing/dependency-security.md) |
-| **Project** | [Overview](project/overview.md): problem, objectives and scope; [Methodology](project/methodology.md): how the work is planned, reviewed and recorded |
-| **Design** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Chaos testing](design/chaos-testing.md); [Settlement and reconciliation](design/settlement.md); [Observability](design/observability.md); [Load testing](design/load-testing.md); [Limits explained](design/limits-explained.md) |
-| **Decisions** | [Architecture decision records](adr/README.md): each decision, its alternatives and its cost |
+| **[Architecture](architecture/overview.md)** | [Overview](architecture/overview.md): components and payment flow; [Domain model](architecture/domain-model.md): accounts, entries, payments and their states; [Invariants](architecture/invariants.md): the correctness specification; [Technology stack](architecture/tech-stack.md): what was chosen and why |
+| **[API](api/reference.md)** | [API reference](api/reference.md): every endpoint of Settle and of the simulated bank |
+| **[Testing](testing/strategy.md)** | [Strategy](testing/strategy.md): test layers, failure scenarios and the invariant-to-test mapping; [Quickstart](testing/quickstart.md): what to do when adding a feature; [Known gaps](testing/known-gaps.md); [Dependency security](testing/dependency-security.md) |
+| **[Project](project/overview.md)** | [Overview](project/overview.md): problem, objectives and scope; [Methodology](project/methodology.md): how the work is planned, reviewed and recorded; [User stories](project/user-stories.md): with acceptance tests; [Third-party code](project/third-party.md): what is used and why |
+| **[Design](design/roadmap.md)** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Chaos testing](design/chaos-testing.md); [Settlement and reconciliation](design/settlement.md); [Observability](design/observability.md); [Load testing](design/load-testing.md); [Limits explained](design/limits-explained.md) |
+| **[Decisions](adr/README.md)** | [Architecture decision records](adr/README.md): each decision, its alternatives and its cost |
 
-## Technology overview
+## Technical Stack Overview
 
 | Layer | Technology |
 |---|---|
@@ -45,7 +48,7 @@ The pages are grouped by subject, one folder per group.
 
 The reasons are in [Technology stack](architecture/tech-stack.md).
 
-## Sprint 1 summary
+## Sprint 1 Summary
 
 Sprint 1 delivers a ledger that cannot be corrupted ([PR 36](https://github.com/DiMpho-20/settle/pull/36)).
 
@@ -55,7 +58,7 @@ Sprint 1 delivers a ledger that cannot be corrupted ([PR 36](https://github.com/
 - **Invariant checker:** read-only queries that run after every integration test.
 - **Scaffolding:** Maven modules, Docker Compose and CI.
 
-## Sprint 2 summary
+## Sprint 2 Summary
 
 Sprint 2 makes transfers safe under concurrency and requests safe to retry ([PR 37](https://github.com/DiMpho-20/settle/pull/37)).
 
@@ -64,7 +67,7 @@ Sprint 2 makes transfers safe under concurrency and requests safe to retry ([PR 
 - **Payments API:** on-us payments through `POST /payments`.
 - **Idempotency keys:** twenty simultaneous requests with one key make one payment.
 
-## Sprint 3 summary
+## Sprint 3 Summary
 
 Sprint 3 sends payments to other banks ([PR 48](https://github.com/DiMpho-20/settle/pull/48)).
 
@@ -73,7 +76,7 @@ Sprint 3 sends payments to other banks ([PR 48](https://github.com/DiMpho-20/set
 - **Simulated bank:** a separate application with its own books.
 - **Status reports:** applied exactly once, however often they arrive.
 
-## Sprint 4 summary
+## Sprint 4 Summary
 
 Sprint 4 makes the other bank fail, and keeps the money right ([PR 50](https://github.com/DiMpho-20/settle/pull/50)).
 
@@ -82,7 +85,7 @@ Sprint 4 makes the other bank fail, and keeps the money right ([PR 50](https://g
 - **Safe refunds:** an instruction expires, so "never received" can be trusted once it can no longer arrive.
 - **Faults on request:** the simulated bank loses, delays, repeats, reorders, rejects, contradicts or crashes.
 
-## Sprint 5 summary
+## Sprint 5 Summary
 
 Sprint 5 makes sure nothing Settle accepts is lost, even if Settle crashes ([PR 51](https://github.com/DiMpho-20/settle/pull/51)).
 
@@ -93,7 +96,7 @@ Sprint 5 makes sure nothing Settle accepts is lost, even if Settle crashes ([PR 
 
 The [operator console](design/operator-console.md) followed ([PR 52](https://github.com/DiMpho-20/settle/pull/52)): a desk for payments that need a person, and a failure lab that breaks the simulated bank.
 
-## Sprint 6 summary
+## Sprint 6 Summary
 
 Sprint 6 breaks everything at random and compares the books afterwards ([PR 54](https://github.com/DiMpho-20/settle/pull/54)).
 
@@ -103,7 +106,7 @@ Sprint 6 breaks everything at random and compares the books afterwards ([PR 54](
 
 The [deployment setup](deployment.md) was added alongside it ([PR 53](https://github.com/DiMpho-20/settle/pull/53)): an operator login, a token shared with the simulated bank, and a Render Blueprint.
 
-## Sprint 7 summary
+## Sprint 7 Summary
 
 Sprint 7 pays the other banks once a day and checks their statements against Settle's records ([PR 55](https://github.com/DiMpho-20/settle/pull/55)).
 
@@ -112,7 +115,7 @@ Sprint 7 pays the other banks once a day and checks their statements against Set
 - **Reconciliation:** each line of a bank's statement is matched with a payment, or raised as an exception with a reason.
 - **Exceptions for a person:** closing one records who and why, and never changes the ledger.
 
-## Sprint 8 summary
+## Sprint 8 Summary
 
 Sprint 8 makes Settle's behaviour visible and measures it ([PR 59](https://github.com/DiMpho-20/settle/pull/59)).
 
@@ -121,7 +124,7 @@ Sprint 8 makes Settle's behaviour visible and measures it ([PR 59](https://githu
 - **Metrics and a dashboard:** what is in flight, what is stuck and what needs a person.
 - **Load tests:** [throughput and latency](design/load-testing.md) of three workloads, with the books checked afterwards.
 
-## Sprint 9 summary
+## Sprint 9 Summary
 
 Sprint 9 fixes what an audit of the finished system found ([PR 60](https://github.com/DiMpho-20/settle/pull/60), [61](https://github.com/DiMpho-20/settle/pull/61), [64](https://github.com/DiMpho-20/settle/pull/64), [65](https://github.com/DiMpho-20/settle/pull/65)).
 
@@ -130,7 +133,7 @@ Sprint 9 fixes what an audit of the finished system found ([PR 60](https://githu
 - **Stricter rules in the database:** a committed entry never gains a posting, and a payment is cleared or reversed, never both.
 - **Stricter input:** sizes are limited, unknown fields are refused, and a bank's text is checked before it is stored.
 
-## Sprint 10 summary
+## Sprint 10 Summary
 
 Sprint 10 makes the result easier to see and to check.
 
@@ -139,6 +142,6 @@ Sprint 10 makes the result easier to see and to check.
 - **A seventh failure in the lab:** the bank stops halfway through its answer.
 - **Documentation:** a [technical tour](tour.md), a [demo](demo.md), a licence and a security policy.
 
-## What comes next
+## What Comes Next
 
 Nothing further is planned. The [roadmap](design/roadmap.md#sprint-9-findings-of-the-audit) lists what the last two sprints covered. [Limits explained](design/limits-explained.md) says why the limits are as they are, and [Known gaps](testing/known-gaps.md) lists what is still open.
