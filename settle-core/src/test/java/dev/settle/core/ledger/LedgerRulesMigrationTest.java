@@ -19,7 +19,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** V14 and V15 on a database that has been in use since V13. */
+/** V14 to V16 on a database that is already in use. */
 class LedgerRulesMigrationTest {
 
     static final AtomicInteger COUNTER = new AtomicInteger();
@@ -61,6 +61,37 @@ class LedgerRulesMigrationTest {
         assertThatThrownBy(() -> entry("PAYMENT_CLEARED", payment, transit, payer)).isInstanceOf(DataAccessException.class);
         assertThat(entry("PAYMENT_ACCEPTED", "payment:" + UUID.randomUUID(), payer, transit)).isGreaterThan(accepted);
         assertThat(jdbc.sql("SELECT fingerprint_version FROM idempotency_key").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void entriesWrittenUnderV15StayAsTheyAreAndClosed() {
+        migrate("15");
+        long old = entry("PAYMENT_ACCEPTED", "payment:" + UUID.randomUUID(), payer, transit);
+        List<Map<String, Object>> entries = history("SELECT * FROM journal_entry ORDER BY id");
+
+        migrate("latest");
+
+        assertThat(history("SELECT * FROM journal_entry ORDER BY id")).isEqualTo(entries);
+        assertThatThrownBy(() -> insertPostings(old, payer, transit))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("closed");
+        assertThat(entry("PAYMENT_ACCEPTED", "payment:" + UUID.randomUUID(), payer, transit)).isGreaterThan(old);
+    }
+
+    /**
+     * A dump keeps each entry's transaction number, and the server it is restored to counts from its
+     * own. Sooner or later a transaction there gets the number of an old entry.
+     */
+    @Test
+    void aRestoredEntryStaysClosedToTheTransactionThatGetsItsNumber() {
+        migrate("latest");
+        long restored = entry("PAYMENT_ACCEPTED", "payment:" + UUID.randomUUID(), payer, transit);
+
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            jdbc.sql("SET LOCAL session_replication_role = replica").update(); // no triggers, as when a dump is loaded
+            jdbc.sql("UPDATE journal_entry SET created_in = pg_current_xact_id() WHERE id = ?").param(restored).update();
+            jdbc.sql("SET LOCAL session_replication_role = origin").update();
+            insertPostings(restored, payer, transit);
+        })).isInstanceOf(DataAccessException.class).hasMessageContaining("closed");
     }
 
     /** Someone has to look at such a payment. A migration must not decide which entry was right. */

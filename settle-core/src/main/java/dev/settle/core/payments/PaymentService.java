@@ -102,6 +102,7 @@ public class PaymentService {
             UUID id = UUID.randomUUID();
             payments.insert(id, command, origin);
 
+            ledger.awaitUnlocked(command.payer());
             PostingResult result = ledger.tryPost(JournalEntryRequest.builder(ACCEPTED_ENTRY_TYPE, command.amount().currency())
                     .reference(PaymentRepository.reference(id))
                     .description(command.reference())

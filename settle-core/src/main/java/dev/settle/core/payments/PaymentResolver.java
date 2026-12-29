@@ -35,14 +35,15 @@ public class PaymentResolver {
     private final StatusReportHandler reports;
     private final PaymentOutcomes outcomes;
     private final TransactionRunner tx;
+    private final AccountGate accounts;
     private final InTransitGate gate;
     private final ResolutionProperties properties;
     private final PaymentContext context;
     private final Clock clock;
 
     PaymentResolver(PaymentRepository payments, PaymentSwitch paymentSwitch, StatusReportHandler reports,
-                    PaymentOutcomes outcomes, TransactionRunner tx, InTransitGate gate, ResolutionProperties properties,
-                    PaymentContext context, Clock clock) {
+                    PaymentOutcomes outcomes, TransactionRunner tx, AccountGate accounts, InTransitGate gate,
+                    ResolutionProperties properties, PaymentContext context, Clock clock) {
         // Otherwise a send could still be waiting for its answer when "never received" is believed.
         if (properties.clockSkewMargin().compareTo(paymentSwitch.requestTimeout()) < 0) {
             throw new IllegalArgumentException(
@@ -53,6 +54,7 @@ public class PaymentResolver {
         this.reports = reports;
         this.outcomes = outcomes;
         this.tx = tx;
+        this.accounts = accounts;
         this.gate = gate;
         this.properties = properties;
         this.context = context;
@@ -109,8 +111,9 @@ public class PaymentResolver {
         paymentSwitch.enquire(paymentId, askedAt).ifPresent(result -> {
             switch (result.outcome()) {
                 case ANSWERED -> reports.handle(paymentSwitch.participantOf(paymentId), result.report(), result.payload());
-                case NOT_RECEIVED -> gate.enter(() -> tx.run(status -> reverseIfNeverReceived(paymentId, askedAt)));
-                case INVALID_ANSWER, HTTP_ERROR, TIMEOUT, CONNECTION_ERROR -> { }
+                case NOT_RECEIVED -> accounts.enterRefund(payments.find(paymentId).orElseThrow().payer(),
+                        () -> gate.enter(() -> tx.run(status -> reverseIfNeverReceived(paymentId, askedAt))));
+                case INVALID_ANSWER, HTTP_ERROR, TIMEOUT, CONNECTION_ERROR, TOO_LARGE -> { }
             }
         });
     }

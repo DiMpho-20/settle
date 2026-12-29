@@ -3,6 +3,8 @@ package dev.settle.core.idempotency;
 import dev.settle.core.db.TemporaryDatabaseFailure;
 import dev.settle.core.db.TransactionRunner;
 import java.time.Duration;
+import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -27,22 +29,30 @@ public class IdempotencyService {
     /** How {@code fingerprint} is calculated now. Keys stored before V14 are version 1. */
     private static final int FINGERPRINT_VERSION = 2;
 
+    /**
+     * How to compare a request with a key stored before V14. Its fingerprint can be the same for two
+     * different requests, so what the first request made has to agree as well.
+     *
+     * @param fingerprint this request's fingerprint as it was calculated then
+     * @param ofResource today's fingerprint of the request that made the resource with a given id;
+     *     empty if there is no such resource, and then only the old fingerprint decides
+     */
+    public record BeforeV14(String fingerprint, Function<String, Optional<String>> ofResource) {}
+
     /** For callers that never stored a key with an older fingerprint. */
     public StoredResponse execute(String scope, String key, String fingerprint, Supplier<StoredResponse> work) {
-        return execute(scope, key, fingerprint, fingerprint, work);
+        return execute(scope, key, fingerprint, new BeforeV14(fingerprint, resource -> Optional.empty()), work);
     }
 
     /**
      * Runs {@code work} inside the same transaction as the key insert, unless the key already
      * exists, in which case the stored response is returned (or the request is rejected if its
      * fingerprint differs). If {@code work} throws, nothing is stored and the key stays free.
-     * {@code legacyFingerprint} is the same request's fingerprint as it was calculated before V14.
      */
-    public StoredResponse execute(String scope, String key, String fingerprint, String legacyFingerprint,
-                                  Supplier<StoredResponse> work) {
+    public StoredResponse execute(String scope, String key, String fingerprint, BeforeV14 old, Supplier<StoredResponse> work) {
         return tx.run(status -> {
             if (!claim(scope, key, fingerprint)) {
-                return replay(scope, key, fingerprint, legacyFingerprint);
+                return replay(scope, key, fingerprint, old);
             }
             StoredResponse response = work.get();
             jdbc.sql("""
@@ -81,15 +91,19 @@ public class IdempotencyService {
         }
     }
 
-    private StoredResponse replay(String scope, String key, String fingerprint, String legacyFingerprint) {
+    private StoredResponse replay(String scope, String key, String fingerprint, BeforeV14 old) {
         return jdbc.sql("""
                         SELECT fingerprint, fingerprint_version, response_status, response_body, resource_id
                           FROM idempotency_key WHERE scope = ? AND idempotency_key = ?
                         """)
                 .params(scope, key)
                 .query((rs, row) -> {
-                    String expected = rs.getInt("fingerprint_version") == 1 ? legacyFingerprint : fingerprint;
-                    if (!expected.equals(rs.getString("fingerprint"))) {
+                    String stored = rs.getString("fingerprint");
+                    boolean same = rs.getInt("fingerprint_version") == FINGERPRINT_VERSION
+                            ? fingerprint.equals(stored)
+                            : old.fingerprint().equals(stored)
+                                    && old.ofResource().apply(rs.getString("resource_id")).orElse(fingerprint).equals(fingerprint);
+                    if (!same) {
                         throw new IdempotencyKeyReusedException(key);
                     }
                     return new StoredResponse(rs.getInt("response_status"), rs.getString("response_body"),

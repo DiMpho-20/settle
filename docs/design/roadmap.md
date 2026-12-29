@@ -46,8 +46,37 @@ flowchart LR
 | 6 | `sprint-6` | Phase 7 invariant checker and chaos | ~30 |
 | 7 | `sprint-7` | Phase 8 settlement and reconciliation | ~35 |
 | 8 | `sprint-8` | Phase 9 observability and load | ~20 |
+| 9 | `sprint-9` | Findings of the pre-release audit, R-01 to R-09 | ~30 |
 
-At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1–7 are merged. Sprint 8, the last one planned, is built and in review.
+At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1–8 are merged. Sprint 9 follows an audit of the finished system and is described below.
+
+## Sprint 9: findings of the audit
+
+| ID | Requirement | Main tests |
+|---|---|---|
+| R-01 | A bank that stalls cannot hold up background work ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)) | `OffUsRoutingTest`, `StalledBankTest`, `BackgroundJobsTest` |
+| R-02 | A bank's token is checked before its report is read, and request bodies are limited | `RequestLimitsTest` |
+| R-03 | Different requests never have the same idempotency fingerprint | `SubmitPaymentTest`, `IdempotencyApiTest` |
+| R-04 | PostgreSQL closes committed ledger entries and refuses clearing plus reversal (V15, V16) | `AppendOnlyLedgerTest`, `ClearedOrReversedConstraintTest`, `LedgerRulesMigrationTest` |
+| R-05 | The invariant checker knows which accounts each entry moves money between | `InvariantCheckerTest` |
+| R-06 | Simultaneous first payments in a currency share its internal accounts | `NewCurrencyConcurrencyTest` |
+| R-07 | Waits for the database are bounded, and one locked account cannot stop the rest ([ADR-0014](../adr/0014-every-wait-for-the-database-is-bounded.md)) | `LockContentionTest`, `AccountGateTest`, `FrozenDatabaseTest` |
+| R-08 | Input is read strictly, also from banks, and every error has the same form | `StrictInputTest`, `UnknownOutcomeTest`, `ReconciliationTest` |
+| R-09 | CI runs the Compose stack and the demo; local ports are private; dependencies are watched | The CI job "Compose stack and demo" |
+
+The description of pull request #61 has R-04 and R-05 the wrong way round. This table is right.
+
+## Hardening after Sprint 9
+
+| ID | Requirement | Main tests |
+|---|---|---|
+| R-15 | Operators see which statements are refused and why | `ReconciliationTest`, `MetricsTest` |
+| | A bank's answer has a largest size | `AnswerSizeTest`, `OffUsRoutingTest` |
+| | Refunds to one locked customer leave room for others | `LockContentionTest` |
+| | Keys from before V14 are compared with the payment they made | `IdempotencyApiTest` |
+| | Libraries and images are checked for published vulnerabilities | [Dependency security](../testing/dependency-security.md) |
+
+Why the limits have the values and the order they have is in [Limits explained](limits-explained.md). What is still open is in [Known gaps](../testing/known-gaps.md).
 
 ## Why this order
 

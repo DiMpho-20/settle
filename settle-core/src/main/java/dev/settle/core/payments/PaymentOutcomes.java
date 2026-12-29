@@ -51,6 +51,7 @@ class PaymentOutcomes {
     PaymentState reverse(Payment payment, String reasonCode, String explanation, String cause) {
         var currency = payment.amount().currency();
         String reason = explanation == null ? reasonCode : reasonCode + ": " + explanation;
+        ledger.awaitUnlocked(payment.payer());
         JournalEntryId entry = ledger.post(JournalEntryRequest.builder(REVERSED_ENTRY_TYPE, currency)
                 .reference(PaymentRepository.reference(payment.id()))
                 .description("not paid by beneficiary bank: " + reason)

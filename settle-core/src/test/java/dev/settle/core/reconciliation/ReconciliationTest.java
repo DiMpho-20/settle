@@ -21,7 +21,9 @@ import dev.settle.messages.BankStatement;
 import dev.settle.messages.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
@@ -33,7 +35,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The bank's statement is written by the test, so that it can differ from Settle's records in any way. */
@@ -43,6 +47,7 @@ class ReconciliationTest {
 
     static final Instant CUT_OFF = Instant.parse("2032-02-10T15:00:00Z");
 
+    @LocalServerPort int port;
     @Autowired Reconciliation reconciliation;
     @Autowired Settlement settlement;
     @Autowired SettlementCycles cycles;
@@ -327,12 +332,146 @@ class ReconciliationTest {
         assertThatThrownBy(() -> reconciliation.reconcile(cycle, bank.code())).isInstanceOf(IllegalArgumentException.class);
     }
 
+    /** PostgreSQL cannot store NUL: such a statement is unusable, like one that does not add up. */
+    @Test
+    void aStatementWithNulInItsTextIsRefused() {
+        Payment payment = payments.cleared(currency, bank, 100);
+        books.add(entry(payments.messageId(payment), payment, "1.00", "B-1\0"));
+        long cycle = settle(payment);
+
+        assertThat(reconcile(cycle, books)).isFalse();
+
+        assertThat(reconciliation.statements(cycle)).isEmpty();
+    }
+
     private long settle(Payment anyInTheCycle) {
         clock.setTo(CUT_OFF);
         long cycle = payments.cycleOf(anyInTheCycle);
         settlement.settle(cycle);
         entriesBefore = journalEntries();
         return cycle;
+    }
+
+    /** R-15. A refusal is not only a line in the log. */
+    @Test
+    void anOperatorSeesWhichStatementIsRefusedWhyAndWhatWaitsForIt() {
+        long first = settleWithoutPayments();
+        long second = settleWithoutPayments();
+        BankStatement good = statement(first, List.of());
+
+        answer(first, "{\"nonsense\":true}");
+        assertThat(refused(true)).singleElement().satisfies(refused -> {
+            assertThat(refused.kind()).isEqualTo(RefusedStatement.Kind.UNREADABLE);
+            assertThat(refused.cycleId()).isEqualTo(first);
+            assertThat(refused.currency()).isEqualTo(currency.getCurrencyCode());
+            assertThat(refused.reason()).startsWith("unreadable: ");
+            assertThat(refused.answerStart()).isEqualTo("{\"nonsense\":true}");
+            assertThat(refused.answerLength()).isEqualTo(17);
+            assertThat(refused.times()).isEqualTo(1);
+            assertThat(refused.laterWaiting()).isEqualTo(1);
+            assertThat(refused.firstRefusedAt()).isEqualTo(refused.lastRefusedAt());
+            assertThat(refused.resolvedAt()).isNull();
+        });
+
+        answer(first, json.writeValueAsString(new BankStatement("X", null, good.servicer(), good.currency(),
+                good.fromDateTime(), good.toDateTime(), 2, "0.00", List.of())));
+        assertThat(refused(true)).as("one line for a statement, with the latest reason").singleElement().satisfies(refused -> {
+            assertThat(refused.kind()).isEqualTo(RefusedStatement.Kind.INVALID);
+            assertThat(refused.reason()).isEqualTo("it announces 2 entries and has 0");
+            assertThat(refused.times()).isEqualTo(2);
+            assertThat(refused.lastRefusedAt()).isAfter(refused.firstRefusedAt());
+        });
+
+        RestClient http = RestClient.create("http://localhost:" + port);
+        assertThat(http.get().uri("/ops/refused-statements").retrieve().body(String.class))
+                .contains("\"bankCode\":\"" + bank.code() + "\"", "\"reason\":\"it announces 2 entries and has 0\"", "\"laterWaiting\":1");
+        assertThat(http.get().uri("/ops/desk").retrieve().body(String.class)).contains("\"bankCode\":\"" + bank.code() + "\"");
+
+        bank.answerStatements(() -> null); // the bank is away: nothing new is refused, and nothing is solved
+        reconciliation.reconcile(first, bank.code());
+        assertThat(refused(true)).singleElement().satisfies(refused -> assertThat(refused.times()).isEqualTo(2));
+
+        assertThat(reconcile(first, List.of())).isTrue();
+        assertThat(refused(true)).isEmpty();
+        assertThat(refused(false)).singleElement().satisfies(refused -> {
+            assertThat(refused.resolvedAt()).isNotNull();
+            assertThat(refused.laterWaiting()).isZero();
+            assertThat(refused.times()).isEqualTo(2);
+        });
+        assertThat(reconcile(second, List.of())).as("the later one is no longer held up").isTrue();
+    }
+
+    @Test
+    void aStatementOverTheSizeLimitIsRefusedWholeAndShown() {
+        long cycle = settleWithoutPayments();
+        String body = json.writeValueAsString(statement(cycle, List.of()));
+
+        answer(cycle, body + " ".repeat(10 * 1024 * 1024 + 1 - body.length()));
+
+        assertThat(reconciliation.statements(cycle)).isEmpty();
+        assertThat(refused(true)).singleElement().satisfies(refused -> {
+            assertThat(refused.kind()).isEqualTo(RefusedStatement.Kind.TOO_LARGE);
+            assertThat(refused.reason()).contains("more than 10485760 bytes");
+            assertThat(refused.answerStart()).isNull();
+        });
+        assertThat(reconcile(cycle, List.of())).isTrue();
+    }
+
+    /** The bank gives an old id again. That failed in the database at every attempt and showed only as an error in the log. */
+    @Test
+    void aStatementWithTheIdOfAnEarlierOneIsRefusedAndShown() {
+        long first = settleWithoutPayments();
+        long second = settleWithoutPayments();
+        assertThat(reconcile(first, List.of())).isTrue();
+        BankStatement next = statement(second, List.of());
+
+        answer(second, json.writeValueAsString(new BankStatement("STM-" + first, null, next.servicer(), next.currency(),
+                next.fromDateTime(), next.toDateTime(), 0, "0.00", List.of())));
+
+        assertThat(refused(true)).singleElement().satisfies(refused ->
+                assertThat(refused.reason()).isEqualTo("its id STM-" + first + " belongs to an earlier statement"));
+        assertThat(reconcile(second, List.of())).isTrue();
+    }
+
+    @Test
+    void amountsThatAddUpToMoreThanSettleCanCountAreRefusedAndShown() {
+        long cycle = settleWithoutPayments();
+        BankStatement good = statement(cycle, List.of());
+        String most = "92233720368547758.07";
+        var entry = new BankStatement.Entry("E", null, null, most, "B-1", good.toDateTime().minusSeconds(1));
+
+        answer(cycle, json.writeValueAsString(new BankStatement("X", null, good.servicer(), good.currency(),
+                good.fromDateTime(), good.toDateTime(), 2, most, List.of(entry, entry))));
+
+        assertThat(refused(true)).singleElement().satisfies(refused ->
+                assertThat(refused.reason()).isEqualTo("its entries add up to more than an amount can be"));
+        assertThat(reconcile(cycle, List.of())).isTrue();
+    }
+
+    /** A settled cycle of this test's currency that nothing cleared in: the first ends at the cut-off, each next one a day later. */
+    private long settleWithoutPayments() {
+        long cycle = jdbc.sql("""
+                        INSERT INTO settlement_cycle (currency, business_date, opens_at, closes_at)
+                        SELECT :currency, coalesce(max(business_date) + 1, CAST(:day AS date)),
+                               coalesce(max(closes_at), CAST(:cutOff AS timestamptz) - interval '1 day'),
+                               coalesce(max(closes_at) + interval '1 day', CAST(:cutOff AS timestamptz))
+                          FROM settlement_cycle WHERE currency = :currency
+                        RETURNING id
+                        """)
+                .param("currency", currency.getCurrencyCode()).param("day", LocalDate.of(2032, 2, 10))
+                .param("cutOff", Timestamp.from(CUT_OFF)).query(Long.class).single();
+        clock.setTo(cycles.find(cycle).orElseThrow().closesAt());
+        settlement.settle(cycle);
+        return cycle;
+    }
+
+    private void answer(long cycle, String body) {
+        bank.answerStatements(() -> body);
+        assertThat(reconciliation.reconcile(cycle, bank.code())).isFalse();
+    }
+
+    private List<RefusedStatement> refused(boolean openOnly) {
+        return reconciliation.refused(openOnly, 1_000).stream().filter(r -> r.bankCode().equals(bank.code())).toList();
     }
 
     private boolean reconcile(long cycle, List<BankStatement.Entry> entries) {

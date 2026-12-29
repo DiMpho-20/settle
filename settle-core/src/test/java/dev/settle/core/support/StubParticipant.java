@@ -22,6 +22,7 @@ public final class StubParticipant implements AutoCloseable {
     private final List<String> received = new CopyOnWriteArrayList<>();
     private volatile int status = 202;
     private volatile long delayMillis;
+    private volatile int answerSize;
     private volatile ToIntFunction<String> onInstruction;
     private final List<String> enquiries = new CopyOnWriteArrayList<>();
     private volatile UnaryOperator<String> enquiryBody = id -> "";
@@ -44,9 +45,9 @@ public final class StubParticipant implements AutoCloseable {
 
     private StubParticipant() throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-        server.createContext("/instructions", exchange -> {
+        server.createContext("/" + code + "/instructions", exchange -> {
             if (exchange.getRequestMethod().equals("GET")) {
-                String id = exchange.getRequestURI().getPath().substring("/instructions/".length());
+                String id = exchange.getRequestURI().getPath().substring(("/" + code + "/instructions/").length());
                 enquiries.add(id);
                 if (stalled(exchange, enquiryStatus)) {
                     return;
@@ -68,10 +69,11 @@ public final class StubParticipant implements AutoCloseable {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            exchange.sendResponseHeaders(answer, -1);
+            exchange.sendResponseHeaders(answer, answerSize == 0 ? -1 : answerSize);
+            exchange.getResponseBody().write(new byte[answerSize]);
             exchange.close();
         });
-        server.createContext("/statements", exchange -> {
+        server.createContext("/" + code + "/statements", exchange -> {
             statementRequests.add(exchange.getRequestURI().getRawQuery());
             if (stalled(exchange, 200)) {
                 return;
@@ -125,8 +127,12 @@ public final class StubParticipant implements AutoCloseable {
         return code;
     }
 
+    /**
+     * Contains the code, because a later stub can get the port of one that was closed. Settle still
+     * asks the closed bank for statements, and those requests must not count as the new one's.
+     */
     public String baseUrl() {
-        return "http://localhost:" + server.getAddress().getPort();
+        return "http://localhost:" + server.getAddress().getPort() + "/" + code;
     }
 
     public StubParticipant respondWith(int status) {
@@ -137,6 +143,12 @@ public final class StubParticipant implements AutoCloseable {
     /** Decides the HTTP status for each instruction from its body, instead of a fixed one. */
     public StubParticipant onInstruction(ToIntFunction<String> decide) {
         this.onInstruction = decide;
+        return this;
+    }
+
+    /** Answers every instruction with a body of this many bytes instead of none. */
+    public StubParticipant answerSize(int bytes) {
+        this.answerSize = bytes;
         return this;
     }
 

@@ -64,6 +64,19 @@ function finishedRow(payment) {
   return tr;
 }
 
+/** There is nothing to press: the bank has to send a good statement, and Settle keeps asking for it. */
+function statementRow(statement) {
+  const row = el('div', 'item');
+  row.append(pill(el('span', 'state'), 'REFUSED'),
+    el('span', 'who', `${statement.bankCode}, ${statement.currency}, ${statement.businessDate}`),
+    el('span', 'amount', statement.times === 1 ? 'Once' : `${statement.times} times`),
+    el('span', 'age small muted', duration(-sinceNow(statement.firstRefusedAt))),
+    el('span', 'muted', capital(statement.reason) + '.'),
+    el('span', 'when small muted', statement.laterWaiting === 0 ? 'No later one waits'
+      : statement.laterWaiting === 1 ? '1 later one waits' : `${statement.laterWaiting} later ones wait`));
+  return row;
+}
+
 /** Replaces a list's rows without losing keyboard focus. */
 function fill(container, rows) {
   const key = container.contains(document.activeElement) ? document.activeElement.dataset.key : null;
@@ -74,8 +87,9 @@ function fill(container, rows) {
 function renderLists() {
   const attention = desk.open.filter(needsAttention);
   const moving = desk.open.filter(item => !needsAttention(item));
-  $('count').textContent = attention.length || '';
-  $('heading').textContent = attention.length === 0 ? 'Nothing needs attention'
+  const statements = desk.refusedStatements;
+  $('count').textContent = attention.length + statements.length || '';
+  $('heading').textContent = attention.length === 0 ? (statements.length === 0 ? 'Nothing needs attention' : 'No payment needs attention')
     : attention.length === 1 ? '1 payment needs attention' : `${attention.length} payments need attention`;
   $('transit').textContent = desk.inTransit.length === 0 ? 'No money is in transit.'
     : desk.inTransit.map(t => money(t.amount, t.currency)).join(' and ') + ' is in transit, waiting on other banks.';
@@ -87,6 +101,8 @@ function renderLists() {
     empty.append(link, '.');
     $('attention').append(empty);
   }
+  $('statements-section').hidden = statements.length === 0;
+  $('statements').replaceChildren(...statements.map(statementRow));
   $('moving-section').hidden = moving.length === 0;
   fill($('moving'), moving.map(row));
   fill($('finished'), desk.finished.length ? desk.finished.map(finishedRow) : [el('tr')]);
@@ -94,8 +110,9 @@ function renderLists() {
 
 const OPERATOR_ACTIONS = { RETRY_DELIVERY: 'Sent again by', CLEAR: 'Marked as paid by', REVERSE: 'Refunded by', REVIEW_CONFLICT: 'Reviewed by' };
 const NO_ANSWER = ['warn', 'no answer'];
-const DELIVERIES = { DELIVERED: ['', 'the bank confirmed it'], HTTP_ERROR: ['warn', 'the bank answered with an error'], CONNECTION_ERROR: ['warn', 'the bank could not be reached'], TIMEOUT: NO_ANSWER };
-const ENQUIRIES = { ANSWERED: ['', 'it answered'], NOT_RECEIVED: ['warn', 'it has not received the payment'], INVALID_ANSWER: ['warn', 'its answer made no sense'], HTTP_ERROR: ['warn', 'it answered with an error'], CONNECTION_ERROR: ['warn', 'it could not be reached'], TIMEOUT: NO_ANSWER };
+const TOO_LARGE = ['warn', 'the answer was too large to read'];
+const DELIVERIES = { DELIVERED: ['', 'the bank confirmed it'], HTTP_ERROR: ['warn', 'the bank answered with an error'], CONNECTION_ERROR: ['warn', 'the bank could not be reached'], TOO_LARGE: TOO_LARGE, TIMEOUT: NO_ANSWER };
+const ENQUIRIES = { ANSWERED: ['', 'it answered'], NOT_RECEIVED: ['warn', 'it has not received the payment'], INVALID_ANSWER: ['warn', 'its answer made no sense'], HTTP_ERROR: ['warn', 'it answered with an error'], CONNECTION_ERROR: ['warn', 'it could not be reached'], TOO_LARGE: TOO_LARGE, TIMEOUT: NO_ANSWER };
 const REPORTS = { ACSC: 'The bank says it is paid', RJCT: 'The bank says it is rejected', PDNG: 'The bank is still deciding' };
 
 function describe(event, payment) {

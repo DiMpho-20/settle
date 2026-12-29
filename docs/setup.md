@@ -124,9 +124,12 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh
 | `SETTLE_DB_USER`, `SETTLE_DB_PASSWORD` | `settle_app` | The application's own role, which cannot edit history |
 | `SETTLE_DB_OWNER`, `SETTLE_DB_OWNER_PASSWORD` | `settle` | The schema owner, used only for migrations |
 | `SETTLE_DB_LOCK_TIMEOUT`, `SETTLE_DB_STATEMENT_TIMEOUT`, `SETTLE_DB_IDLE_TRANSACTION_TIMEOUT` | `2s`, `30s`, `30s` | How long a connection may wait for a lock, run one statement, or sit idle in a transaction |
+| `SETTLE_DB_SOCKET_TIMEOUT` | `35` | Seconds to wait for a database that has stopped answering. Keep it longer than the statement timeout |
 | `SETTLE_SIMA_URL` | `http://localhost:8090` | Where Simulated Bank A listens |
 | `SETTLE_INSTRUCTION_LIFETIME` | `20s` | How long an instruction may be processed after it is created |
 | `SETTLE_REPORT_DEADLINE` | `30s` | How long to wait for a report before asking |
+| `SETTLE_MAX_ANSWER_SIZE` | `64KB` | Settle stops reading a bank's answer to an instruction or an enquiry at this size |
+| `SETTLE_MAX_STATEMENT_SIZE` | `10MB` | The same for a statement, enough for about 40,000 payments with one bank in one cycle |
 | `SETTLE_CYCLE_LENGTH` | empty | Settle every so often, for example `20s`, instead of daily at 17:00 Johannesburg time. For demonstrations |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | Where to send traces, for example `http://localhost:4318`. Empty means nowhere. The simulated bank has it too |
 | `SETTLE_TRACE_SAMPLING` | `1.0` | Share of payments traced. The simulated bank has it too |

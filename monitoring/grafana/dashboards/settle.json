@@ -291,7 +291,7 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Reconciliation exceptions",
+      "title": "Reconciliation",
       "description": "Not resolved yet",
       "datasource": {
         "type": "prometheus",
@@ -307,7 +307,16 @@
         {
           "refId": "A",
           "expr": "settle_reconciliation_open_exceptions",
-          "legendFormat": "",
+          "legendFormat": "Exceptions",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "settle_reconciliation_refused_statements",
+          "legendFormat": "Refused statements",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"

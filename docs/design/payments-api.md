@@ -77,7 +77,7 @@ The behaviour follows the IETF HTTP API working group's Idempotency-Key header d
 
 "Same request" means the same **fingerprint**: SHA-256 of a canonical form of the parsed request, not of the raw bytes, so whitespace or field order do not matter while any change in meaning does. The form holds the payer, payee, beneficiary bank, account and name, amount in minor units, currency and reference, in that order. Each is written as its length, a colon, its text and a semicolon (`3:ZAR;`), and an absent one as `-;`. The length says where a field ends, so text in a name or reference can never pass for the next field.
 
-Until V14 the fields were joined with `|`, and text containing `|` could make two different requests look the same. A stored fingerprint cannot be recalculated, so each key records which form it was stored with (`fingerprint_version`), and a retry is compared in that form. Keys from before V14 therefore still replay. They keep the old weakness, which only the key's own client could ever use against itself.
+Until V14 the fields were joined with `|`, and text containing `|` could make two different requests look the same. A stored fingerprint cannot be recalculated, so each key records which form it was stored with (`fingerprint_version`), and a retry is compared in that form. Keys from before V14 therefore still replay. Such a request is also compared, in today's form, with the payment the key made, because the payment holds all the fields. Only an old key that made no payment is judged by the old form alone.
 
 Keys are scoped to the endpoint (`POST /payments`). Keys are kept forever for now: there is no job that expires them.
 

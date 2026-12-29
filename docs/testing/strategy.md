@@ -24,6 +24,7 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 | Reconciliation | Statements with missing, extra, duplicated and mismatched lines | Generated statements | Every push |
 | Regression | A test for every bug found, named after the issue | JUnit | Every push |
 | Compose stack | The images build, the stack starts, `scripts/demo.sh` gets the expected results and the invariant checker finds nothing | Docker Compose | Every push |
+| Dependencies | Published vulnerabilities in libraries and images | OSV-Scanner ([scope and results](dependency-security.md)) | Weekly, and when a dependency changes |
 | Load | Throughput and latency percentiles under concurrent load | k6 ([method and results](../design/load-testing.md)) | On demand; results published with hardware |
 
 ## Failure scenarios with a real participant
@@ -55,6 +56,8 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Bank unreachable until the instruction expires | Dead letter; never sent after expiry | V2, P5 |
 | Several relays at once | Each event sent once | M1 |
 | Bank sends its headers, then stalls | `TIMEOUT` and `UNKNOWN` within the request timeout; no refund, whatever the status said; the connection is closed | P5, V1, V2 |
+| Bank sends more than the size limit | `TOO_LARGE` and `UNKNOWN`; no refund, whatever the status said; the connection is closed | P5, V1 |
+| Many refunds to one locked customer | They fail within seconds and are made once later; other customers' payments go on | P1, P4 |
 | The in-transit account stays locked while payments and bank reports pile up | They get `503` within seconds and succeed once when repeated; payments between customers go on | P1, P2 |
 | Every call to a bank is stuck | Cycles still settle; enquiries and statements do not wait for each other | V3 |
 | Operator refunds while the instruction can still arrive | Refused | P5 |
@@ -74,7 +77,7 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Crash while settling or reconciling | Rolled back; the next run does it once | S2, V3 |
 | Statement missing a line, or with an extra, repeated or altered one | Exception raised with rule and reason; ledger unchanged | V3 |
 | Bank and Settle book a payment in different cycles | Matched, or explained by the next statement | V3 |
-| Statement that does not add up or covers the wrong period | Refused and asked for again | V3 |
+| Statement that does not add up, covers the wrong period, is too large or reuses an id | Refused whole, shown to operators and asked for again | V3 |
 | Attempt to update or delete a posting, or to add one to a committed entry | Rejected by the database | L3 |
 | Clearing and reversing one payment, one after the other or at once | The second is rejected by the database | P1 |
 | Upgrading a database that is in use | History unchanged; stops by name at a payment that breaks a new rule | L3, P1, P2 |

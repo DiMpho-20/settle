@@ -11,7 +11,8 @@ import org.springframework.stereotype.Component;
  * Limits how many transactions work on money in transit at the same time. They all need the same
  * balance row, so more of them would not be faster, but if something holds that row they would each
  * hold a database connection while they wait, until none is left for payments that do not need it.
- * Enter before taking a connection, never inside a transaction. See ADR-0014.
+ * Enter before taking a connection, never inside a transaction. Work that also needs a customer's
+ * balance row, which is every payment and every refund, enters {@link AccountGate} first. See ADR-0014.
  */
 @Component
 public class InTransitGate {

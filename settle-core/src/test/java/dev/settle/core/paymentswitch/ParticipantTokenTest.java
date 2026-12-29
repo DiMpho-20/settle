@@ -31,7 +31,7 @@ class ParticipantTokenTest {
         try {
             Participant participant = new Participant("SIMA", "Bank",
                     URI.create("http://localhost:" + bank.getAddress().getPort()));
-            var client = new ParticipantClient(new SwitchProperties("SETTLE", List.of(), Duration.ofSeconds(2)),
+            var client = new ParticipantClient(new SwitchProperties("SETTLE", List.of(), Duration.ofSeconds(2), null, null),
                     JsonMapper.builder().build(), "bank-secret", ObservationRegistry.NOOP);
 
             assertThat(client.ping(participant)).isTrue();
@@ -56,7 +56,7 @@ class ParticipantTokenTest {
         try {
             Participant participant = new Participant("SIMA", "Bank",
                     URI.create("http://localhost:" + bank.getAddress().getPort()));
-            new ParticipantClient(new SwitchProperties("SETTLE", List.of(), Duration.ofSeconds(2)),
+            new ParticipantClient(new SwitchProperties("SETTLE", List.of(), Duration.ofSeconds(2), null, null),
                     JsonMapper.builder().build(), "", ObservationRegistry.NOOP).ping(participant);
             assertThat(seen).containsExactly("null");
         } finally {

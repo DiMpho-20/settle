@@ -9,6 +9,7 @@ import dev.settle.core.paymentswitch.Participant;
 import dev.settle.core.paymentswitch.ParticipantClient;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.paymentswitch.StatementResult;
+import dev.settle.core.reconciliation.RefusedStatement.Kind;
 import dev.settle.core.reconciliation.StatementMatcher.Finding;
 import dev.settle.core.reconciliation.StatementMatcher.Line;
 import dev.settle.core.reconciliation.StatementMatcher.Result;
@@ -67,7 +68,8 @@ public class Reconciliation {
 
     /**
      * Fetches and reconciles one statement. Returns false, having changed nothing, if that was done
-     * before or if the bank has no usable statement yet.
+     * before or if the bank has no usable statement yet. One that it sent but that is not usable is
+     * recorded for the operators.
      */
     public boolean reconcile(long cycleId, String participantCode) {
         SettlementCycle cycle = cycles.find(cycleId).filter(SettlementCycle::settled)
@@ -79,15 +81,18 @@ public class Reconciliation {
         }
         StatementResult answer = client.statement(participant, cycle.currency(), cycle.opensAt(), cycle.closesAt());
         if (answer.statement() == null) {
-            log.warn("No statement from {} for settlement cycle {}: {}", participantCode, cycleId, answer.problem());
+            switch (answer.problem()) {
+                case UNREADABLE -> refuse(cycleId, participantCode, Kind.UNREADABLE, answer.detail(), answer.payload());
+                case TOO_LARGE -> refuse(cycleId, participantCode, Kind.TOO_LARGE, answer.detail(), null);
+                default -> log.warn("No statement from {} for settlement cycle {}: {}", participantCode, cycleId, answer.detail());
+            }
             return false;
         }
         StatementReader.Lines lines;
         try {
             lines = StatementReader.read(answer.statement(), cycle, participantCode);
         } catch (InvalidStatementException e) {
-            log.warn("Refused statement {} from {} for settlement cycle {}: {}", answer.statement().statementId(),
-                    participantCode, cycleId, e.getMessage());
+            refuse(cycleId, participantCode, Kind.INVALID, e.getMessage(), answer.payload());
             return false;
         }
         try {
@@ -99,8 +104,19 @@ public class Reconciliation {
             if (repository.hasStatement(cycleId, participantCode)) {
                 return false; // A concurrent run stored it first; this one rolled back whole.
             }
+            String statementId = answer.statement().statementId();
+            if (repository.isStatementIdUsed(statementId, participantCode)) {
+                refuse(cycleId, participantCode, Kind.INVALID, "its id " + statementId + " belongs to an earlier statement",
+                        answer.payload());
+                return false;
+            }
             throw e;
         }
+    }
+
+    private void refuse(long cycleId, String participantCode, Kind kind, String reason, String answer) {
+        log.warn("Refused the statement of {} for settlement cycle {}: {}", participantCode, cycleId, reason);
+        repository.recordRefusal(cycleId, participantCode, kind, reason, answer);
     }
 
     private void store(SettlementCycle cycle, String participantCode, StatementResult answer, StatementReader.Lines read) {
@@ -134,6 +150,11 @@ public class Reconciliation {
     /** The statements received for a cycle; a bank that is not listed has not delivered one. */
     public List<StatementSummary> statements(long cycleId) {
         return repository.statements(cycleId);
+    }
+
+    /** Statements that could not be used, latest refusal first. */
+    public List<RefusedStatement> refused(boolean openOnly, int limit) {
+        return repository.refused(openOnly, limit);
     }
 
     /**

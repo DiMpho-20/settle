@@ -37,7 +37,13 @@ Quiet days settle too, without an entry, so that a bank's statement for them is 
 
 After a cycle settles, Settle asks every bank what it booked in that period: `GET /statements?currency=ZAR&from=...&to=...`. The answer is inspired by camt.053: a header with totals, and one entry per credit with the instruction it was for, the amount, the account and the booking time. The simulated bank writes it from its own books, which Settle never writes to.
 
-A bank refuses (`409`) while the period is not over by its own clock, because more could still be booked. Settle refuses a statement for another bank, currency or period, or one whose entries do not add up to its totals. Either way it asks again every 10 seconds. It asks for a bank's oldest missing statement first. The whole statement has to arrive within `settle.switch.request-timeout` (2 s).
+A bank refuses (`409`) while the period is not over by its own clock, because more could still be booked. Settle refuses a statement for another bank, currency or period, one whose text contains control characters, one whose entries do not add up to its totals, or one that reuses the id of an earlier statement. Either way it asks again every 10 seconds. It asks for a bank's oldest missing statement first. The whole statement has to arrive within `settle.switch.request-timeout` (2 s) and may be at most `settle.switch.max-statement-size` (10 MB). A larger one is refused whole. Settle never reconciles part of a statement.
+
+### Refused statements
+
+A statement that arrived but cannot be used is stored in `refused_statement`, one row for each cycle and bank, with the reason, the first 1,000 characters of the answer, and how often it was refused. The operator desk and `GET /ops/refused-statements` show it as long as no usable one has arrived. The bank has to send a correct one, and Settle then takes it by itself. Later statements of that bank in the same currency wait until it does.
+
+A bank that does not answer, or answers that the period is not over, has not sent anything to refuse. That is only logged.
 
 Settling and reconciling are separate background jobs, and neither waits for the outbox or for enquiries. A bank that does not answer, or stops halfway through an answer, delays its own reconciliation and not the settlement of any cycle ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
 
@@ -75,9 +81,10 @@ Reconciliation finds that two records disagree. It cannot know which is right. I
 |---|---|
 | `GET /ops/settlement-cycles`, `GET /ops/settlement-cycles/{id}` | Cycles with net positions and what became of each bank's statement; newest first, at most 50 |
 | `GET /ops/reconciliation-exceptions` | Open exceptions, newest first, at most 100; `?includeResolved=true` for all |
+| `GET /ops/refused-statements` | Statements Settle could not use and still waits for; `?includeResolved=true` for all |
 | `POST /ops/reconciliation-exceptions/{id}/resolution` | Closes one, with `operator` and `reason`. `409` if it is already closed |
 
-A bank that is missing from a cycle's `statements` has not delivered a usable one yet; the log says why. `--check-invariants --stuck-after=...` reports it as well (V3).
+A bank that is missing from a cycle's `statements` has not delivered a usable one yet. If it sent one that was refused, `GET /ops/refused-statements` says why; otherwise the log does. `--check-invariants --stuck-after=...` reports it as well (V3).
 
 ## Configuration
 
@@ -105,4 +112,4 @@ Use a fresh database for this (`docker compose down -v`), because an open daily 
 - **The central bank is an account, not a system.** The transfer always succeeds, and nothing checks that Settle has the funds.
 - **Every day is a business day.** There are no weekends or holidays.
 - **A statement is accepted once.** If a bank corrects one, a person closes the exceptions.
-- The operator console shows that a payment is settled, but does not show cycles or exceptions yet.
+- The operator console shows that a payment is settled, and which statements were refused, but does not show cycles or exceptions yet.

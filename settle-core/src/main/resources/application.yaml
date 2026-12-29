@@ -11,10 +11,12 @@ spring:
     username: ${SETTLE_DB_USER:settle_app}
     password: ${SETTLE_DB_PASSWORD:settle_app}
     hikari:
-      # No wait is endless (ADR-0014). Migrations use a connection of their own without these limits.
+      # PostgreSQL ends a wait for a lock and a statement that runs too long (ADR-0014). Migrations use a connection of their own without these limits.
       maximum-pool-size: 10
       connection-timeout: 5000   # milliseconds to wait for a free connection
       data-source-properties:
+        # Seconds without any answer, for a server or network that has gone silent. Keep it longer than statement_timeout.
+        socketTimeout: ${SETTLE_DB_SOCKET_TIMEOUT:35}
         options: >-
           -c lock_timeout=${SETTLE_DB_LOCK_TIMEOUT:2s}
           -c statement_timeout=${SETTLE_DB_STATEMENT_TIMEOUT:30s}
@@ -86,6 +88,9 @@ settle:
     # This institution's bank code (debtor agent on outgoing instructions).
     bank-code: SETTLE
     request-timeout: 2s       # for the whole call, to the last byte of the answer
+    # Reading stops at these sizes, and the answer then counts as none.
+    max-answer-size: ${SETTLE_MAX_ANSWER_SIZE:64KB}         # to an instruction or an enquiry; a report takes less than 1 KB
+    max-statement-size: ${SETTLE_MAX_STATEMENT_SIZE:10MB}   # about 40,000 payments with one bank in one cycle
     participants:
       - code: SIMA
         name: Simulated Bank A
@@ -102,6 +107,9 @@ settle:
     # Payments that work on the in-transit account at once. Fewer than the pool's connections, so
     # that some are left for everything else while that account is locked.
     max-concurrent-in-transit: 6
+    # Payments from or to one customer account at once. They take turns at its row anyway, and
+    # while it is locked they leave connections for everyone else.
+    max-concurrent-per-account: 3
   outbox:
     # Delivery of instructions. See docs/design/outbox.md.
     poll-interval: 500ms

@@ -121,4 +121,4 @@ Sprint 8 makes Settle's behaviour visible and measures it.
 
 ## What comes next
 
-Sprint 8 is the last one planned. The [roadmap](design/roadmap.md) lists what was left out on purpose.
+Sprint 8 was the last one planned. Sprint 9 fixes findings of the audit that followed. The [roadmap](design/roadmap.md#sprint-9-findings-of-the-audit) lists them, together with the hardening that came after. [Limits explained](design/limits-explained.md) says why the limits are as they are, and [Known gaps](testing/known-gaps.md) lists what is still open.

@@ -41,7 +41,11 @@ final class StatementReader {
                     "entry " + entry.entryReference() + " was booked outside the period");
             long amount = minorUnits(entry.amount(), digits);
             require(amount > 0, "entry " + entry.entryReference() + " is not a credit");
-            total = Math.addExact(total, amount);
+            try {
+                total = Math.addExact(total, amount);
+            } catch (ArithmeticException e) {
+                throw new InvalidStatementException("its entries add up to more than an amount can be");
+            }
             entries.add(new Entry(entry, amount));
         }
         require(total == minorUnits(statement.sum(), digits), "its entries do not add up to " + statement.sum());

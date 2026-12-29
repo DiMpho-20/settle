@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -44,13 +45,15 @@ public class PaymentRepairs {
     private final Outbox outbox;
     private final OperatorActionLog actions;
     private final TransactionRunner tx;
+    private final AccountGate accounts;
     private final InTransitGate gate;
     private final ResolutionProperties resolution;
     private final PaymentContext context;
     private final Clock clock;
 
     PaymentRepairs(PaymentRepository payments, PaymentOutcomes outcomes, PaymentSwitch paymentSwitch,
-                   InboundMessageLog inbound, Outbox outbox, OperatorActionLog actions, TransactionRunner tx, InTransitGate gate,
+                   InboundMessageLog inbound, Outbox outbox, OperatorActionLog actions, TransactionRunner tx,
+                   AccountGate accounts, InTransitGate gate,
                    ResolutionProperties resolution, PaymentContext context, Clock clock) {
         this.payments = payments;
         this.outcomes = outcomes;
@@ -59,6 +62,7 @@ public class PaymentRepairs {
         this.outbox = outbox;
         this.actions = actions;
         this.tx = tx;
+        this.accounts = accounts;
         this.gate = gate;
         this.resolution = resolution;
         this.context = context;
@@ -113,7 +117,16 @@ public class PaymentRepairs {
      * the decision. Empty if there is no such payment.
      */
     public Optional<Payment> resolve(UUID paymentId, Resolution to, Justification by) {
-        return gate.enter(() -> tx.run(status -> payments.lock(paymentId).map(payment -> {
+        Optional<Payment> found = payments.find(paymentId);
+        if (found.isEmpty()) {
+            return found;
+        }
+        Supplier<Optional<Payment>> work = () -> gate.enter(() -> endByHand(paymentId, to, by));
+        return to == Resolution.REVERSED ? accounts.enterRefund(found.get().payer(), work) : work.get();
+    }
+
+    private Optional<Payment> endByHand(UUID paymentId, Resolution to, Justification by) {
+        return tx.run(status -> payments.lock(paymentId).map(payment -> {
             if (payment.state() != PaymentState.UNKNOWN) {
                 throw new RepairNotAllowedException("only an UNKNOWN payment can be resolved by hand; this one is "
                         + payment.state());
@@ -137,7 +150,7 @@ public class PaymentRepairs {
                 log.warn("Payment {} {} by operator {}", paymentId, to, by.operator());
             }
             return payments.find(paymentId).orElseThrow();
-        })));
+        }));
     }
 
     /**

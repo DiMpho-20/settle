@@ -3,6 +3,7 @@ package dev.settle.core.api;
 import dev.settle.core.payments.OperatorAction.Justification;
 import dev.settle.core.reconciliation.Reconciliation;
 import dev.settle.core.reconciliation.ReconciliationException;
+import dev.settle.core.reconciliation.RefusedStatement;
 import dev.settle.core.settlement.SettlementCycle;
 import dev.settle.core.settlement.SettlementCycles;
 import java.math.BigDecimal;
@@ -29,6 +30,7 @@ class SettlementController {
 
     static final int MAX_CYCLES = 50;
     static final int MAX_EXCEPTIONS = 100;
+    static final int MAX_REFUSED = 100;
 
     /** {@code net} is positive if the bank receives money, negative if it pays. */
     record Position(String bankCode, int payments, String net) {}
@@ -81,6 +83,12 @@ class SettlementController {
     @GetMapping("/reconciliation-exceptions")
     List<ExceptionRow> exceptions(@RequestParam(defaultValue = "false") boolean includeResolved) {
         return reconciliation.exceptions(!includeResolved, MAX_EXCEPTIONS).stream().map(ExceptionRow::from).toList();
+    }
+
+    /** Statements Settle could not use, latest refusal first (at most 100); by default only the ones without a good one since. */
+    @GetMapping("/refused-statements")
+    List<RefusedStatement> refused(@RequestParam(defaultValue = "false") boolean includeResolved) {
+        return reconciliation.refused(!includeResolved, MAX_REFUSED);
     }
 
     /** Records how a person dealt with an exception. Moves no money. 409 if it is already resolved. */

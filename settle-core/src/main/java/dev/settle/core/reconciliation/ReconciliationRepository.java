@@ -8,6 +8,8 @@ import dev.settle.core.reconciliation.StatementMatcher.Rule;
 import dev.settle.core.reconciliation.StatementMatcher.Waiting;
 import dev.settle.core.settlement.SettlementCycle;
 import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -76,6 +78,63 @@ class ReconciliationRepository {
     boolean hasStatement(long cycleId, String participantCode) {
         return jdbc.sql("SELECT count(*) FROM participant_statement WHERE cycle_id = ? AND participant_code = ?")
                 .params(cycleId, participantCode).query(Long.class).single() > 0;
+    }
+
+    boolean isStatementIdUsed(String statementId, String participantCode) {
+        return jdbc.sql("SELECT count(*) FROM participant_statement WHERE statement_id = ? AND participant_code = ?")
+                .params(statementId, participantCode).query(Long.class).single() > 0;
+    }
+
+    /** @param answer null if it was too large to read */
+    void recordRefusal(long cycleId, String participantCode, RefusedStatement.Kind kind, String reason, String answer) {
+        jdbc.sql("""
+                        INSERT INTO refused_statement (cycle_id, participant_code, kind, reason, answer_start, answer_length)
+                        VALUES (:cycle, :bank, :kind, :reason, :start, :length)
+                        ON CONFLICT (cycle_id, participant_code) DO UPDATE
+                           SET kind = excluded.kind, reason = excluded.reason, answer_start = excluded.answer_start,
+                               answer_length = excluded.answer_length, last_refused_at = now(),
+                               times = refused_statement.times + 1
+                        """)
+                .param("cycle", cycleId).param("bank", participantCode).param("kind", kind.name())
+                .param("reason", start(reason, 500))
+                .param("start", answer == null ? null : start(answer, 1_000), Types.VARCHAR)
+                .param("length", answer == null ? null : answer.length(), Types.INTEGER)
+                .update();
+    }
+
+    /** At most {@code length} characters, never half of a pair, and without NUL, which PostgreSQL cannot store. */
+    private static String start(String text, int length) {
+        String start = text;
+        if (text.length() > length) {
+            start = text.substring(0, Character.isHighSurrogate(text.charAt(length - 1)) ? length - 1 : length);
+        }
+        return start.replace('\0', '\uFFFD');
+    }
+
+    List<RefusedStatement> refused(boolean openOnly, int limit) {
+        return jdbc.sql("""
+                        SELECT r.*, c.currency, c.business_date, s.received_at,
+                               (SELECT count(*) FROM settlement_cycle later
+                                 WHERE s.id IS NULL AND later.status = 'SETTLED' AND later.currency = c.currency
+                                   AND later.closes_at > c.closes_at
+                                   AND NOT EXISTS (SELECT 1 FROM participant_statement l
+                                                    WHERE l.cycle_id = later.id AND l.participant_code = r.participant_code)
+                               )::int AS later_waiting
+                          FROM refused_statement r
+                          JOIN settlement_cycle c ON c.id = r.cycle_id
+                          LEFT JOIN participant_statement s ON s.cycle_id = r.cycle_id AND s.participant_code = r.participant_code
+                         WHERE s.id IS NULL OR NOT :openOnly
+                         ORDER BY r.last_refused_at DESC, r.cycle_id DESC LIMIT :limit
+                        """)
+                .param("openOnly", openOnly).param("limit", limit)
+                .query((rs, row) -> new RefusedStatement(rs.getString("participant_code"), rs.getLong("cycle_id"),
+                        rs.getString("currency"), rs.getObject("business_date", LocalDate.class),
+                        RefusedStatement.Kind.valueOf(rs.getString("kind")), rs.getString("reason"),
+                        rs.getString("answer_start"), rs.getObject("answer_length", Integer.class),
+                        rs.getTimestamp("first_refused_at").toInstant(), rs.getTimestamp("last_refused_at").toInstant(),
+                        rs.getInt("times"), rs.getInt("later_waiting"),
+                        rs.getTimestamp("received_at") == null ? null : rs.getTimestamp("received_at").toInstant()))
+                .list();
     }
 
     long insertStatement(String statementId, String participantCode, long cycleId, StatementReader.Lines lines, String payload) {

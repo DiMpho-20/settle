@@ -1,5 +1,6 @@
 package dev.settle.core.paymentswitch;
 
+import dev.settle.core.paymentswitch.StatementResult.Problem;
 import dev.settle.messages.BankStatement;
 import dev.settle.messages.CorrelationId;
 import dev.settle.messages.InstructionNotReceived;
@@ -22,9 +23,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Component;
+import org.springframework.util.unit.DataSize;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 
 /**
  * Talks to one participant over HTTP and classifies what happened. It never throws for a
@@ -46,7 +50,9 @@ public class ParticipantClient {
                              @Value("${settle.security.participant-token:}") String token,
                              ObservationRegistry observations) {
         this.properties = properties;
-        this.json = json;
+        this.json = json.rebuild()
+                .addModule(new SimpleModule("bank text").addDeserializer(String.class, new PlainText()))
+                .build();
         this.token = token == null ? "" : token;
         this.observations = observations;
         this.http = HttpClient.newBuilder().connectTimeout(properties.requestTimeout()).build();
@@ -54,18 +60,19 @@ public class ParticipantClient {
 
     /** Calls the participant's health check. Used only to keep a sleeping free-tier host awake. */
     public boolean ping(Participant participant) {
-        Exchange exchange = exchange("ping", participant, request(participant, "/actuator/health").GET());
+        Exchange exchange = exchange("ping", participant, properties.maxAnswerSize(), request(participant, "/actuator/health").GET());
         return exchange.failure() == Failure.NONE && exchange.status() != null && exchange.status() / 100 == 2;
     }
 
     /** Sends an instruction. Only a 2xx says anything certain: the participant has it. */
     public DeliveryResult send(Participant participant, UUID messageId, String payload) {
-        Exchange exchange = exchange("instruction", participant, request(participant, "/instructions")
+        Exchange exchange = exchange("instruction", participant, properties.maxAnswerSize(), request(participant, "/instructions")
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(payload)));
         DeliveryResult.Outcome outcome = switch (exchange.failure()) {
             case TIMEOUT -> DeliveryResult.Outcome.TIMEOUT;
             case CONNECTION -> DeliveryResult.Outcome.CONNECTION_ERROR;
+            case TOO_LARGE -> DeliveryResult.Outcome.TOO_LARGE;
             case NONE -> exchange.status() / 100 == 2 ? DeliveryResult.Outcome.DELIVERED : DeliveryResult.Outcome.HTTP_ERROR;
         };
         return new DeliveryResult(messageId, outcome, exchange.status(), exchange.durationMs(),
@@ -74,10 +81,12 @@ public class ParticipantClient {
 
     /** Asks what happened to an instruction. */
     public EnquiryResult enquire(Participant participant, UUID messageId) {
-        Exchange exchange = exchange("enquiry", participant, request(participant, "/instructions/" + messageId).GET());
+        Exchange exchange = exchange("enquiry", participant, properties.maxAnswerSize(),
+                request(participant, "/instructions/" + messageId).GET());
         return switch (exchange.failure()) {
             case TIMEOUT -> unanswered(messageId, EnquiryResult.Outcome.TIMEOUT, exchange);
             case CONNECTION -> unanswered(messageId, EnquiryResult.Outcome.CONNECTION_ERROR, exchange);
+            case TOO_LARGE -> unanswered(messageId, EnquiryResult.Outcome.TOO_LARGE, exchange);
             case NONE -> switch (exchange.status()) {
                 case 200 -> answered(messageId, exchange);
                 case 404 -> notReceived(messageId, exchange);
@@ -91,21 +100,22 @@ public class ParticipantClient {
      * parsed here; whether it is what was asked for is for the caller to check.
      */
     public StatementResult statement(Participant participant, Currency currency, Instant from, Instant to) {
-        Exchange exchange = exchange("statement", participant, request(participant,
+        Exchange exchange = exchange("statement", participant, properties.maxStatementSize(), request(participant,
                 "/statements?currency=" + currency + "&from=" + from + "&to=" + to).GET());
         if (exchange.failure() != Failure.NONE) {
-            return StatementResult.none(exchange.failure() == Failure.TIMEOUT ? "no answer in time" : exchange.text());
+            return StatementResult.none(exchange.failure() == Failure.TOO_LARGE ? Problem.TOO_LARGE : Problem.NOT_SENT,
+                    abbreviate(exchange.text()), null);
         }
         if (exchange.status() == 409) {
-            return StatementResult.none("not ready: the period is not over at the bank");
+            return StatementResult.none(Problem.NOT_SENT, "not ready: the period is not over at the bank", null);
         }
         if (exchange.status() != 200) {
-            return StatementResult.none("HTTP " + exchange.status());
+            return StatementResult.none(Problem.NOT_SENT, "HTTP " + exchange.status(), null);
         }
         try {
-            return new StatementResult(json.readValue(exchange.text(), BankStatement.class), exchange.text(), null);
+            return new StatementResult(Problem.NONE, null, json.readValue(exchange.text(), BankStatement.class), exchange.text());
         } catch (JacksonException | IllegalArgumentException | NullPointerException e) {
-            return StatementResult.none("unreadable: " + abbreviate(e.getMessage()));
+            return StatementResult.none(Problem.UNREADABLE, abbreviate("unreadable: " + e.getMessage()), exchange.text());
         }
     }
 
@@ -140,13 +150,13 @@ public class ParticipantClient {
                 abbreviate(exchange.text()), null, null);
     }
 
-    private enum Failure { NONE, TIMEOUT, CONNECTION }
+    private enum Failure { NONE, TIMEOUT, CONNECTION, TOO_LARGE }
 
     /** {@code text} is the response body, or a description of the failure. */
     private record Exchange(Failure failure, Integer status, long durationMs, String text) {}
 
     /** Makes the call as a step of the current trace, which the participant can continue. */
-    private Exchange exchange(String operation, Participant participant, HttpRequest.Builder request) {
+    private Exchange exchange(String operation, Participant participant, DataSize limit, HttpRequest.Builder request) {
         String correlationId = MDC.get(CorrelationId.LOG_KEY);
         if (correlationId != null) {
             request.header(CorrelationId.HEADER, correlationId);
@@ -159,7 +169,7 @@ public class ParticipantClient {
                 .lowCardinalityKeyValue("operation", operation)
                 .lowCardinalityKeyValue("bank", participant.code());
         return call.observe(() -> {
-            Exchange exchange = exchange(request.build());
+            Exchange exchange = exchange(request.build(), limit);
             context.setResponse(exchange);
             call.lowCardinalityKeyValue("result", exchange.failure() == Failure.NONE
                     ? "HTTP_" + exchange.status() : exchange.failure().name());
@@ -171,11 +181,12 @@ public class ParticipantClient {
      * One call with one deadline, from connecting to the last byte of the answer. The JDK's own
      * request timeout ends when the headers arrive, so a bank that stops halfway through its answer
      * would hold the caller for as long as the connection stays open. An answer that is not complete
-     * in time counts as no answer, whatever its status said. See ADR-0013.
+     * in time, or is larger than {@code limit}, counts as no answer, whatever its status said. See ADR-0013.
      */
-    private Exchange exchange(HttpRequest request) {
+    private Exchange exchange(HttpRequest request, DataSize limit) {
         long start = System.nanoTime();
-        CompletableFuture<HttpResponse<String>> call = http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        CompletableFuture<HttpResponse<String>> call = http.sendAsync(request,
+                LimitedBody.of(HttpResponse.BodyHandlers.ofString(), limit));
         try {
             HttpResponse<String> response = call.get(properties.requestTimeout().toNanos(), TimeUnit.NANOSECONDS);
             return new Exchange(Failure.NONE, response.statusCode(), elapsed(start), response.body());
@@ -184,6 +195,9 @@ public class ParticipantClient {
                     "no complete answer within " + properties.requestTimeout().toMillis() + " ms");
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
+            if (NestedExceptionUtils.getMostSpecificCause(cause) instanceof LimitedBody.TooLargeException tooLarge) {
+                return new Exchange(Failure.TOO_LARGE, null, elapsed(start), tooLarge.getMessage());
+            }
             Failure failure = cause instanceof HttpTimeoutException ? Failure.TIMEOUT : Failure.CONNECTION;
             return new Exchange(failure, null, elapsed(start), cause.getClass().getSimpleName() + ": " + cause.getMessage());
         } catch (InterruptedException e) {
@@ -213,6 +227,10 @@ public class ParticipantClient {
     }
 
     private static String abbreviate(String body) {
-        return body == null || body.length() <= 500 ? body : body.substring(0, 500);
+        if (body == null) {
+            return null;
+        }
+        String text = body.length() <= 500 ? body : body.substring(0, 500);
+        return text.replace('\0', '\uFFFD'); // PostgreSQL cannot store NUL
     }
 }

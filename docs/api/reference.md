@@ -377,6 +377,41 @@ Closes an exception. Takes `operator` and `reason`, moves no money, and returns 
 
 **Errors:** `400`, `404`, `409` (already resolved)
 
+### `GET /ops/refused-statements`
+
+Statements that a bank sent and Settle could not use, at most 100. Only those with no usable one since, unless `?includeResolved=true` is added.
+
+**Response `200`:**
+
+```json
+[
+  {
+    "bankCode": "SIMA",
+    "cycleId": 1,
+    "currency": "ZAR",
+    "businessDate": "2026-12-28",
+    "kind": "TOO_LARGE",
+    "reason": "HTTP 200 with an answer of more than 10485760 bytes",
+    "answerStart": null,
+    "answerLength": null,
+    "firstRefusedAt": "2026-12-28T20:30:54.202812Z",
+    "lastRefusedAt": "2026-12-28T20:31:04.219318Z",
+    "times": 2,
+    "laterWaiting": 2,
+    "resolvedAt": null
+  }
+]
+```
+
+| Field | Holds |
+|---|---|
+| `kind` | `UNREADABLE` (not a statement), `TOO_LARGE`, or `INVALID` (not the one asked for, or it contradicts itself) |
+| `reason` | Why the latest one was refused |
+| `answerStart`, `answerLength` | The beginning of the latest answer and its length in characters; `null` if it was too large |
+| `times`, `firstRefusedAt`, `lastRefusedAt` | How often, and since when |
+| `laterWaiting` | Later cycles of the same currency that wait for this statement |
+| `resolvedAt` | When a usable statement arrived |
+
 ---
 
 ## Operator console
@@ -391,6 +426,7 @@ What the [console](../design/operator-console.md) reads.
 | `inTransit` | Money taken from payers with no outcome yet, per currency |
 | `open` | Unreviewed conflicts, then payments in flight, each with what may be done about it (`canResolve`, `resolvableFrom`, `retryableEvent`) |
 | `finished` | The last 20 finished payments |
+| `refusedStatements` | What `GET /ops/refused-statements` returns |
 
 ### `GET /ops/payments/{id}/history`
 

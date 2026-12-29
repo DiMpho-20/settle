@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-27
+- **Implementation:** complete and covered by tests, see [Verification](#verification)
 
 ## Context
 
@@ -34,3 +35,18 @@ A bank that sent the headers of its answer and then went silent stopped all of S
 - If a bank's `202` is cut off after its headers, Settle does not count it as an acknowledgement. It sends the same message id again, which the bank recognises.
 - One job can still delay itself: a relay or resolver run waits for its slowest call, now for at most the request timeout.
 - Four mostly idle platform threads.
+- **Not covered: jobs that fail quickly.** The health check notices a run that does not end. A job whose every run fails at once appears only in the log and in the backlog metrics.
+- The deadline limits how long an answer may take, not how large it may be. A size limit was added on 2026-12-28: 64 KB for an answer, 10 MB for a statement (`settle.switch.max-answer-size`, `max-statement-size`). An answer over the limit is treated like an incomplete one and recorded as `TOO_LARGE`, without its status.
+- **Not covered: the keep-awake ping** (`settle.switch.keep-awake-interval`, off by default). It has a scheduler of its own and moves no money, so the health check does not watch it. Its calls have the same deadline.
+
+## Verification
+
+| Part of the decision | Test |
+|---|---|
+| The deadline covers the whole answer: headers and then silence, and a bank that keeps sending slowly | `OffUsRoutingTest`, `UnknownOutcomeTest` |
+| An incomplete answer has no status and never refunds | `OffUsRoutingTest`, `UnknownOutcomeTest` |
+| The size limit applies in the same way | `AnswerSizeTest`, `OffUsRoutingTest`, `ReconciliationTest` |
+| While any one job hangs, all others run | `BackgroundJobsTest`, `StalledBankTest` |
+| A job never overlaps itself | `BackgroundJobsTest` |
+| Every job names a scheduler, and none share one | `ArchitectureTest` |
+| Overrunning jobs are shown and not stopped | `BackgroundJobsTest` |

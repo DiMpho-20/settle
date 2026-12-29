@@ -130,6 +130,24 @@ class OffUsRoutingTest {
         }
     }
 
+    /** The bank said 202, but not in an answer Settle could read whole. That is neither a delivery nor a reason to refund. */
+    @Test
+    void anAnswerThatIsTooLargeLeavesTheOutcomeUnknown() {
+        bank.answerSize(64 * 1024 + 1);
+        Account alice = fixtures.customer(ZAR, 10_000);
+        Payment payment = payments.submit(SubmitPayment.offUs(alice.id(), new Beneficiary(bank.code(), "B-100", "Bob"),
+                Money.of(100, ZAR), "invoice"));
+
+        Await.until(() -> state(payment) == PaymentState.UNKNOWN);
+
+        assertThat(instructions.attempts(messageId(payment)).getFirst()).satisfies(attempt -> {
+            assertThat(attempt.outcome()).isEqualTo(Outcome.TOO_LARGE);
+            assertThat(attempt.httpStatus()).isNull();
+            assertThat(attempt.detail()).isEqualTo("HTTP 202 with an answer of more than 65536 bytes");
+        });
+        assertThat(fixtures.holderBalance(alice)).as("no refund without evidence").isEqualTo(9_900);
+    }
+
     @Test
     void unreachableParticipantIsAConnectionErrorAndLeavesTheOutcomeUnknown() {
         bank.close();

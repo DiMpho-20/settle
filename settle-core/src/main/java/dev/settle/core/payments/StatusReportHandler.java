@@ -2,6 +2,7 @@ package dev.settle.core.payments;
 
 import dev.settle.core.db.TransactionRunner;
 import dev.settle.core.faults.FaultPoints;
+import dev.settle.core.ledger.AccountId;
 import dev.settle.core.observability.PaymentContext;
 import dev.settle.core.paymentswitch.InboundMessageLog;
 import dev.settle.core.paymentswitch.InboundMessageLog.Outcome;
@@ -13,6 +14,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -50,6 +52,7 @@ public class StatusReportHandler {
     private final InboundMessageLog inbound;
     private final PaymentOutcomes outcomes;
     private final TransactionRunner tx;
+    private final AccountGate accounts;
     private final InTransitGate gate;
     private final ResolutionProperties resolution;
     private final FaultPoints faults;
@@ -58,13 +61,14 @@ public class StatusReportHandler {
     private final Clock clock;
 
     StatusReportHandler(PaymentRepository payments, InstructionLog instructions, InboundMessageLog inbound,
-                        PaymentOutcomes outcomes, TransactionRunner tx, InTransitGate gate, ResolutionProperties resolution,
-                        FaultPoints faults, PaymentContext context, PaymentMetrics metrics, Clock clock) {
+                        PaymentOutcomes outcomes, TransactionRunner tx, AccountGate accounts, InTransitGate gate,
+                        ResolutionProperties resolution, FaultPoints faults, PaymentContext context, PaymentMetrics metrics, Clock clock) {
         this.payments = payments;
         this.instructions = instructions;
         this.inbound = inbound;
         this.outcomes = outcomes;
         this.tx = tx;
+        this.accounts = accounts;
         this.gate = gate;
         this.resolution = resolution;
         this.faults = faults;
@@ -86,16 +90,25 @@ public class StatusReportHandler {
             return duplicate(seen.get());
         }
         try {
-            return gate.enter(() -> tx.run(status -> apply(participantCode, report, payload)));
+            Supplier<Handled> work = () -> gate.enter(() -> tx.run(status -> apply(participantCode, report, payload)));
+            // Only a rejection needs the payer's account, to give the money back.
+            Optional<AccountId> refunded = report.transactionStatus() == TransactionStatus.RJCT
+                    ? instructionOf(participantCode, report).flatMap(i -> payments.find(i.paymentId())).map(Payment::payer)
+                    : Optional.empty();
+            return refunded.isEmpty() ? work.get() : accounts.enterRefund(refunded.get(), work);
         } catch (DuplicateKeyException e) {
             // A concurrent delivery of the same report committed first; this one rolled back whole.
             return duplicate(inbound.find(report.messageId()).orElseThrow(() -> e));
         }
     }
 
-    private Handled apply(String participantCode, PaymentStatusReport report, String payload) {
-        Optional<StoredInstruction> instruction = parseUuid(report.originalMessageId()).flatMap(instructions::byMessageId)
+    private Optional<StoredInstruction> instructionOf(String participantCode, PaymentStatusReport report) {
+        return parseUuid(report.originalMessageId()).flatMap(instructions::byMessageId)
                 .filter(i -> i.participantCode().equals(participantCode));
+    }
+
+    private Handled apply(String participantCode, PaymentStatusReport report, String payload) {
+        Optional<StoredInstruction> instruction = instructionOf(participantCode, report);
         if (instruction.isEmpty()) {
             String detail = "no instruction " + report.originalMessageId() + " sent to " + participantCode;
             record(report, participantCode, payload, null, Outcome.UNMATCHED, detail);
