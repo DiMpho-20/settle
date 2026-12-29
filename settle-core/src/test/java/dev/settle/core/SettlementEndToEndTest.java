@@ -51,6 +51,7 @@ class SettlementEndToEndTest {
                 "--settle.settlement.cycle-length=1s",
                 "--settle.settlement.poll-interval=100ms",
                 "--settle.reconciliation.poll-interval=100ms",
+                "--settle.resolution.report-deadline=3s",
                 "--settle.switch.participants[0].code=SIMA",
                 "--settle.switch.participants[0].base-url=http://localhost:1");
         String url = "http://localhost:" + settle.getEnvironment().getProperty("local.server.port");
@@ -78,7 +79,7 @@ class SettlementEndToEndTest {
     void whatSettlePaidTheBankIsWhatTheBankCredited() {
         List<String> payments = List.of(pay("10.00"), pay("20.00"), pay("30.50"));
         payments.forEach(payment -> Await.until(PATIENCE, () -> "SETTLED".equals(client.paymentState(payment))));
-        payments.forEach(payment -> Await.until(PATIENCE, () -> itemsFor(payment).equals(List.of("MATCHED"))));
+        payments.forEach(payment -> Await.until(PATIENCE, () -> reconciled(payment)));
 
         // Another test of this class may have left a payment that is still on its way.
         Await.until(PATIENCE, () -> database.jdbc().sql("SELECT count(*) FROM payment WHERE state <> 'SETTLED'").query(Long.class).single() == 0);
@@ -113,6 +114,17 @@ class SettlementEndToEndTest {
     }
 
     @Test
+    void aPaymentReportedAfterTheCutOffIsMatchedByALaterCycle() {
+        bank.behave(Map.of("reportCopies", 0)); // Settle has to ask, which it does after the report deadline
+        String payment = pay("3.00");
+
+        Await.until(PATIENCE, () -> reconciled(payment));
+
+        assertThat(itemsFor(payment)).containsExactly("NOT_CLEARED_HERE", "MATCHED");
+        assertThat(client.paymentState(payment)).isEqualTo("SETTLED");
+    }
+
+    @Test
     void aBookingNobodyAskedForIsRaisedEvenOnAQuietDay() {
         bank.behave(Map.of("statementFault", "INVENT_LINE"));
         Await.until(PATIENCE, () -> exceptions().stream().anyMatch(e -> "UNKNOWN_PAYMENT".equals(e.get("kind"))));
@@ -127,7 +139,7 @@ class SettlementEndToEndTest {
 
         bank.behave(Map.of());
 
-        Await.until(PATIENCE, () -> itemsFor(payment).equals(List.of("MATCHED")));
+        Await.until(PATIENCE, () -> reconciled(payment));
         long cycle = database.jdbc().sql("SELECT settlement_cycle_id FROM payment WHERE id = ?::uuid").param(payment)
                 .query(Long.class).single();
         Map<?, ?> shown = http.get().uri("/ops/settlement-cycles/{id}", cycle).retrieve().body(Map.class);
@@ -141,6 +153,16 @@ class SettlementEndToEndTest {
 
     private static String pay(String amount) {
         return (String) client.payOffUs(payer, "SIMA", "B-100", "Carol", amount).get("id");
+    }
+
+    /**
+     * The payment is matched and nothing about it is open. A cut-off can fall between the bank's
+     * booking and its report, and the payment is then matched one statement later.
+     */
+    private static boolean reconciled(String payment) {
+        List<String> items = itemsFor(payment);
+        return (items.equals(List.of("MATCHED")) || items.equals(List.of("NOT_CLEARED_HERE", "MATCHED")))
+                && exceptions().stream().noneMatch(e -> payment.equals(e.get("paymentId")));
     }
 
     private static List<String> itemsFor(String payment) {
