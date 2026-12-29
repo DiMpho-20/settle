@@ -63,7 +63,7 @@ go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.1
 ./mvnw -q org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeAggregateBom -DoutputFormat=json -DincludeTestScope=true
 osv-scanner scan source -L target/bom.json -L requirements.txt
 docker compose build --pull --no-cache
-osv-scanner scan image settle-settle-core
+osv-scanner scan image settle-settle-core:latest
 ```
 
 `--no-cache` matters. Docker otherwise reuses the layer with the system updates from the day it was first built.

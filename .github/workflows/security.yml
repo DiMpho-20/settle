@@ -48,7 +48,7 @@ jobs:
           docker compose --profile load -f compose.yaml -f compose.observability.yaml config --images | sort -u > target/security/images.txt
           while read -r image; do
             case $image in
-              settle-*) kind=own ;;
+              settle-*) kind=own; image=$image:latest ;;   # the scanner wants a tag
               *) kind=other; docker pull -q "$image" ;;
             esac
             scan "$kind-$(echo "$image" | tr '/:' '--')" image "$image"
