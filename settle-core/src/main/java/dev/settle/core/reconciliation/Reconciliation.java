@@ -142,9 +142,14 @@ public class Reconciliation {
         }
     }
 
-    /** Newest first. */
+    /** Newest first, of every cycle. */
     public List<ReconciliationException> exceptions(boolean openOnly, int limit) {
-        return repository.exceptions(openOnly, limit);
+        return exceptions(null, openOnly, limit);
+    }
+
+    /** @param cycleId null for every cycle */
+    public List<ReconciliationException> exceptions(Long cycleId, boolean openOnly, int limit) {
+        return repository.exceptions(cycleId, openOnly, limit);
     }
 
     /** The statements received for a cycle; a bank that is not listed has not delivered one. */

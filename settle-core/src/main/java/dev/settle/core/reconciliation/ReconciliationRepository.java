@@ -11,6 +11,7 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -229,9 +230,10 @@ class ReconciliationRepository {
                 .param(statement).update();
     }
 
-    List<ReconciliationException> exceptions(boolean openOnly, int limit) {
-        return jdbc.sql(SELECT_EXCEPTIONS + (openOnly ? " AND r.item_id IS NULL" : "") + " ORDER BY i.id DESC LIMIT ?")
-                .param(limit).query(EXCEPTION).list();
+    List<ReconciliationException> exceptions(Long cycleId, boolean openOnly, int limit) {
+        return jdbc.sql(SELECT_EXCEPTIONS + (openOnly ? " AND r.item_id IS NULL" : "")
+                        + (cycleId == null ? "" : " AND s.cycle_id = :cycle") + " ORDER BY i.id DESC LIMIT :limit")
+                .params(cycleId == null ? Map.of("limit", limit) : Map.of("limit", limit, "cycle", cycleId)).query(EXCEPTION).list();
     }
 
     Optional<ReconciliationException> exception(long id) {

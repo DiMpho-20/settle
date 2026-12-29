@@ -28,15 +28,18 @@ public class OperatorConsole {
     private final UnresolvedPayments unresolved;
     private final PaymentSwitch paymentSwitch;
     private final Reconciliation reconciliation;
+    private final LedgerEntries ledgerEntries;
     private final ResolutionProperties resolution;
     private final Clock clock;
 
     OperatorConsole(JdbcClient jdbc, UnresolvedPayments unresolved, PaymentSwitch paymentSwitch,
-                    Reconciliation reconciliation, ResolutionProperties resolution, Clock clock) {
+                    Reconciliation reconciliation, LedgerEntries ledgerEntries, ResolutionProperties resolution,
+                    Clock clock) {
         this.jdbc = jdbc;
         this.unresolved = unresolved;
         this.paymentSwitch = paymentSwitch;
         this.reconciliation = reconciliation;
+        this.ledgerEntries = ledgerEntries;
         this.resolution = resolution;
         this.clock = clock;
     }
@@ -51,10 +54,26 @@ public class OperatorConsole {
 
     /** Everything recorded about a payment, in order. Empty if there is no such payment. */
     public Optional<History> history(UUID paymentId) {
-        return summary(paymentId).map(payment -> new History(payment, events(paymentId)));
+        return summary(paymentId).map(payment -> new History(payment, events(paymentId),
+                ledgerEntries.ofPayment(paymentId), settlementCycleOf(paymentId).orElse(null)));
     }
 
-    public record History(PaymentSummary payment, List<PaymentEvent> events) {}
+    /**
+     * @param entries the ledger entries that moved its money, oldest first
+     * @param settlementCycleId the cycle that pays the other bank for it; null until it has cleared
+     */
+    public record History(PaymentSummary payment, List<PaymentEvent> events, List<LedgerEntry> entries,
+                          Long settlementCycleId) {}
+
+    /** A journal entry with its accounts. Empty if there is no such entry. */
+    public Optional<LedgerEntry> ledgerEntry(long id) {
+        return ledgerEntries.find(id);
+    }
+
+    private Optional<Long> settlementCycleOf(UUID paymentId) {
+        return jdbc.sql("SELECT settlement_cycle_id FROM payment WHERE id = ? AND settlement_cycle_id IS NOT NULL")
+                .param(paymentId).query(Long.class).optional();
+    }
 
     private Optional<Desk.Item> inFlight(UnresolvedPayment open, Instant now) {
         UUID id = open.payment().id();

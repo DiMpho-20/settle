@@ -13,6 +13,7 @@
   <nav class="menu" aria-label="Main">
     <div class="brand">Settle</div>
     <a href="desk.html" aria-current="page"><span>Operator desk</span><span id="count"></span></a>
+    <a href="settlement.html"><span>Settlement</span></a>
     <a href="lab.html"><span>Failure lab</span></a>
     <a href="/swagger-ui.html"><span>API docs</span></a>
     <p>Simulator. No real banks and no real money.</p>
@@ -22,6 +23,11 @@
     <h1 id="heading">Loading</h1>
     <p class="muted" id="transit"></p>
     <div class="queue" id="attention"></div>
+    <form class="search" id="search">
+      <label for="payment-id">Find a payment by its id</label>
+      <div><input id="payment-id" autocomplete="off" spellcheck="false" maxlength="60"><button>Find</button></div>
+      <p class="error" id="search-error" role="alert" hidden></p>
+    </form>
     <section id="statements-section" hidden>
       <h2>Bank statements Settle cannot use</h2>
       <div class="queue" id="statements"></div>
@@ -39,6 +45,7 @@
       <span class="pill" id="state"></span>
       <div class="sum" id="amount"></div>
       <p class="parties" id="parties"></p>
+      <h2>What happened</h2>
       <ol class="steps" id="steps"></ol>
       <div class="info" id="info" hidden><strong id="info-title"></strong><p id="info-text"></p></div>
       <form class="action" id="action" hidden>
@@ -56,6 +63,11 @@
         <p class="error" id="error" role="alert" hidden></p>
         <p class="small">Your name and reason are stored permanently.</p>
       </form>
+      <section id="entries-section" hidden>
+        <h2>Where the money went</h2>
+        <table class="ledger" id="entries"></table>
+      </section>
+      <a class="follow" id="to-cycle" hidden>See its settlement cycle</a>
     </div>
   </aside>
 </div>
