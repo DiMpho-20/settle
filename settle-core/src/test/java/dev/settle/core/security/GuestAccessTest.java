@@ -200,10 +200,11 @@ class GuestAccessTest {
         assertThat(enter().statusCode()).as("the others have left").isEqualTo(204);
     }
 
+    /** In a currency with three decimals, which {@code unusedCurrency()} never gives to another test. */
     private long unusableStatementAndDifferences(String bank, String unique) {
         long cycle = jdbc.sql("""
                 INSERT INTO settlement_cycle (currency, business_date, opens_at, closes_at, status, settled_at)
-                VALUES ('DKK', DATE '2020-01-01', TIMESTAMPTZ '2020-01-01 00:00Z', TIMESTAMPTZ '2020-01-02 00:00Z', 'SETTLED', now()) RETURNING id
+                VALUES ('OMR', DATE '2020-01-01', TIMESTAMPTZ '2020-01-01 00:00Z', TIMESTAMPTZ '2020-01-02 00:00Z', 'SETTLED', now()) RETURNING id
                 """).query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO refused_statement (cycle_id, participant_code, kind, reason, answer_start, answer_length)
