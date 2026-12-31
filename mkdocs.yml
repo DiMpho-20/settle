@@ -31,6 +31,8 @@ validation:
 
 nav:
   - Home: index.md
+  - Technical Tour: tour.md
+  - Demo: demo.md
   - Setup Guide: setup.md
   - Deployment: deployment.md
   - Architecture:

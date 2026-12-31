@@ -19,7 +19,7 @@ Settle is a simulator that implements these techniques end to end and *proves* t
 3. Guarantee exactly-once **financial effects** over at-least-once **message delivery**.
 4. Handle ambiguous outcomes (timeouts) without guessing, using status enquiry before reversal.
 5. Settle and reconcile repeatably and explainably.
-6. Write the correctness rules down as an [invariants specification](../architecture/invariants.md) and back every rule with tests that a naive implementation fails.
+6. Write the correctness rules down as an [invariants specification](../architecture/invariants.md) and back every rule with tests that notice when it is broken.
 7. Make failures observable and every payment traceable end to end.
 
 ## Scope
@@ -28,20 +28,40 @@ Settle is a simulator that implements these techniques end to end and *proves* t
 
 - One institution's customer ledger ("the home institution") plus a payment switch that routes to simulated external banks.
 - On-us transfers (both customers in Settle) and off-us payments (beneficiary at a simulated bank).
-- Inbound payments from simulated banks.
 - Simulated banks that can time out, delay, duplicate, reorder, reject or crash, configured per scenario.
 - Fault injection inside Settle itself (crash between steps, lost database connections).
 - End-of-day cut-off, net settlement positions and reconciliation against simulated statements.
-- A single currency (ZAR) at first, with currency enforced on every account.
+- One currency per account and per entry. The demos use ZAR. Nothing converts between currencies.
 
 **Out of scope (for now)**
 
+- Payments that arrive from other banks. The model describes them, but they are not built.
 - Real money, real banks or real customer data.
 - Full ISO 8583 or ISO 20022 compliance. Settle uses recognisably structured subsets.
 - Card schemes, authorisation holds for cards, chargebacks.
 - Foreign exchange (a later extension).
-- User interfaces beyond an eventual minimal operator console.
+- User interfaces beyond the operator console.
 - Authentication beyond what is needed to make the API realistic.
+
+## What is built
+
+- A double-entry ledger with database-enforced invariants (balanced, single-currency, append-only entries; overdraft floors) and provable cached balances.
+- Safe concurrent transfers on hot accounts using ordered row locks, with automatic retries of deadlocks and serialization failures.
+- An idempotent payments API: retries never move money twice, including simultaneous duplicates.
+- On-us payments complete in one transaction. Off-us payments follow a state machine (`ACCEPTED → ROUTED → CLEARED → SETTLED`, or `REVERSED` if the beneficiary bank rejects them). The switch sends each instruction with a stable message id and records every delivery attempt; status reports are applied exactly once.
+- A transactional outbox: the instruction to send commits together with the payment. A relay delivers it at least once, retries with growing delays under the same message id, and keeps what it gives up on as dead letters.
+- Payments whose outcome is unknown stay `UNKNOWN` until the beneficiary bank gives evidence. Settle asks with status enquiries and refunds only when the instruction was rejected or can no longer arrive.
+- A simulated participant bank that runs as its own service and loses, delays, duplicates, reorders, rejects, contradicts, crashes or stops halfway through an answer on request.
+- Operator endpoints for unresolved payments, dead letters and contradictory reports, with a few safe repair actions that record who did what and why.
+- An operator console in the browser: a desk for payments that need a person, settlement cycles with both records of every difference, and a failure lab that breaks the simulated bank and compares both sides' books.
+- Settlement cycles with a daily cut-off: one ledger entry pays every bank its total, and settling again posts nothing.
+- Reconciliation of each bank's own statement with Settle's payments, line by line with a reason, and an exception queue for a person to work through.
+- An invariant checker that runs after every integration test and chaos run, and from the command line against any Settle database (`--check-invariants`).
+- Seeded chaos runs that kill both processes and break the network while clients keep paying, on every push and every night.
+- Correlation ids and OpenTelemetry traces that follow a payment through Settle and the bank, also after a crash, and [metrics with a dashboard](../design/observability.md) for what is stuck or needs a person.
+- Load tests with k6 that check the books afterwards.
+
+**Not built:** payments that arrive from other banks, and with them netting between what Settle owes and is owed.
 
 ## Simplification to be aware of
 

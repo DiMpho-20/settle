@@ -6,8 +6,14 @@ import com.sun.net.httpserver.HttpServer;
 import dev.settle.messages.BankStatement;
 import dev.settle.messages.CreditTransferInstruction;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +28,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * All tests share one bank, whose books only ever grow. A test therefore compares a balance with the
@@ -98,6 +105,29 @@ class SimulatedBankHttpTest {
                 .retrieve().toBodilessEntity();
         awaitReports(1);
         assertThat(reports.getFirst()).contains("\"transactionStatus\":\"RJCT\"", "\"statusReason\":\"AC01\"");
+    }
+
+    @Test
+    void anAnswerCanStopHalfwayAfterThePaymentWasMade() throws Exception {
+        behave(Map.of("instructionFault", "STALL_ANSWER", "holdMillis", 1_000, "reportCopies", 0));
+        var instruction = instruction("B-200", "3.00");
+        long before = balance("B-200");
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/instructions"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(JsonMapper.builder().build().writeValueAsString(instruction)))
+                .build();
+
+        try (var client = HttpClient.newHttpClient()) {
+            HttpResponse<InputStream> answer = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            long headersAt = System.nanoTime();
+
+            assertThat(answer.statusCode()).as("the status arrives at once").isEqualTo(202);
+            assertThat((char) answer.body().read()).as("and so does the start of the body").isEqualTo('{');
+            assertThat(balance("B-200")).as("the bank has already paid").isEqualTo(before + 300);
+            answer.body().readAllBytes();
+            assertThat(Duration.ofNanos(System.nanoTime() - headersAt)).as("the rest is held back")
+                    .isGreaterThan(Duration.ofMillis(700));
+        }
     }
 
     @Test

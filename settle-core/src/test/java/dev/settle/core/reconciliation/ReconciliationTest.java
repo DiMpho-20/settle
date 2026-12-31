@@ -27,6 +27,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.UnaryOperator;
@@ -326,6 +327,29 @@ class ReconciliationTest {
         assertThat(payments.state(payment.id())).isEqualTo(PaymentState.SETTLED);
     }
 
+    /** What the settlement page needs: a cycle, its differences, the entry that paid the bank, and the way back. */
+    @Test
+    void anOperatorCanFollowACycleToItsDifferencesItsEntryAndItsPayments() {
+        Payment payment = payments.cleared(currency, bank, 300);
+        long cycle = payments.cycleOf(payment);
+        assertThat(object("/ops/settlement-cycles/" + cycle)).containsEntry("status", "OPEN")
+                .containsEntry("positions", List.of(Map.of("bankCode", bank.code(), "payments", 1, "net", "3.00")));
+
+        books.add(entry(payments.messageId(payment), payment, "3.01", "B-1"));
+        settle(payment);
+        reconcile(cycle, books);
+
+        Map<String, Object> settled = object("/ops/settlement-cycles/" + cycle);
+        assertThat(settled).containsEntry("status", "SETTLED");
+        assertThat(list("/ops/reconciliation-exceptions?cycleId=" + cycle)).singleElement().satisfies(e ->
+                assertThat(e).containsEntry("kind", "AMOUNT_MISMATCH").containsEntry("paymentId", payment.id().toString()));
+        assertThat(list("/ops/reconciliation-exceptions?cycleId=0&includeResolved=true")).isEmpty();
+        assertThat(object("/ops/ledger-entries/" + settled.get("journalEntryId"))).containsEntry("type", "SETTLEMENT")
+                .extractingByKey("lines").asString()
+                .contains("Due to " + bank.code() + " " + currency, "debit=3.00", "Settlement account at the central bank", "credit=3.00");
+        assertThat(object("/ops/payments/" + payment.id() + "/history")).containsEntry("settlementCycleId", (int) cycle);
+    }
+
     @Test
     void anOpenCycleCannotBeReconciled() {
         long cycle = payments.cycleOf(payments.cleared(currency, bank, 100));
@@ -463,6 +487,16 @@ class ReconciliationTest {
         clock.setTo(cycles.find(cycle).orElseThrow().closesAt());
         settlement.settle(cycle);
         return cycle;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> object(String uri) {
+        return RestClient.create("http://localhost:" + port).get().uri(uri).retrieve().body(Map.class);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> list(String uri) {
+        return RestClient.create("http://localhost:" + port).get().uri(uri).retrieve().body(List.class);
     }
 
     private void answer(long cycle, String body) {

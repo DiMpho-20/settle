@@ -28,8 +28,7 @@ flowchart TB
         Checker[Invariant checker]
     end
     DB[(PostgreSQL)]
-    SimA[Simulated bank A]
-    SimB[Simulated bank B]
+    Sim[Simulated bank]
 
     Client --> API
     Operator --> API
@@ -46,11 +45,11 @@ flowchart TB
     Workers --> Settlement
     SettleCore --> DB
     Checker -.reads.-> DB
-    Switch -- "instruction / enquiry / statement request (HTTP)" --> SimA
-    Switch -- "instruction / enquiry / statement request (HTTP)" --> SimB
-    SimA -- "status report callback (HTTP)" --> API
-    SimB -- "status report callback (HTTP)" --> API
+    Switch -- "instruction / enquiry / statement request (HTTP)" --> Sim
+    Sim -- "status report callback (HTTP)" --> API
 ```
+
+The diagram shows one bank, as Docker Compose runs it. The switch routes by bank code, so further banks are a matter of configuration. Tests use several.
 
 ## Components
 
@@ -140,7 +139,7 @@ Each failure below has a defined response. The full list, with tests, is in [the
 | Failure | What Settle does |
 |---|---|
 | Client retries the same request | Idempotency key returns the original response; no new payment or entry |
-| Two concurrent requests with the same key | Unique constraint lets one win; the other gets `409 in progress` and retries later |
+| Two concurrent requests with the same key | Unique constraint lets one win. The other waits up to 2 s for the stored response, and gets `409` with `Retry-After` if there is none by then |
 | Process crashes after commit, before sending | Outbox row is still there; the relay sends it after restart ([design](../design/outbox.md)) |
 | Process crashes before commit | Nothing happened; the client's retry creates the payment once |
 | Participant times out, drops the connection or returns an error | Payment → `UNKNOWN`; the relay resends the same instruction until it expires, and the resolver sends status enquiries and acts only on evidence. Never reverse on timeout alone ([design](../design/failure-handling.md)) |
@@ -161,13 +160,10 @@ flowchart LR
         pg[(postgres)]
         core[settle-core]
         a[sim-bank-a]
-        b[sim-bank-b]
     end
     core --> pg
     core --> a
-    core --> b
     a --> core
-    b --> core
 ```
 
-Compose starts one simulated bank today. Chaos runs do not use Compose: they start the same applications as plain processes and put a proxy between them that can break connections ([chaos testing](../design/chaos-testing.md)).
+A second file adds Prometheus, Grafana and Jaeger ([observability](../design/observability.md)). Chaos runs do not use Compose: they start the same applications as plain processes and put a proxy between them that can break connections ([chaos testing](../design/chaos-testing.md)).

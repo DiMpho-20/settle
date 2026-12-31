@@ -6,6 +6,8 @@ Everything is simulated. There are no real banks and no real money.
 
 ## Start here
 
+- **[Technical tour](tour.md):** the whole system on one page.
+- **[Demo](demo.md):** what to show, in which order, and what it proves.
 - **[Setup guide](setup.md):** run Settle locally, try the demos, change ports and settings, and fix common problems.
 - **[Deployment](deployment.md):** run Settle online on Render, and what protects it there.
 - **[Architecture](architecture/overview.md):** the components, what each is responsible for, and how a payment flows through them.
@@ -19,12 +21,12 @@ The pages are grouped by subject, one folder per group.
 
 | Group | Pages |
 |---|---|
-| **Root** | This page, the [Setup guide](setup.md) and [Deployment](deployment.md) |
+| **Root** | This page, the [Technical tour](tour.md), the [Demo](demo.md), the [Setup guide](setup.md) and [Deployment](deployment.md) |
 | **Architecture** | [Overview](architecture/overview.md): components and payment flow; [Domain model](architecture/domain-model.md): accounts, entries, payments and their states; [Invariants](architecture/invariants.md): the correctness specification; [Technology stack](architecture/tech-stack.md): what was chosen and why |
 | **API** | [API reference](api/reference.md): every endpoint of Settle and of the simulated bank |
-| **Testing** | [Strategy](testing/strategy.md): test layers, failure scenarios and the invariant-to-test mapping; [Quickstart](testing/quickstart.md): what to do when adding a feature |
+| **Testing** | [Strategy](testing/strategy.md): test layers, failure scenarios and the invariant-to-test mapping; [Quickstart](testing/quickstart.md): what to do when adding a feature; [Known gaps](testing/known-gaps.md); [Dependency security](testing/dependency-security.md) |
 | **Project** | [Overview](project/overview.md): problem, objectives and scope; [Methodology](project/methodology.md): how the work is planned, reviewed and recorded |
-| **Design** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Chaos testing](design/chaos-testing.md); [Settlement and reconciliation](design/settlement.md); [Observability](design/observability.md); [Load testing](design/load-testing.md) |
+| **Design** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Chaos testing](design/chaos-testing.md); [Settlement and reconciliation](design/settlement.md); [Observability](design/observability.md); [Load testing](design/load-testing.md); [Limits explained](design/limits-explained.md) |
 | **Decisions** | [Architecture decision records](adr/README.md): each decision, its alternatives and its cost |
 
 ## Technology overview
@@ -112,13 +114,31 @@ Sprint 7 pays the other banks once a day and checks their statements against Set
 
 ## Sprint 8 summary
 
-Sprint 8 makes Settle's behaviour visible and measures it.
+Sprint 8 makes Settle's behaviour visible and measures it ([PR 59](https://github.com/DiMpho-20/settle/pull/59)).
 
 - **Correlation ids:** one id finds every log line about a payment, in Settle and at the bank.
 - **Traces that survive a crash:** a payment is one trace, even when a restarted Settle finishes it.
 - **Metrics and a dashboard:** what is in flight, what is stuck and what needs a person.
 - **Load tests:** [throughput and latency](design/load-testing.md) of three workloads, with the books checked afterwards.
 
+## Sprint 9 summary
+
+Sprint 9 fixes what an audit of the finished system found ([PR 60](https://github.com/DiMpho-20/settle/pull/60), [61](https://github.com/DiMpho-20/settle/pull/61), [64](https://github.com/DiMpho-20/settle/pull/64), [65](https://github.com/DiMpho-20/settle/pull/65)).
+
+- **One deadline per call:** a bank that stops in the middle of an answer can no longer hold up other work.
+- **Bounded waits:** a locked account or a frozen database leads to an error within seconds, not to a queue without end.
+- **Stricter rules in the database:** a committed entry never gains a posting, and a payment is cleared or reversed, never both.
+- **Stricter input:** sizes are limited, unknown fields are refused, and a bank's text is checked before it is stored.
+
+## Sprint 10 summary
+
+Sprint 10 makes the result easier to see and to check.
+
+- **Settlement in the console:** each cycle with what the banks say, and both records of every difference side by side.
+- **Ledger entries of a payment:** its debits and credits, next to its messages and states.
+- **A seventh failure in the lab:** the bank stops halfway through its answer.
+- **Documentation:** a [technical tour](tour.md), a [demo](demo.md), a licence and a security policy.
+
 ## What comes next
 
-Sprint 8 was the last one planned. Sprint 9 fixes findings of the audit that followed. The [roadmap](design/roadmap.md#sprint-9-findings-of-the-audit) lists them, together with the hardening that came after. [Limits explained](design/limits-explained.md) says why the limits are as they are, and [Known gaps](testing/known-gaps.md) lists what is still open.
+Nothing further is planned. The [roadmap](design/roadmap.md#sprint-9-findings-of-the-audit) lists what the last two sprints covered. [Limits explained](design/limits-explained.md) says why the limits are as they are, and [Known gaps](testing/known-gaps.md) lists what is still open.

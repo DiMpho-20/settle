@@ -92,6 +92,31 @@ class FailureScenariosTest {
         assertPaidOnce(payment);
     }
 
+    /**
+     * The bank pays, sends the status and half of the acknowledgement, and then nothing for far
+     * longer than the test. Only a limit on the whole exchange ends such a call.
+     */
+    @Test
+    void answerThatStopsHalfwayIsNoAnswerAndHoldsNothingUp() {
+        bank.behave(Map.of("instructionFault", "STALL_ANSWER", "holdMillis", 60_000, "reportCopies", 0));
+        try (var other = new SimulatedBankProcess(code + "B", List.of("O-1"), null, "http://localhost:" + port).start()) {
+            participants.upsert(code + "B", "Another bank", other.url());
+
+            String payment = pay("25.00");
+            Await.until(() -> bank.balance(ACCOUNT) == 2_500);
+            String unrelated = (String) settle.payOffUs(settle.openAccount("10.00"), code + "B", "O-1", "Carol", "10.00")
+                    .get("id");
+
+            awaitState(unrelated, "CLEARED");
+            awaitState(payment, "CLEARED");
+            assertThat(transitions(payment)).containsExactly("RECEIVED", "ACCEPTED", "UNKNOWN", "CLEARED");
+            assertThat(deliveries(payment)).as("a 202 without its body is not a delivery").isNotEmpty().containsOnly("TIMEOUT");
+            assertThat(enquiries(payment)).contains("ANSWERED");
+            quiet();
+            assertPaidOnce(payment);
+        }
+    }
+
     @Test
     void lostInstructionIsResentAndPaidOnce() {
         bank.behave(Map.of("instructionFault", "LOSE", "holdMillis", 1_000));

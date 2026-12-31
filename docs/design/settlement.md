@@ -77,10 +77,12 @@ Reconciliation finds that two records disagree. It cannot know which is right. I
 
 ## Operator endpoints
 
+The [settlement page](operator-console.md#settlement) of the console shows all of this.
+
 | Endpoint | What it does |
 |---|---|
-| `GET /ops/settlement-cycles`, `GET /ops/settlement-cycles/{id}` | Cycles with net positions and what became of each bank's statement; newest first, at most 50 |
-| `GET /ops/reconciliation-exceptions` | Open exceptions, newest first, at most 100; `?includeResolved=true` for all |
+| `GET /ops/settlement-cycles`, `GET /ops/settlement-cycles/{id}` | Cycles with net positions and what became of each bank's statement; newest first, at most 50. For an open cycle the positions are what has cleared so far |
+| `GET /ops/reconciliation-exceptions` | Open exceptions, newest first, at most 100; `?includeResolved=true` for all, `?cycleId=` for one cycle |
 | `GET /ops/refused-statements` | Statements Settle could not use and still waits for; `?includeResolved=true` for all |
 | `POST /ops/reconciliation-exceptions/{id}/resolution` | Closes one, with `operator` and `reason`. `409` if it is already closed |
 
@@ -112,4 +114,3 @@ Use a fresh database for this (`docker compose down -v`), because an open daily 
 - **The central bank is an account, not a system.** The transfer always succeeds, and nothing checks that Settle has the funds.
 - **Every day is a business day.** There are no weekends or holidays.
 - **A statement is accepted once.** If a bank corrects one, a person closes the exceptions.
-- The operator console shows that a payment is settled, and which statements were refused, but does not show cycles or exceptions yet.

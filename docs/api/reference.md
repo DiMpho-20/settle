@@ -336,13 +336,13 @@ One cycle: what each bank is paid, and how its statement compares.
 }
 ```
 
-A positive `net` is money the bank receives. A bank missing from `statements` has not delivered a usable one yet.
+A positive `net` is money the bank receives. While a cycle is `OPEN`, the positions are what has cleared so far, without a line for Settle. A bank missing from `statements` has not delivered a usable one yet.
 
 **Errors:** `404`
 
 ### `GET /ops/reconciliation-exceptions`
 
-Differences between a bank's statement and Settle's payments, at most 100. Only open ones, unless `?includeResolved=true` is added.
+Differences between a bank's statement and Settle's payments, at most 100. Only open ones, unless `?includeResolved=true` is added. `?cycleId=` limits them to one cycle.
 
 **Response `200`:**
 
@@ -430,7 +430,7 @@ What the [console](../design/operator-console.md) reads.
 
 ### `GET /ops/payments/{id}/history`
 
-The `payment`, and `events`: everything recorded about it, in order.
+The `payment`; `events`, everything recorded about it, in order; `entries`, its [ledger entries](#get-opsledger-entriesid), oldest first; and `settlementCycleId`, which is `null` until it has cleared.
 
 **One event:**
 
@@ -447,6 +447,27 @@ The `payment`, and `events`: everything recorded about it, in order.
 ```
 
 `kind` is `STATE`, `DELIVERY`, `ENQUIRY`, `REPORT` or `OPERATOR`.
+
+**Errors:** `404`
+
+### `GET /ops/ledger-entries/{id}`
+
+One ledger entry. Each line has either a `debit` or a `credit`.
+
+**Response `200`:**
+
+```json
+{
+  "id": 16,
+  "type": "SETTLEMENT",
+  "currency": "ZAR",
+  "createdAt": "2026-12-29T14:43:34.618211Z",
+  "lines": [
+    { "account": "Due to SIMA ZAR", "debit": "12400.00", "credit": null },
+    { "account": "Settlement account at the central bank ZAR", "debit": null, "credit": "12400.00" }
+  ]
+}
+```
 
 **Errors:** `404`
 
@@ -504,6 +525,7 @@ Makes a simulated bank fail in a named way until it is changed. Takes `scenario`
 |---|---|
 | `NORMAL` | Behaves well |
 | `LOSE_ANSWER` | Pays, but Settle hears nothing |
+| `STALL_ANSWER` | Pays, starts to answer, then stops halfway for 30 seconds |
 | `LOSE_INSTRUCTION` | Never receives the instruction |
 | `DELIVER_LATE` | Receives it after it expired |
 | `CRASH_BANK` | Stops right after paying |

@@ -1,6 +1,6 @@
 # ADR-0013: One deadline for a whole call to a bank, and one scheduler for each background job
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-27
 - **Implementation:** complete and covered by tests, see [Verification](#verification)
 

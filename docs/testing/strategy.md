@@ -5,7 +5,7 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 ## Principles
 
 1. **Every invariant has a test that would catch its violation.** The invariant-to-test mapping is kept in the table below and updated with each phase.
-2. **Show the naive version failing.** For key invariants (L6, P1, P2, M1) a deliberately naive implementation lives in the test sources only, and the same test suite is run against it to demonstrate that the tests detect the bug.
+2. **Show the naive version failing.** For concurrent transfers (L4, L6) a deliberately naive implementation lives in the test sources only, and the same tests run against it to show that they detect the bug. For the other invariants, tests break the rule directly, for example with SQL that goes past the application.
 3. **Real PostgreSQL, never an in-memory substitute.** Locking, isolation and constraint behaviour are the subject; H2 or mocks would hide them. Integration tests use Testcontainers.
 4. **Reproducible randomness.** Every property-based and chaos run prints its seed; any failure can be replayed from the seed.
 5. **The invariant checker runs after every integration, property and chaos test.**
@@ -16,20 +16,20 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 |---|---|---|---|
 | Unit | Money arithmetic, sign conventions, state machine transitions, fingerprinting, routing, matching rules | JUnit 6, AssertJ | Every push |
 | Integration | Repositories, constraints and triggers, ledger posting, outbox writes, migrations | Testcontainers PostgreSQL | Every push |
-| API | HTTP contracts, idempotency headers, error responses | Spring MockMvc / HTTP client against a running app | Every push |
+| API | HTTP contracts, idempotency headers, error responses | HTTP client against a running app | Every push |
 | Concurrency | Many threads posting to the same hot accounts; concurrent duplicate requests; deadlock and serialization-failure retries | `ExecutorService`, `CountDownLatch`, Testcontainers | Every push |
 | State machine / property | Random sequences of commands and participant responses (including duplicates and reordering) checked against a simple model | Seeded `Random`, checked against a model or an honest bank | Every push |
-| Contract | Message shapes exchanged with simulated banks | JSON schema tests | Every push |
+| Contract | Message shapes exchanged with simulated banks | Every message is written and read back, and its field names are compared (`MessageContractTest`) | Every push |
 | Chaos / fault injection | Crashes between steps, killed simulator processes, dropped DB connections, network latency and partitions | Fault points, real processes, a proxy that breaks connections | Two short runs on every push; ten longer ones nightly |
 | Reconciliation | Statements with missing, extra, duplicated and mismatched lines | Generated statements | Every push |
-| Regression | A test for every bug found, named after the issue | JUnit | Every push |
+| Regression | A test for every bug found, next to the tests of the same feature | JUnit | Every push |
 | Compose stack | The images build, the stack starts, `scripts/demo.sh` gets the expected results and the invariant checker finds nothing | Docker Compose | Every push |
 | Dependencies | Published vulnerabilities in libraries and images | OSV-Scanner ([scope and results](dependency-security.md)) | Weekly, and when a dependency changes |
 | Load | Throughput and latency percentiles under concurrent load | k6 ([method and results](../design/load-testing.md)) | On demand; results published with hardware |
 
 ## Failure scenarios with a real participant
 
-`FailureScenariosTest` runs Settle and the simulated bank as two applications over HTTP, tells the bank which fault to commit and compares both sides afterwards: Settle's entries and balances, and what the bank actually credited. Tests of deadlines use a clock they can move (`MutableClock`), so only the end-to-end tests wait for real time.
+`FailureScenariosTest` runs Settle and the simulated bank as two applications over HTTP, tells the bank which fault to commit and compares both sides afterwards: Settle's entries and balances, and what the bank actually credited. The [failure lab](../design/operator-console.md#failure-lab) shows seven of these failures in the browser. Tests of deadlines use a clock they can move (`MutableClock`), so only the end-to-end tests wait for real time.
 
 ## Fault injection inside Settle
 
@@ -55,7 +55,7 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Instruction lost, then resent | `UNKNOWN` → `CLEARED`; paid once | M1, P1, P5 |
 | Bank unreachable until the instruction expires | Dead letter; never sent after expiry | V2, P5 |
 | Several relays at once | Each event sent once | M1 |
-| Bank sends its headers, then stalls | `TIMEOUT` and `UNKNOWN` within the request timeout; no refund, whatever the status said; the connection is closed | P5, V1, V2 |
+| Bank sends its headers and part of its answer, then stalls | `TIMEOUT` and `UNKNOWN` within the request timeout; no refund, whatever the status said; the connection is closed | P5, V1, V2 |
 | Bank sends more than the size limit | `TOO_LARGE` and `UNKNOWN`; no refund, whatever the status said; the connection is closed | P5, V1 |
 | Many refunds to one locked customer | They fail within seconds and are made once later; other customers' payments go on | P1, P4 |
 | The in-transit account stays locked while payments and bank reports pile up | They get `503` within seconds and succeed once when repeated; payments between customers go on | P1, P2 |

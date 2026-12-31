@@ -87,6 +87,26 @@ class ConsoleApiTest {
     }
 
     @Test
+    void historyShowsEveryLedgerEntryOfThePaymentWithBothSides() {
+        String payment = unknownPayment();
+        clock.advance(Duration.ofSeconds(26));
+        resolve(payment);
+
+        Map<String, Object> history = get("/ops/payments/" + payment + "/history");
+        String payer = (String) ((Map<?, ?>) history.get("payment")).get("payer");
+        List<Map<String, Object>> entries = list(history.get("entries"));
+
+        assertThat(entries).extracting(e -> e.get("type")).containsExactly("PAYMENT_ACCEPTED", "PAYMENT_REVERSED");
+        assertThat(entries).allSatisfy(e -> assertThat(e).containsEntry("currency", "ZAR").containsKeys("id", "createdAt"));
+        assertThat(lines(entries.getFirst())).containsExactly(payer + " debit 4.00", "Payments in transit ZAR credit 4.00");
+        assertThat(lines(entries.getLast())).containsExactly("Payments in transit ZAR debit 4.00", payer + " credit 4.00");
+        assertThat(history).as("it never cleared").containsEntry("settlementCycleId", null);
+
+        assertThat(get("/ops/ledger-entries/" + entries.getLast().get("id"))).isEqualTo(entries.getLast());
+        assertThat(http.get().uri("/ops/ledger-entries/0").retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(404);
+    }
+
+    @Test
     void pollingDoesNotUseUpTheConnectionPool() {
         String payment = pay("DESKTEST", "X-1");
         for (int i = 0; i < 2 * pool.getMaximumPoolSize(); i++) {
@@ -144,6 +164,22 @@ class ConsoleApiTest {
     }
 
     @Test
+    void labScenarioStopsTheAnswerHalfwayAndTheHistoryShowsATimeout() {
+        try (var bank = new SimulatedBankProcess("LABTEST4", List.of("L-1"), null, "http://localhost:" + port).start()) {
+            participants.upsert("LABTEST4", "Lab bank", bank.url());
+            assertThat(scenario("LABTEST4", "STALL_ANSWER")).isEqualTo(204);
+
+            String payment = pay("LABTEST4", "L-1");
+            Await.until(() -> "UNKNOWN".equals(settle.paymentState(payment)));
+
+            assertThat(get("/sim/banks/LABTEST4/accounts/L-1")).as("the bank paid").containsEntry("balanceMinorUnits", 400);
+            assertThat(list(get("/ops/payments/" + payment + "/history").get("events")))
+                    .extracting(e -> e.get("kind") + " " + e.get("what"))
+                    .containsExactly("STATE RECEIVED", "STATE ACCEPTED", "DELIVERY TIMEOUT", "STATE UNKNOWN");
+        }
+    }
+
+    @Test
     void everyScenarioIsOneTheBankUnderstands() {
         try (var bank = new SimulatedBankProcess("LABTEST3", List.of("L-1"), null, "http://localhost:" + port).start()) {
             participants.upsert("LABTEST3", "Lab bank", bank.url());
@@ -171,7 +207,7 @@ class ConsoleApiTest {
     void rootOpensTheConsoleAndItsPagesAreServed() {
         assertThat(http.get().uri("/").retrieve().toBodilessEntity().getHeaders().getLocation())
                 .hasToString("/console/desk.html");
-        for (String file : List.of("desk.html", "lab.html", "console.css", "common.js", "desk.js", "lab.js", "schibsted-grotesk.woff2")) {
+        for (String file : List.of("desk.html", "settlement.html", "lab.html", "console.css", "common.js", "desk.js", "settlement.js", "lab.js", "schibsted-grotesk.woff2")) {
             assertThat(http.get().uri("/console/" + file).retrieve().toBodilessEntity().getStatusCode().value())
                     .as(file).isEqualTo(200);
         }
@@ -216,6 +252,13 @@ class ConsoleApiTest {
 
     private static Predicate<Map<String, Object>> byPayment(String id) {
         return item -> id.equals(((Map<?, ?>) item.get("payment")).get("id"));
+    }
+
+    /** Each line as the account's name, the side and the amount. */
+    private static List<String> lines(Map<String, Object> entry) {
+        return list(entry.get("lines")).stream().map(line -> line.get("account")
+                + (line.get("debit") != null ? " debit " + line.get("debit") : "")
+                + (line.get("credit") != null ? " credit " + line.get("credit") : "")).toList();
     }
 
     @SuppressWarnings("unchecked")

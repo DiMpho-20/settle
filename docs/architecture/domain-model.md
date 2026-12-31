@@ -35,7 +35,7 @@ Each account has a **normal side**. A customer deposit is a *liability* for the 
 | Customer account (one per customer account) | Liability | Credit | Money the home institution owes its customer |
 | Payments in transit | Liability (suspense) | Credit | Funds taken from a customer for an off-us payment whose outcome is not yet final |
 | Due to participant *X* (one per participant) | Liability | Credit | What the home institution owes participant *X* for cleared payments, until settlement |
-| Due from participant *X* (one per participant) | Asset | Debit | What participant *X* owes for inbound payments, until settlement |
+| Due from participant *X* (not built, needs inbound payments) | Asset | Debit | What participant *X* owes for inbound payments, until settlement |
 | Settlement account at the central bank (simulated) | Asset | Debit | The home institution's funds at the settlement bank |
 | Funding / equity (simulation only) | Equity | Credit | Source of opening balances in test scenarios |
 
@@ -49,9 +49,9 @@ Real banks have far richer charts of accounts; this is the minimum that makes th
 | Beneficiary bank accepts (cleared) | Payments in transit | Due to participant *X* |
 | Beneficiary bank rejects (reversal) | Payments in transit | Customer account |
 | On-us transfer | Payer account | Payee account |
-| Inbound payment from participant *X* | Due from participant *X* | Beneficiary customer account |
+| Inbound payment from participant *X* (not built) | Due from participant *X* | Beneficiary customer account |
 | Settlement of a cycle, one entry for all participants ([design](../design/settlement.md)) | Due to *X*, its total for the cycle | Settlement account |
-| Opening balance (tests only) | Settlement account | Funding / equity |
+| Deposit of synthetic money (simulation only) | Settlement account | Funding / equity |
 
 ## Payment state machine
 
@@ -87,8 +87,8 @@ Rules:
 
 | Entity | Responsibility | Key relationships |
 |---|---|---|
-| **Customer** | A simulated person or business holding accounts | Has many accounts |
-| **Account** | A ledger account with one currency, a type and an overdraft floor; customer accounts belong to a customer, internal accounts do not | Has many postings |
+| **Customer** | A simulated person or business holding accounts. A concept, not a table: a customer account carries the name | Has many accounts |
+| **Account** | A ledger account with one currency, a type and an overdraft floor; the code tells customer accounts (`CUST-`) from internal ones | Has many postings |
 | **Ledger** | The whole set of accounts and journal entries; not a single table, but the module that owns them | Contains accounts, journal entries |
 | **Journal entry** | One atomic, balanced financial event, with a type, a reference (e.g. payment id) and a timestamp. Immutable | Has ≥ 2 postings; may reference a payment, settlement or reversal |
 | **Posting** (ledger entry line) | A signed amount against one account within one journal entry | Belongs to one journal entry and one account |
@@ -98,7 +98,7 @@ Rules:
 | **Payment instruction** | The interbank message (pacs.008-like) that the switch sends to the beneficiary's participant. Has a stable message id so the participant can deduplicate, and an expiry after which the participant must refuse it | Belongs to a payment; has attempts |
 | **Payment attempt** | One delivery try of an instruction or enquiry, with its outcome (delivered, timeout, connection error, response code) and timing | Belongs to an instruction |
 | **Payment switch** | The module that routes instructions to participants by beneficiary bank code. A component rather than a stored entity; its routing table is data | Uses participants |
-| **Participant** (simulated bank) | An external institution reachable through the switch, with a bank code, endpoint, settlement accounts and a behaviour profile | Has due-to/due-from accounts, instructions, statements |
+| **Participant** (simulated bank) | An external institution reachable through the switch, with a bank code, endpoint, settlement accounts and a behaviour profile | Has a due-to account per currency, instructions, statements |
 | **Idempotency key** | Client-supplied key with a fingerprint (hash of the canonical request), status (in progress, completed), stored response and expiry | Points to at most one payment |
 | **Inbound message** | Every message received from a participant, recorded by its message id before processing; enables deduplication | May relate to a payment |
 | **Outbox event** | A message to send, written in the same transaction as the state change that requires it. Tracks attempts, next retry time and dead-letter status | References its aggregate (e.g. payment) |
@@ -125,7 +125,7 @@ erDiagram
     PAYMENT ||--o{ PAYMENT_INSTRUCTION : "sent as"
     PAYMENT_INSTRUCTION ||--o{ PAYMENT_ATTEMPT : "delivered by"
     PARTICIPANT ||--o{ PAYMENT_INSTRUCTION : receives
-    PARTICIPANT ||--o{ ACCOUNT : "has due-to / due-from"
+    PARTICIPANT ||--o{ ACCOUNT : "has due-to"
     PARTICIPANT ||--o{ INBOUND_MESSAGE : sends
     PAYMENT ||--o{ OUTBOX_EVENT : emits
     SETTLEMENT_CYCLE ||--|{ SETTLEMENT_POSITION : has
@@ -147,7 +147,7 @@ Settle uses JSON messages whose fields follow a small, recognisable subset of IS
 
 | Purpose | Inspired by | Direction |
 |---|---|---|
-| Customer credit transfer instruction | pacs.008 | Settle → participant, participant → Settle |
+| Customer credit transfer instruction | pacs.008 | Settle → participant |
 | Payment status report | pacs.002 | participant → Settle |
 | Payment status request (enquiry) | pacs.028 | Settle → participant |
 | Statement | camt.053 | participant → Settle, when asked |

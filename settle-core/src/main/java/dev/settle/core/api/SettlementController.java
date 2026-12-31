@@ -1,6 +1,7 @@
 package dev.settle.core.api;
 
 import dev.settle.core.payments.OperatorAction.Justification;
+import dev.settle.core.payments.PaymentsInCycle;
 import dev.settle.core.reconciliation.Reconciliation;
 import dev.settle.core.reconciliation.ReconciliationException;
 import dev.settle.core.reconciliation.RefusedStatement;
@@ -61,10 +62,12 @@ class SettlementController {
     record ResolutionRequest(String operator, String reason) {}
 
     private final SettlementCycles cycles;
+    private final PaymentsInCycle payments;
     private final Reconciliation reconciliation;
 
-    SettlementController(SettlementCycles cycles, Reconciliation reconciliation) {
+    SettlementController(SettlementCycles cycles, PaymentsInCycle payments, Reconciliation reconciliation) {
         this.cycles = cycles;
+        this.payments = payments;
         this.reconciliation = reconciliation;
     }
 
@@ -79,10 +82,11 @@ class SettlementController {
         return cycles.find(id).map(this::cycle).orElseThrow(() -> new NotFoundException("no settlement cycle " + id));
     }
 
-    /** Differences between Settle and the banks, newest first (at most 100); by default only the open ones. */
+    /** Differences between Settle and the banks, newest first (at most 100); by default only the open ones, and of every cycle. */
     @GetMapping("/reconciliation-exceptions")
-    List<ExceptionRow> exceptions(@RequestParam(defaultValue = "false") boolean includeResolved) {
-        return reconciliation.exceptions(!includeResolved, MAX_EXCEPTIONS).stream().map(ExceptionRow::from).toList();
+    List<ExceptionRow> exceptions(@RequestParam(defaultValue = "false") boolean includeResolved,
+                                  @RequestParam(required = false) Long cycleId) {
+        return reconciliation.exceptions(cycleId, !includeResolved, MAX_EXCEPTIONS).stream().map(ExceptionRow::from).toList();
     }
 
     /** Statements Settle could not use, latest refusal first (at most 100); by default only the ones without a good one since. */
@@ -102,11 +106,20 @@ class SettlementController {
         String currency = cycle.currency().getCurrencyCode();
         return new Cycle(cycle.id(), currency, cycle.businessDate(), cycle.opensAt(), cycle.closesAt(),
                 cycle.status().name(), cycle.settledAt(), cycle.journalEntryId(),
-                cycles.positions(cycle.id()).stream()
-                        .map(p -> new Position(p.bankCode(), p.payments(), major(p.netMinorUnits(), currency))).toList(),
+                positions(cycle, currency),
                 reconciliation.statements(cycle.id()).stream()
                         .map(s -> new Statement(s.bankCode(), s.receivedAt(), s.lines(), major(s.totalMinorUnits(), currency),
                                 s.matched(), s.exceptions(), s.openExceptions())).toList());
+    }
+
+    /** Final once settled. Before that, what has cleared so far, without a line for the home institution. */
+    private List<Position> positions(SettlementCycle cycle, String currency) {
+        if (!cycle.settled()) {
+            return payments.owed(cycle.id()).stream()
+                    .map(o -> new Position(o.bankCode(), o.payments(), major(o.minorUnits(), currency))).toList();
+        }
+        return cycles.positions(cycle.id()).stream()
+                .map(p -> new Position(p.bankCode(), p.payments(), major(p.netMinorUnits(), currency))).toList();
     }
 
     private static String major(Long minorUnits, String currency) {

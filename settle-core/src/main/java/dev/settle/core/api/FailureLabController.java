@@ -30,7 +30,7 @@ import org.springframework.web.client.RestClientException;
 @ConditionalOnProperty(name = "settle.simulation.endpoints-enabled", havingValue = "true", matchIfMissing = true)
 class FailureLabController {
 
-    enum Scenario { NORMAL, LOSE_ANSWER, LOSE_INSTRUCTION, DELIVER_LATE, CRASH_BANK, ANSWER_TWICE, CONTRADICT }
+    enum Scenario { NORMAL, LOSE_ANSWER, STALL_ANSWER, LOSE_INSTRUCTION, DELIVER_LATE, CRASH_BANK, ANSWER_TWICE, CONTRADICT }
 
     record ScenarioRequest(Scenario scenario) {}
 
@@ -90,6 +90,8 @@ class FailureLabController {
         return switch (scenario) {
             case NORMAL -> Map.of();
             case LOSE_ANSWER -> Map.of("instructionFault", "WITHHOLD_ACK", "reportCopies", 0);
+            // Held for longer than Settle needs to find out, so the payment ends while the answer is still open.
+            case STALL_ANSWER -> Map.of("instructionFault", "STALL_ANSWER", "holdMillis", 30_000, "reportCopies", 0);
             case LOSE_INSTRUCTION -> Map.of("instructionFault", "LOSE");
             case DELIVER_LATE -> Map.of("instructionFault", "ARRIVE_LATE",
                     "holdMillis", resolution.instructionLifetime().plusSeconds(2).toMillis());

@@ -1,4 +1,4 @@
-import { $, api, clock, duration, el, money, notice, pill } from './common.js';
+import { $, api, clock, duration, el, entryRows, fill, money, notice, pill, total } from './common.js';
 
 const REFRESH_MS = 2000;
 
@@ -54,7 +54,7 @@ function finishedRow(payment) {
   const tr = el('tr');
   const name = el('button', 'link', `${payment.payer} to ${payment.payee}`);
   name.type = 'button';
-  name.dataset.key = 'finished:' + payment.id;
+  name.dataset.key = payment.id;
   name.setAttribute('aria-pressed', selected?.key === name.dataset.key);
   name.onclick = () => select(name.dataset.key, payment.id);
   const cells = [el('span', 'muted', clock(payment.createdAt)), name, pill(el('span'), payment.state),
@@ -75,13 +75,6 @@ function statementRow(statement) {
     el('span', 'when small muted', statement.laterWaiting === 0 ? 'No later one waits'
       : statement.laterWaiting === 1 ? '1 later one waits' : `${statement.laterWaiting} later ones wait`));
   return row;
-}
-
-/** Replaces a list's rows without losing keyboard focus. */
-function fill(container, rows) {
-  const key = container.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-  container.replaceChildren(...rows);
-  if (key) [...container.querySelectorAll('button')].find(b => b.dataset.key === key)?.focus();
 }
 
 function renderLists() {
@@ -176,6 +169,24 @@ function renderDetail() {
   if (item?.nextCheckAt) steps.push(step('next', 'Next check', 'Settle looks at it again by itself.', clock(item.nextCheckAt)));
   $('steps').replaceChildren(...steps);
   renderAction(item, payment);
+  renderEntries();
+}
+
+/** Debits and credits as posted, and for a payment to another bank what is still waiting on it. */
+function renderEntries() {
+  const { payment, entries, settlementCycleId } = history;
+  $('entries-section').hidden = entries.length === 0;
+  const rows = entryRows(entries);
+  const waiting = entries.flatMap(e => e.lines).filter(line => line.account === 'Payments in transit ' + payment.currency);
+  if (waiting.length) {
+    const left = el('tr', 'total');
+    left.append(el('td', '', 'Still in transit'), el('td'),
+      el('td', '', money(total(waiting.map(line => line.credit ?? '-' + line.debit)), payment.currency)));
+    rows.push(left);
+  }
+  $('entries').replaceChildren(...rows);
+  $('to-cycle').hidden = settlementCycleId == null;
+  $('to-cycle').href = 'settlement.html#cycle-' + settlementCycleId;
 }
 
 function actionFor(item, payment) {
@@ -254,8 +265,37 @@ async function submit(event) {
 function select(key, paymentId) {
   selected = { key, paymentId };
   history = null;
+  window.history.replaceState(null, '', '#payment-' + paymentId); // so that the address can be passed on
   refresh();
 }
+
+const PAYMENT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function searchError(text) {
+  $('search-error').textContent = text ?? '';
+  $('search-error').hidden = !text;
+}
+
+/** Opens a payment by its id, from the search field or from the page's address. */
+async function open(id) {
+  const wanted = id.trim().toLowerCase();
+  if (!PAYMENT_ID.test(wanted)) {
+    searchError('That is not a payment id. It has 36 characters, such as 7f3c0c1e-52ab-4c1e-9a77-0d6a4be1c2f9.');
+    return;
+  }
+  try {
+    await api(`/ops/payments/${wanted}/history`);
+    searchError();
+    select(wanted, wanted);
+  } catch (e) {
+    searchError(e.message + '.');
+  }
+}
+
+const openFromAddress = () => {
+  const id = location.hash.match(/^#payment-(.+)$/)?.[1];
+  if (id && id !== selected?.paymentId) return open(id);
+};
 
 async function refresh() {
   try {
@@ -281,8 +321,11 @@ $('choice').addEventListener('click', e => { if (e.target.value) { outcome = e.t
 $('action').addEventListener('input', updateSubmit);
 $('action').addEventListener('submit', submit);
 
+$('search').addEventListener('submit', e => { e.preventDefault(); open($('payment-id').value); });
+addEventListener('hashchange', openFromAddress);
+
 async function loop() {
   if (!document.hidden && !busy) await refresh();
   setTimeout(loop, REFRESH_MS);
 }
-loop();
+Promise.resolve(openFromAddress()).then(loop);

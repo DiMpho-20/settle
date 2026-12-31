@@ -1,6 +1,7 @@
 package dev.settle.core.api;
 
 import dev.settle.core.console.Desk;
+import dev.settle.core.console.LedgerEntry;
 import dev.settle.core.console.OperatorConsole;
 import dev.settle.core.invariants.InvariantChecker;
 import dev.settle.core.invariants.Violation;
@@ -34,6 +35,12 @@ class ConsoleController {
     @GetMapping("/payments/{id}/history")
     OperatorConsole.History history(@PathVariable UUID id) {
         return console.history(id).orElseThrow(() -> new NotFoundException("No payment " + id));
+    }
+
+    /** One journal entry with its accounts, for example the one that settled a cycle. */
+    @GetMapping("/ledger-entries/{id}")
+    LedgerEntry ledgerEntry(@PathVariable long id) {
+        return console.ledgerEntry(id).orElseThrow(() -> new NotFoundException("no ledger entry " + id));
     }
 
     /** Checks the whole database now. It reads every table, so it is meant for a simulator's data. */

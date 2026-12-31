@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Settlement · Settle</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="console.css">
+</head>
+<body>
+<div class="app">
+  <nav class="menu" aria-label="Main">
+    <div class="brand">Settle</div>
+    <a href="desk.html"><span>Operator desk</span></a>
+    <a href="settlement.html" aria-current="page"><span>Settlement</span><span id="count"></span></a>
+    <a href="lab.html"><span>Failure lab</span></a>
+    <a href="/swagger-ui.html"><span>API docs</span></a>
+    <p>Simulator. No real banks and no real money.</p>
+  </nav>
+  <main class="work">
+    <p class="notice" id="notice" role="alert" hidden></p>
+    <h1 id="heading">Loading</h1>
+    <p class="muted">After each cut-off Settle pays every bank its total, then compares the bank's statement with its own payments.</p>
+    <div class="queue" id="cycles"></div>
+  </main>
+  <aside class="detail" aria-label="Selected settlement cycle">
+    <p class="muted" id="nothing-selected">Choose a cycle to see what was paid and what the banks say.</p>
+    <div id="selected" hidden>
+      <span class="pill" id="state"></span>
+      <div class="sum" id="amount"></div>
+      <p class="parties" id="parties"></p>
+      <h2>What the banks say</h2>
+      <ul class="banks" id="banks"></ul>
+      <section id="differences-section" hidden>
+        <h2>What differs</h2>
+        <div id="differences"></div>
+      </section>
+      <form class="action" id="action" hidden>
+        <h2>What did you find out?</h2>
+        <p id="action-text"></p>
+        <label for="operator">Your name</label>
+        <input id="operator" maxlength="100" autocomplete="off">
+        <label for="reason">Reason</label>
+        <textarea id="reason" rows="2" maxlength="500"></textarea>
+        <button class="submit" id="submit" disabled>Close the difference</button>
+        <p class="error" id="error" role="alert" hidden></p>
+        <p class="small">Your name and reason are stored permanently.</p>
+      </form>
+      <h2>The entry that paid the banks</h2>
+      <p class="muted" id="no-entry"></p>
+      <table class="ledger" id="entry"></table>
+    </div>
+  </aside>
+</div>
+<script type="module" src="settlement.js"></script>
+</body>
+</html>
