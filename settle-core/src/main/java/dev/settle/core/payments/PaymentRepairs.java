@@ -77,7 +77,7 @@ public class PaymentRepairs {
 
     public List<ReportConflict> conflicts(int limit) {
         return inbound.conflicts(limit).stream()
-                .map(report -> new ReportConflict(report, actions.reviewOf(report.messageId()).orElse(null)))
+                .map(report -> new ReportConflict(report, actions.reviewOf(report).orElse(null)))
                 .toList();
     }
 
@@ -103,7 +103,7 @@ public class PaymentRepairs {
             if (!outbox.revive(eventId, clock.instant())) {
                 throw new RepairNotAllowedException("event " + eventId + " is not a dead letter");
             }
-            actions.record(OperatorAction.Type.RETRY_DELIVERY, payment.id(), null, by);
+            actions.record(OperatorAction.Type.RETRY_DELIVERY, payment.id(), by);
             try (var ignored = context.about(payment.id())) {
                 log.info("Delivery of payment {} retried by {}", payment.id(), by.operator());
             }
@@ -139,11 +139,11 @@ public class PaymentRepairs {
             switch (to) {
                 case CLEARED -> {
                     outcomes.clear(payment, cause);
-                    actions.record(OperatorAction.Type.CLEAR, paymentId, null, by);
+                    actions.record(OperatorAction.Type.CLEAR, paymentId, by);
                 }
                 case REVERSED -> {
                     outcomes.reverse(payment, OPERATOR, by.reason().trim(), cause);
-                    actions.record(OperatorAction.Type.REVERSE, paymentId, null, by);
+                    actions.record(OperatorAction.Type.REVERSE, paymentId, by);
                 }
             }
             try (var ignored = context.about(paymentId)) {
@@ -153,17 +153,30 @@ public class PaymentRepairs {
         }));
     }
 
-    /**
-     * Notes that a person has dealt with a contradictory report. It moves no money: the payment
-     * already has a final outcome, and correcting that takes a new payment. Empty if there is no
-     * such conflict.
-     */
+    /** Like {@link #reviewConflict(String, Long, Justification)}, for an id that only one conflicting report has. */
     public Optional<OperatorAction> reviewConflict(String messageId, Justification by) {
-        return inbound.find(messageId).filter(entry -> entry.outcome() == InboundMessageLog.Outcome.CONFLICT).map(entry -> {
+        return reviewConflict(messageId, null, by);
+    }
+
+    /**
+     * Notes that a person has dealt with a conflicting report. It moves no money: a wrong outcome
+     * is corrected by a new payment, and an undecided one by a report the bank sends under a new id.
+     * Empty if there is no such conflict.
+     *
+     * @param reportId Settle's number for the report; needed only if several have the same message id
+     */
+    public Optional<OperatorAction> reviewConflict(String messageId, Long reportId, Justification by) {
+        List<InboundMessageLog.Conflict> reports = inbound.conflictsWithId(messageId).stream()
+                .filter(report -> reportId == null || report.id() == reportId).toList();
+        if (reports.size() > 1) {
+            throw new RepairNotAllowedException(reports.size() + " conflicting reports have the id " + messageId
+                    + "; add the reportId of the one you mean");
+        }
+        return reports.stream().findFirst().map(report -> {
             try {
                 return tx.run(status -> {
-                    actions.record(OperatorAction.Type.REVIEW_CONFLICT, entry.paymentId(), messageId, by);
-                    return actions.reviewOf(messageId).orElseThrow();
+                    actions.recordReview(report, by);
+                    return actions.reviewOf(report).orElseThrow();
                 });
             } catch (DuplicateKeyException e) {
                 throw new RepairNotAllowedException("report " + messageId + " was already reviewed");

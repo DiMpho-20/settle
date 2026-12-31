@@ -103,7 +103,7 @@ class BacklogMetrics implements MeterBinder {
                                (SELECT count(*) FROM outbox_event e JOIN payment p ON p.id = e.payment_id
                                  WHERE e.status = 'DEAD' AND p.next_check_at IS NOT NULL) AS dead,
                                (SELECT count(*) FROM inbound_message m WHERE m.outcome = 'CONFLICT'
-                                   AND NOT EXISTS (SELECT 1 FROM operator_action a WHERE a.message_id = m.message_id)) AS conflicts,
+                                   AND NOT EXISTS (SELECT 1 FROM operator_action a WHERE a.inbound_message_id = m.id)) AS conflicts,
                                (SELECT count(*) FROM reconciliation_item i WHERE i.result <> 'MATCHED'
                                    AND NOT EXISTS (SELECT 1 FROM reconciliation_resolution r WHERE r.item_id = i.id)) AS exceptions,
                                (SELECT count(*) FROM refused_statement r

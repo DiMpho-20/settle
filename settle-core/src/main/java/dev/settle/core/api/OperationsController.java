@@ -54,13 +54,13 @@ class OperationsController {
         }
     }
 
-    record ConflictingReport(String messageId, UUID paymentId, String bankCode, String reportedStatus, String detail,
+    record ConflictingReport(long reportId, String kind, String messageId, UUID paymentId, String bankCode, String reportedStatus, String detail,
                              Instant receivedAt, String reviewedBy, String review) {
 
         static ConflictingReport from(PaymentRepairs.ReportConflict conflict) {
             var report = conflict.report();
             var review = conflict.review();
-            return new ConflictingReport(report.messageId(), report.paymentId(), report.participantCode(),
+            return new ConflictingReport(report.id(), report.kind().name(), report.messageId(), report.paymentId(), report.participantCode(),
                     report.reportedStatus(), report.detail(), report.receivedAt(),
                     review == null ? null : review.operator(), review == null ? null : review.reason());
         }
@@ -124,16 +124,19 @@ class OperationsController {
         return repairs.actionsOn(id);
     }
 
-    /** Status reports that contradicted a payment's final outcome, newest first (at most 100). */
+    /** Status reports that cannot be right as they are, newest first (at most 100). */
     @GetMapping("/conflicting-reports")
     List<ConflictingReport> conflictingReports() {
         return repairs.conflicts(MAX_ROWS).stream().map(ConflictingReport::from).toList();
     }
 
-    /** Records that someone has dealt with a contradictory report. Moves no money. */
+    /**
+     * Records that someone has dealt with a conflicting report. Moves no money. {@code reportId} is
+     * needed only if several reports have the same message id; 409 says so.
+     */
     @PostMapping("/conflicting-reports/{messageId}/review")
-    OperatorAction review(@PathVariable String messageId, @RequestBody ActionRequest request) {
-        return repairs.reviewConflict(messageId, request.justification())
+    OperatorAction review(@PathVariable String messageId, @RequestParam(required = false) Long reportId, @RequestBody ActionRequest request) {
+        return repairs.reviewConflict(messageId, reportId, request.justification())
                 .orElseThrow(() -> new NotFoundException("no conflicting report " + messageId));
     }
 }

@@ -17,15 +17,16 @@ public record Desk(Instant now, List<Amount> inTransit, List<Item> open, List<Re
     public record Amount(String amount, String currency) {}
 
     /**
-     * Something without an ending: a payment in flight, or a report that contradicts a finished one.
+     * Something without an ending: a payment in flight, or a report that cannot be right.
      *
      * @param canResolve whether an operator may end the payment now
      * @param resolvableFrom when that becomes possible, because the instruction can no longer arrive
      * @param retryableEvent the dead letter that may safely be sent again, if there is one
-     * @param conflict the contradictory report nobody has reviewed yet, if this is one
+     * @param conflict the conflicting report nobody has reviewed yet, if this is one
      */
     public record Item(PaymentSummary payment, String explanation, Instant nextCheckAt, boolean canResolve,
                        Instant resolvableFrom, Long retryableEvent, Conflict conflict) {}
 
-    public record Conflict(String messageId, String bankCode, String reportedStatus, Instant receivedAt) {}
+    /** @param kind what is wrong with the report: OUTCOME, REUSED_ID or TWO_PAYMENTS */
+    public record Conflict(long reportId, String kind, String messageId, String bankCode, String reportedStatus, Instant receivedAt) {}
 }

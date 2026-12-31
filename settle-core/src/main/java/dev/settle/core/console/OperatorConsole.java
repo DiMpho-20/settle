@@ -94,17 +94,18 @@ public class OperatorConsole {
 
     private List<Desk.Item> conflicts() {
         return jdbc.sql("""
-                        SELECT s.*, m.message_id, m.participant_code, m.reported_status, m.detail, m.received_at
+                        SELECT s.*, m.id AS report_id, m.conflict_kind, m.message_id, m.participant_code, m.reported_status, m.detail, m.received_at
                           FROM inbound_message m
                           JOIN (%s) s ON s.id = m.payment_id
                          WHERE m.outcome = 'CONFLICT'
-                           AND NOT EXISTS (SELECT 1 FROM operator_action o WHERE o.message_id = m.message_id)
+                           AND NOT EXISTS (SELECT 1 FROM operator_action o WHERE o.inbound_message_id = m.id)
                          ORDER BY m.received_at
                          LIMIT ?
                         """.formatted(PaymentSummary.SELECT))
                 .param(MAX_OPEN)
                 .query((rs, row) -> new Desk.Item(PaymentSummary.MAPPER.mapRow(rs, row), rs.getString("detail"), null,
-                        false, null, null, new Desk.Conflict(rs.getString("message_id"), rs.getString("participant_code"),
+                        false, null, null, new Desk.Conflict(rs.getLong("report_id"),
+                                rs.getString("conflict_kind"), rs.getString("message_id"), rs.getString("participant_code"),
                                 rs.getString("reported_status"), rs.getTimestamp("received_at").toInstant())))
                 .list();
     }

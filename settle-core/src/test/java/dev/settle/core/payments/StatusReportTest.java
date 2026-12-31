@@ -29,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.json.JsonMapper;
 
 @IntegrationTest
 class StatusReportTest {
@@ -43,6 +44,7 @@ class StatusReportTest {
     @Autowired LedgerFixtures fixtures;
     @Autowired Ledger ledger;
     @Autowired JdbcClient jdbc;
+    @Autowired JsonMapper json;
 
     StubParticipant bank;
 
@@ -230,6 +232,118 @@ class StatusReportTest {
             assertThat(handled.result()).isEqualTo(Result.UNMATCHED);
             assertThat(state(payment)).isEqualTo(PaymentState.ROUTED);
         }
+    }
+
+    /** R-16. Two banks choose their message ids independently, so the same id twice says nothing. */
+    @Test
+    void twoBanksMayUseTheSameMessageId() {
+        Payment first = routed(fixtures.customer(ZAR, 10_000), 1_000);
+        PaymentStatusReport report = acsc(first);
+        try (StubParticipant other = StubParticipant.start()) {
+            participants.upsert(other.code(), "Other", other.baseUrl());
+            Payment second = payments.submit(SubmitPayment.offUs(fixtures.customer(ZAR, 10_000).id(),
+                    new Beneficiary(other.code(), "B-100", "Bob"), Money.of(2_000, ZAR), null));
+            Await.until(() -> state(second) == PaymentState.ROUTED);
+
+            assertThat(receive(bank.code(), report).result()).isEqualTo(Result.APPLIED);
+            assertThat(receive(other.code(), withId(report.messageId(), acsc(second))).result()).isEqualTo(Result.APPLIED);
+
+            assertThat(state(first)).isEqualTo(PaymentState.CLEARED);
+            assertThat(state(second)).isEqualTo(PaymentState.CLEARED);
+        }
+    }
+
+    /** The id says "you have this already", the content says something new. Settle cannot tell which is wrong. */
+    @Test
+    void anIdUsedAgainForOtherContentIsAConflictAndMovesNothing() {
+        Payment first = routed(fixtures.customer(ZAR, 10_000), 1_000);
+        Account alice = fixtures.customer(ZAR, 10_000);
+        Payment second = routed(alice, 2_500);
+        PaymentStatusReport original = acsc(first);
+        receive(bank.code(), original);
+
+        PaymentStatusReport reused = withId(original.messageId(), rjct(second, StatusReason.NARRATIVE));
+        Handled handled = receive(bank.code(), reused);
+
+        assertThat(handled.result()).isEqualTo(Result.CONFLICT);
+        assertThat(handled.paymentId()).isEqualTo(second.id());
+        assertThat(handled.detail()).contains("id of an earlier report", "ACSC", first.id().toString());
+        assertThat(state(second)).as("not refunded on a doubtful report").isEqualTo(PaymentState.ROUTED);
+        assertThat(fixtures.holderBalance(alice)).isEqualTo(7_500);
+        assertThat(inboundOutcome(handled)).isEqualTo("CONFLICT");
+
+        assertThat(receive(bank.code(), reused).result()).as("sent again: one conflict is enough").isEqualTo(Result.DUPLICATE);
+        assertThat(receive(bank.code(), original).result()).isEqualTo(Result.DUPLICATE);
+        assertThat(messagesWithId(original.messageId())).isEqualTo(2);
+
+        assertThat(receive(bank.code(), rjct(second, StatusReason.NARRATIVE)).result()).as("with an id of its own")
+                .isEqualTo(Result.APPLIED);
+        assertThat(state(second)).isEqualTo(PaymentState.REVERSED);
+    }
+
+    /** The same report, written again: another time and an extra field say nothing new about the payment. */
+    @Test
+    void aReportWrittenAgainIsStillADuplicate() {
+        Payment payment = routed(fixtures.customer(ZAR, 10_000), 1_000);
+        PaymentStatusReport report = acsc(payment);
+        receive(bank.code(), report);
+
+        var again = new PaymentStatusReport(report.messageId(), report.creationDateTime().plusSeconds(60), report.originalMessageId(),
+                report.originalEndToEndId(), report.transactionStatus(), null, "sent again");
+
+        assertThat(receive(bank.code(), again).result()).isEqualTo(Result.DUPLICATE);
+        assertThat(messagesWithId(report.messageId())).isEqualTo(1);
+    }
+
+    @Test
+    void anIdUsedForManyReportsAtOnceAppliesOnlyOne() throws Exception {
+        List<Payment> routed = java.util.stream.IntStream.range(0, 4)
+                .mapToObj(i -> routed(fixtures.customer(ZAR, 10_000), 1_000)).toList();
+        List<Future<Handled>> results = new ArrayList<>();
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (Payment payment : routed) {
+                results.add(pool.submit(() -> receive(bank.code(), withId("RPT-SHARED-" + routed.getFirst().id(), acsc(payment)))));
+            }
+        }
+        List<Result> outcomes = new ArrayList<>();
+        for (Future<Handled> result : results) {
+            outcomes.add(result.get().result());
+        }
+
+        assertThat(outcomes).containsExactlyInAnyOrder(Result.APPLIED, Result.CONFLICT, Result.CONFLICT, Result.CONFLICT);
+        assertThat(routed).filteredOn(payment -> state(payment) == PaymentState.CLEARED).hasSize(1);
+        routed.stream().filter(payment -> state(payment) == PaymentState.ROUTED).forEach(payment -> handle(acsc(payment)));
+    }
+
+    /** The message id names one payment and the payment reference another. */
+    @Test
+    void aReportThatNamesTwoPaymentsIsAConflictAndMovesNothing() {
+        Payment payment = routed(fixtures.customer(ZAR, 10_000), 1_000);
+        PaymentStatusReport report = acsc(payment);
+        String other = UUID.randomUUID().toString();
+        var mixed = new PaymentStatusReport(report.messageId(), report.creationDateTime(), report.originalMessageId(), other,
+                report.transactionStatus(), null, null);
+
+        Handled handled = receive(bank.code(), mixed);
+
+        assertThat(handled.result()).isEqualTo(Result.CONFLICT);
+        assertThat(handled.detail()).contains(other);
+        assertThat(state(payment)).isEqualTo(PaymentState.ROUTED);
+        handle(acsc(payment));
+        assertThat(state(payment)).isEqualTo(PaymentState.CLEARED);
+    }
+
+    private Handled receive(String bankCode, PaymentStatusReport report) {
+        return handler.handle(bankCode, report, json.writeValueAsString(report));
+    }
+
+    private static PaymentStatusReport withId(String messageId, PaymentStatusReport report) {
+        return new PaymentStatusReport(messageId, report.creationDateTime(), report.originalMessageId(), report.originalEndToEndId(),
+                report.transactionStatus(), report.statusReason(), report.additionalInformation());
+    }
+
+    private long messagesWithId(String messageId) {
+        return jdbc.sql("SELECT count(*) FROM inbound_message WHERE message_id = ?").param(messageId).query(Long.class).single();
     }
 
     private Handled handle(PaymentStatusReport report) {
