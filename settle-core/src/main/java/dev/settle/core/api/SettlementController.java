@@ -42,8 +42,10 @@ class SettlementController {
      * {@code net} is positive if the bank receives money, negative if it pays: {@code outgoing}, what Settle's
      * customers paid to it, less {@code incoming}, what its customers paid to Settle's. For Settle itself it
      * is the other way round.
+     *
+     * @param own whether this is Settle's own position
      */
-    record Position(String bankCode, int payments, String outgoing, int incomingPayments, String incoming, String net) {}
+    record Position(String bankCode, boolean own, int payments, String outgoing, int incomingPayments, String incoming, String net) {}
 
     /** A bank without one has not delivered a usable statement yet. */
     record Statement(String bankCode, Instant receivedAt, int lines, String total, int matched, int exceptions,
@@ -140,7 +142,7 @@ class SettlementController {
 
     private static Position position(SettlementPosition p, boolean own, String currency) {
         long outgoing = own ? p.incomingMinorUnits() - p.netMinorUnits() : p.incomingMinorUnits() + p.netMinorUnits();
-        return new Position(p.bankCode(), p.payments(), major(outgoing, currency), p.incoming(),
+        return new Position(p.bankCode(), own, p.payments(), major(outgoing, currency), p.incoming(),
                 major(p.incomingMinorUnits(), currency), major(p.netMinorUnits(), currency));
     }
 

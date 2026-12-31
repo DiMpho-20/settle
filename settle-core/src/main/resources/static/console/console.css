@@ -122,6 +122,14 @@ td:last-child { padding-right: 0; text-align: right; font-weight: 600; }
 .search button { min-height: 44px; padding: 0 20px; border-radius: 8px; background: var(--teal); color: #fff; font-weight: 700; }
 .error { margin-top: 8px; color: #a31a11; font-weight: 600; }
 
+/* Incoming payments */
+.try { margin-top: 26px; padding: 18px 20px 20px; border-radius: 12px; background: var(--pale); }
+.try h2 { margin: 0 0 10px; }
+.tries { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-top: 12px; }
+.try .info { margin-top: 12px; }
+.info.wrong { background: var(--bad); }
+.pill.credited { background: #a8efe3; color: var(--deep); box-shadow: none; }
+
 /* Settlement */
 .pill.difference { background: var(--warn); color: var(--warn-ink); box-shadow: none; }
 .pill.open { background: #a8efe3; color: var(--deep); box-shadow: none; }

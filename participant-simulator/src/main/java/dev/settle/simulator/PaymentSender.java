@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,8 +60,12 @@ class PaymentSender {
         }
     }
 
+    /** An extra copy is sent once. Only one of them goes on until there is an answer. */
+    private static final int NOT_REPEATED = 0;
     private static final Logger log = LoggerFactory.getLogger(PaymentSender.class);
     private static final Duration LONGEST_PAUSE = Duration.ofSeconds(2);
+    /** Requests to Settle at the same time. The rest wait their turn, so that a long outage does not end in a flood. */
+    private static final int MAX_REQUESTS = 32;
 
     private final SimulatedBank bank;
     private final StatusReportSender scheduler;
@@ -68,6 +73,7 @@ class PaymentSender {
     private final SimulatorProperties properties;
     private final String ownToken;
     private final RestClient http;
+    private final Semaphore requests = new Semaphore(MAX_REQUESTS);
     private final ConcurrentHashMap<String, AtomicInteger> answersToLose = new ConcurrentHashMap<>();
 
     PaymentSender(SimulatedBank bank, StatusReportSender scheduler, SimulatorSettings settings, SimulatorProperties properties,
@@ -77,10 +83,10 @@ class PaymentSender {
         this.settings = settings;
         this.properties = properties;
         this.ownToken = ownToken;
-        var requests = new SimpleClientHttpRequestFactory();
-        requests.setConnectTimeout(properties.requestTimeout());
-        requests.setReadTimeout(properties.requestTimeout());
-        this.http = http.clone().requestFactory(requests).build();
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(properties.requestTimeout());
+        factory.setReadTimeout(properties.requestTimeout());
+        this.http = http.clone().requestFactory(factory).build();
     }
 
     /** Records the payment and starts sending it. Asking again with the same id changes nothing. */
@@ -96,9 +102,10 @@ class PaymentSender {
             if (request.answersLost() > 0) {
                 answersToLose.put(instruction.messageId(), new AtomicInteger(request.answersLost()));
             }
-            for (int copy = 0; copy < request.copies(); copy++) {
-                scheduler.runLater(() -> attempt(instruction, 1), Duration.ZERO);
+            for (int copy = 1; copy < request.copies(); copy++) {
+                scheduler.runLater(() -> attempt(instruction, NOT_REPEATED), Duration.ZERO);
             }
+            scheduler.runLater(() -> attempt(instruction, 1), Duration.ZERO);
         }
         return bank.sent(instruction.messageId()).orElseThrow();
     }
@@ -110,6 +117,15 @@ class PaymentSender {
     }
 
     private void attempt(CreditTransferInstruction instruction, int attempt) {
+        requests.acquireUninterruptibly();
+        try {
+            attemptNow(instruction, attempt);
+        } finally {
+            requests.release();
+        }
+    }
+
+    private void attemptNow(CreditTransferInstruction instruction, int attempt) {
         String id = instruction.messageId();
         if (bank.sent(id).orElseThrow().outcome() != null) {
             return; // another copy got the answer
@@ -126,6 +142,9 @@ class PaymentSender {
             }
             bank.concluded(id, report);
         } catch (RuntimeException e) {
+            if (attempt == NOT_REPEATED) {
+                return;
+            }
             Duration pause = Duration.ofMillis(Math.min(LONGEST_PAUSE.toMillis(), 100L << Math.min(attempt, 10)));
             log.warn("No answer for {} after attempt {} ({}), trying again in {}", id, attempt, e.getMessage(), pause);
             scheduler.runLater(() -> attempt(instruction, attempt + 1), pause);

@@ -429,7 +429,7 @@ class ReconciliationTest {
         Payment payment = payments.cleared(currency, bank, 300);
         long cycle = payments.cycleOf(payment);
         assertThat(object("/ops/settlement-cycles/" + cycle)).containsEntry("status", "OPEN")
-                .containsEntry("positions", List.of(Map.of("bankCode", bank.code(), "payments", 1, "outgoing", "3.00",
+                .containsEntry("positions", List.of(Map.of("bankCode", bank.code(), "own", false, "payments", 1, "outgoing", "3.00",
                         "incomingPayments", 0, "incoming", "0.00", "net", "3.00")));
 
         books.add(entry(payments.messageId(payment), payment, "3.01", "B-1"));

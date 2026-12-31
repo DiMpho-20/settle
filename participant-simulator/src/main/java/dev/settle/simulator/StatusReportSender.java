@@ -4,6 +4,7 @@ import dev.settle.messages.CorrelationId;
 import dev.settle.messages.PaymentStatusReport;
 import io.micrometer.context.ContextSnapshotFactory;
 import java.time.Duration;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -25,7 +26,9 @@ public class StatusReportSender implements DisposableBean {
     static final String PARTICIPANT_TOKEN_HEADER = "Settle-Participant-Token";
 
     private final ScheduledExecutorService scheduler =
-            Executors.newScheduledThreadPool(2, Thread.ofVirtual().factory());
+            Executors.newScheduledThreadPool(1, Thread.ofVirtual().factory());
+    /** Waiting for Settle blocks a thread, and one slow answer must not hold up the bank's other work. */
+    private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
     private final RestClient http;
     private final ContextSnapshotFactory context = ContextSnapshotFactory.builder().build();
     private final SimulatorSettings settings;
@@ -47,13 +50,15 @@ public class StatusReportSender implements DisposableBean {
 
     void runLater(Runnable task, Duration delay) {
         // The task still belongs to the request that caused it: same trace, same correlation id.
-        scheduler.schedule(context.captureAll().wrap(task), delay.toMillis(), TimeUnit.MILLISECONDS);
+        Runnable work = context.captureAll().wrap(task);
+        scheduler.schedule(() -> workers.execute(work), delay.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     /** Pending work dies with the bank, as it would in a crash. */
     @Override
     public void destroy() {
         scheduler.shutdownNow();
+        workers.shutdownNow();
     }
 
     private void schedule(PaymentStatusReport report, Duration delay, int attempt) {

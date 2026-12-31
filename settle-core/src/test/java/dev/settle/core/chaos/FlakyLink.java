@@ -9,7 +9,10 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -20,14 +23,16 @@ import java.util.concurrent.ConcurrentHashMap;
 final class FlakyLink implements AutoCloseable {
 
     private final ServerSocket server;
-    private final InetSocketAddress target;
+    private final List<InetSocketAddress> targets;
+    private final AtomicInteger next = new AtomicInteger();
     private final Set<Socket> open = ConcurrentHashMap.newKeySet();
     private volatile boolean down;
     private volatile long delayMillis;
     private volatile boolean halfAnswers;
 
-    FlakyLink(String host, int port) throws IOException {
-        target = new InetSocketAddress(host, port);
+    /** With several ports it takes them in turn and passes over one that refuses, as a load balancer does. */
+    FlakyLink(String host, int... ports) throws IOException {
+        targets = Arrays.stream(ports).mapToObj(port -> new InetSocketAddress(host, port)).toList();
         server = new ServerSocket(0, 100, InetAddress.getLoopbackAddress());
         Thread.ofVirtual().start(this::accept);
     }
@@ -82,14 +87,15 @@ final class FlakyLink implements AutoCloseable {
     }
 
     private void connect(Socket client) {
-        Socket upstream = new Socket();
         open.add(client);
-        open.add(upstream);
+        Socket upstream = null;
         try {
-            upstream.connect(target, 1_000);
+            upstream = connected();
+            open.add(upstream);
+            Socket target = upstream;
             client.setTcpNoDelay(true);
             upstream.setTcpNoDelay(true);
-            Thread answers = Thread.ofVirtual().start(() -> copy(upstream, client, true));
+            Thread answers = Thread.ofVirtual().start(() -> copy(target, client, true));
             copy(client, upstream, false);
             answers.join();
         } catch (IOException e) {
@@ -98,10 +104,27 @@ final class FlakyLink implements AutoCloseable {
             Thread.currentThread().interrupt();
         } finally {
             open.remove(client);
-            open.remove(upstream);
             reset(client);
-            reset(upstream);
+            if (upstream != null) {
+                open.remove(upstream);
+                reset(upstream);
+            }
         }
+    }
+
+    private Socket connected() throws IOException {
+        IOException refused = null;
+        for (int attempt = 0; attempt < targets.size(); attempt++) {
+            Socket upstream = new Socket();
+            try {
+                upstream.connect(targets.get(Math.floorMod(next.getAndIncrement(), targets.size())), 1_000);
+                return upstream;
+            } catch (IOException e) {
+                reset(upstream);
+                refused = e;
+            }
+        }
+        throw refused;
     }
 
     private void copy(Socket from, Socket to, boolean answers) {

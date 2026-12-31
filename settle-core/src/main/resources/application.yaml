@@ -38,6 +38,10 @@ server:
   port: ${PORT:8080}
   tomcat:
     max-http-form-post-size: 64KB   # the sign-in form, which Tomcat reads by itself
+    # Every open connection costs memory, and one that waits for the database costs it for seconds. More than this
+    # many wait in the operating system instead, which has room for them. Tomcat's own limit of 8192 does not fit in
+    # a small heap: a bank that keeps sending while the database is away would end the process.
+    max-connections: ${SETTLE_MAX_CONNECTIONS:1000}
 
 management:
   endpoints:

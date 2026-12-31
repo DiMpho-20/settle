@@ -161,6 +161,8 @@ class ConsoleBrowserTest {
         page.screenshot(new Page.ScreenshotOptions().setPath(SCREENSHOTS.resolve(test + ".png")).setFullPage(true));
         context.close();
         bank.behave(Map.of());
+        // An address that cannot be read would keep the list of banks from the tests that follow.
+        database.jdbc().sql("UPDATE participant SET base_url = 'http://localhost:1' WHERE code = 'BROKEN'").update();
         assertThat(scriptErrors).isEmpty();
         assertThat(new InvariantChecker(database.jdbc()).check()).isEmpty();
     }
@@ -190,6 +192,46 @@ class ConsoleBrowserTest {
         assertThat(page.locator("#books")).containsText("SIMB paid B-200once");
         assertThat(page.locator(".sides")).containsText("SIMB");
         assertThat(bank.balance("B-200")).isEqualTo(atTheFirst);
+    }
+
+    /** Both sides are compared in the page: the customer's balance here, and what the bank took from its customer. */
+    @Test
+    void aBankPaysACustomerOnceWhateverHappensToTheMessages() {
+        page.navigate(url + "/console/incoming.html");
+        assertThat(page.locator("#bank")).hasValue("SIMA");
+        for (String attempt : List.of("Send it once", "Lose the answers", "Send five copies", "Use a new message")) {
+            button(attempt).click();
+            assertThat(page.locator("#outcome-title")).hasText("Credited once");
+            assertThat(page.locator("#outcome-text")).containsText("Sipho has R250.00, and SIMA took one payment");
+            page.evaluate("document.getElementById('outcome-title').textContent = ''"); // so that the next one has to say it again
+        }
+        assertThat(page.locator("#steps")).containsText("was already credited in message");
+        for (String attempt : List.of("Name no such account", "Arrive too late")) {
+            button(attempt).click();
+            assertThat(page.locator("#outcome-title")).hasText("Nobody was credited");
+            assertThat(page.locator("#outcome-text")).containsText("SIMA took nothing from its customer");
+            page.evaluate("document.getElementById('outcome-title').textContent = ''");
+        }
+        assertThat(page.locator("#steps")).containsText("Turned away");
+    }
+
+    /** From the payment to the cycle in which the bank pays for it. */
+    @Test
+    void anIncomingPaymentIsFollowedToItsSettlement() {
+        page.navigate(url + "/console/incoming.html");
+        page.locator("#bank").selectOption("SIMB");
+        button("Send it once").click();
+        assertThat(page.locator("#outcome-title")).hasText("Credited once");
+        assertThat(page.locator("#state")).hasText("Settled");
+        assertThat(page.locator("#steps")).containsText("Settled with the bank");
+        assertThat(page.locator("#entries")).containsText("Owed by SIMB");
+
+        page.locator("#to-cycle").click();
+
+        assertThat(page.locator("#positions")).containsText("SIMB");
+        assertThat(page.locator("#positions")).containsText("R250.00");
+        assertThat(page.locator("#banks")).containsText("SIMB booked");
+        assertThat(page.locator("#entry")).containsText("Owed by SIMB");
     }
 
     @Test
@@ -279,7 +321,7 @@ class ConsoleBrowserTest {
     void everyPageFitsAPhone() {
         context.close();
         open(new Browser.NewContextOptions().setViewportSize(390, 800));
-        for (String name : List.of("desk", "settlement", "lab")) {
+        for (String name : List.of("desk", "incoming", "settlement", "lab")) {
             page.navigate(url + "/console/" + name + ".html");
             assertThat(page.locator("h1").first()).isVisible();
             page.waitForTimeout(500);
@@ -329,6 +371,10 @@ class ConsoleBrowserTest {
         assertThat(page.locator("#action")).isHidden();
         assertThat(page.locator("body")).not().containsText("X-77");
 
+        page.locator("a[href='incoming.html']").click();
+        assertThat(page.locator("#payments")).containsText("No bank has sent a payment yet.");
+        assertThat(page.locator("#try")).isHidden();
+        assertThat(page.locator("#search")).isHidden();
         page.locator("a[href='settlement.html']").click();
         assertThat(page.locator("#heading")).hasText("No difference to explain");
         page.locator("a[href='lab.html']").click();

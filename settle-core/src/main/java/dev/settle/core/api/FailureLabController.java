@@ -16,15 +16,18 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
- * Simulation-only controls for the failure lab: make a simulated bank fail in a named way, and read
+ * Simulation-only controls for the failure lab: make a simulated bank fail in a named way or send
+ * a payment, and read
  * its books to see what it really paid. Payments never use this; they know only what the bank says.
  */
 @RestController
@@ -38,7 +41,23 @@ class FailureLabController {
 
     record Bank(String code, String name) {}
 
+    /**
+     * A payment that a customer of the bank makes to {@code creditorAccount} at Settle.
+     *
+     * @param endToEndId the bank's reference; the same one twice is one payment to Settle
+     * @param copies how often the bank sends the message at the same time
+     * @param answersLost how many of Settle's answers the bank never gets
+     * @param lifetimeMillis how long Settle may credit it; 0 makes it arrive too late
+     */
+    record PaymentToSettle(String creditorAccount, String amount, String debtorName, String reference, String endToEndId, Integer copies,
+                           Integer answersLost, Long lifetimeMillis) {}
+
+    /** @param state SENT until the bank knows the outcome, then CREDITED, REJECTED or NOT_RECEIVED */
+    record SentPayment(String messageId, String endToEndId, String state, String reason) {}
+
     record BankAccount(String account, long balanceMinorUnits) {}
+
+    private static final int MAX_COPIES = 20;
 
     private final ParticipantRegistry participants;
     private final ResolutionProperties resolution;
@@ -86,6 +105,36 @@ class FailureLabController {
             return http.get().uri(bank.baseUrl() + "/accounts/{account}", account).headers(tokenOf(bank)).retrieve().body(BankAccount.class);
         } catch (RestClientException e) {
             throw new BankUnavailableException(code + " does not answer about account " + account);
+        }
+    }
+
+    /** Makes the bank send a payment. It does that by itself after this answer, see {@link #sentPayment}. */
+    @PostMapping("/{code}/payments")
+    ResponseEntity<SentPayment> pay(@PathVariable String code, @RequestBody PaymentToSettle request) {
+        Participant bank = bank(code);
+        if (request.copies() != null && (request.copies() < 1 || request.copies() > MAX_COPIES)) {
+            throw new BadRequestException("copies must be between 1 and " + MAX_COPIES);
+        }
+        try {
+            return ResponseEntity.accepted().body(http.post().uri(bank.baseUrl() + "/payments").headers(tokenOf(bank))
+                    .contentType(MediaType.APPLICATION_JSON).body(request).retrieve().body(SentPayment.class));
+        } catch (HttpClientErrorException.BadRequest e) {
+            throw new BadRequestException(code + " cannot send this payment");
+        } catch (RestClientException e) {
+            throw new BankUnavailableException(code + " does not answer");
+        }
+    }
+
+    /** What the bank knows about a payment it sent. */
+    @GetMapping("/{code}/payments/{messageId}")
+    SentPayment sentPayment(@PathVariable String code, @PathVariable String messageId) {
+        Participant bank = bank(code);
+        try {
+            return http.get().uri(bank.baseUrl() + "/payments/{id}", messageId).headers(tokenOf(bank)).retrieve().body(SentPayment.class);
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new NotFoundException(code + " sent no payment " + messageId);
+        } catch (RestClientException e) {
+            throw new BankUnavailableException(code + " does not answer");
         }
     }
 

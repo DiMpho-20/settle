@@ -34,7 +34,7 @@ class WebSecurity {
 
     /** What the console's pages load. {@link Guests} says what is left out of the answers. */
     static final String[] GUEST_MAY_READ = {"/", "/console/*", "/session", "/ops/desk", "/ops/payments/*/history",
-            "/ops/ledger-entries/*", "/ops/settlement-cycles", "/ops/settlement-cycles/*",
+            "/ops/incoming-payments", "/ops/incoming-payments/*", "/ops/ledger-entries/*", "/ops/settlement-cycles", "/ops/settlement-cycles/*",
             "/ops/reconciliation-exceptions", "/ops/refused-statements"};
 
     /** Requests made by the console's own JavaScript get a plain 401 instead of a redirect. */

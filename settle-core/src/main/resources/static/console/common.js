@@ -1,4 +1,4 @@
-// Shared by the desk and the lab. Text from the API is only ever set as textContent.
+// Shared by all pages of the console. Text from the API is only ever set as textContent.
 
 export const $ = id => document.getElementById(id);
 
@@ -98,13 +98,14 @@ export function fill(container, rows) {
   if (key) [...container.querySelectorAll('button')].find(b => b.dataset.key === key)?.focus();
 }
 
-const ENTRIES = { PAYMENT_ACCEPTED: 'Accepted', PAYMENT_CLEARED: 'Cleared', PAYMENT_REVERSED: 'Reversed', ON_US_TRANSFER: 'Paid', SETTLEMENT: 'Settled' };
+const ENTRIES = { PAYMENT_ACCEPTED: 'Accepted', PAYMENT_CLEARED: 'Cleared', PAYMENT_REVERSED: 'Reversed', ON_US_TRANSFER: 'Paid', INCOMING_CREDITED: 'Credited', SETTLEMENT: 'Settled' };
 
 /** Settle's internal accounts have formal names. A customer's account keeps its own. */
 function accountName(name, currency) {
   const internal = name.endsWith(' ' + currency) ? name.slice(0, -currency.length - 1) : name;
   if (internal === 'Payments in transit') return 'In transit';
   if (internal === 'Settlement account at the central bank') return 'Settlement account';
+  if (internal !== name && internal.startsWith('Due from ')) return 'Owed by ' + internal.slice(9);
   return internal !== name && internal.startsWith('Due to ') ? 'Owed to ' + internal.slice(7) : name;
 }
 

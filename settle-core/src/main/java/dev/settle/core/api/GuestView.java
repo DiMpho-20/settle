@@ -1,6 +1,7 @@
 package dev.settle.core.api;
 
 import dev.settle.core.console.Desk;
+import dev.settle.core.console.IncomingConsole;
 import dev.settle.core.console.LedgerEntry;
 import dev.settle.core.console.OperatorConsole;
 import dev.settle.core.console.PaymentEvent;
@@ -29,6 +30,18 @@ final class GuestView {
     static OperatorConsole.History of(OperatorConsole.History history) {
         return new OperatorConsole.History(of(history.payment()), history.events().stream().map(GuestView::of).toList(),
                 history.entries().stream().map(GuestView::of).toList(), history.settlementCycleId());
+    }
+
+    static IncomingConsole.History of(IncomingConsole.History history) {
+        return new IncomingConsole.History(of(history.payment()),
+                history.events().stream().map(e -> new IncomingConsole.Event(e.at(), e.what(), null)).toList(),
+                history.entries().stream().map(GuestView::of).toList());
+    }
+
+    static IncomingConsole.Incoming of(IncomingConsole.Incoming p) {
+        return new IncomingConsole.Incoming(p.id(), p.bankCode(), p.state(), p.amount(), p.currency(), "a customer of " + p.bankCode(),
+                p.creditor() == null ? null : CUSTOMER, null, null, null, null, p.reasonCode(), null, p.expiresAt(), p.decidedAt(),
+                p.settlementCycleId());
     }
 
     static LedgerEntry of(LedgerEntry entry) {

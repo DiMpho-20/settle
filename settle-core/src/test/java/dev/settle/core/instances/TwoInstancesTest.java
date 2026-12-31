@@ -150,6 +150,27 @@ class TwoInstancesTest {
                  WHERE p.payer_account_id =\s""" + payer) == 40);
     }
 
+    /** A bank that repeats itself can reach the two at the same moment, so only the database can tell that it is one message. */
+    @Test
+    void copiesOfABanksMessageAtBothCreditTheCustomerOnce() throws Exception {
+        long customer = new EndToEndClient(clients.getFirst()).openAccount(null);
+        String code = database.jdbc().sql("SELECT code FROM account WHERE id = ?").param(customer).query(String.class).single();
+        for (int round = 0; round < 5; round++) {
+            String id = UUID.randomUUID().toString();
+
+            List<Answer> answers = atOnce(16, i -> instruct(clients.get(i % 2), "MSG-" + id, "E2E-" + id, code));
+            List<Answer> newMessages = atOnce(8, i -> instruct(clients.get(i % 2), "MSG-" + id + "-" + i, "E2E-" + id, code));
+
+            assertThat(answers).extracting(Answer::status).containsOnly(200);
+            assertThat(answers).extracting(answer -> (Object) answer.body().get("messageId")).as("one answer, repeated")
+                    .containsOnly(answers.getFirst().body().get("messageId"));
+            assertThat(answers.getFirst().body().get("transactionStatus")).isEqualTo("ACSC");
+            assertThat(newMessages).extracting(answer -> (Object) answer.body().get("statusReason")).containsOnly("AM05");
+        }
+        assertThat(new EndToEndClient(clients.getLast()).balance(customer)).isEqualTo("5.00");
+        Await.until(PATIENCE, () -> count("SELECT count(*) FROM incoming_payment WHERE state = 'SETTLED' AND account_id = " + customer) == 5);
+    }
+
     @Test
     void oneDiesInTheMiddleAndNothingIsLost() throws Exception {
         long payer = new EndToEndClient(clients.getFirst()).openAccount("100.00");
@@ -199,6 +220,13 @@ class TwoInstancesTest {
     private static Answer offUs(RestClient settle, String key, long payer, String amount) {
         return post(settle, key, Map.of("payerAccountId", payer, "amount", amount, "currency", "ZAR",
                 "beneficiary", Map.of("bankCode", BANK, "accountNumber", "B-1", "name", "Bob")));
+    }
+
+    private static Answer instruct(RestClient settle, String messageId, String endToEndId, String account) {
+        ResponseEntity<Map> response = settle.post().uri("/participants/{bank}/instructions", BANK).contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("messageId", messageId, "endToEndId", endToEndId, "amount", "1.00", "currency", "ZAR", "debtorAgent", BANK,
+                        "creditorAccount", account, "creditorAgent", "SETTLE")).retrieve().toEntity(Map.class);
+        return new Answer(response.getStatusCode().value(), response.getBody());
     }
 
     private static Answer onUs(RestClient settle, long payer, long payee, String amount) {

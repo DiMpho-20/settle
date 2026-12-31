@@ -13,6 +13,7 @@
   <nav class="menu" aria-label="Main">
     <div class="brand">Settle</div>
     <a href="desk.html"><span>Operator desk</span></a>
+    <a href="incoming.html"><span>Incoming</span></a>
     <a href="settlement.html" aria-current="page"><span>Settlement</span><span id="count"></span></a>
     <a href="lab.html"><span>Failure lab</span></a>
     <a href="/swagger-ui.html"><span>API docs</span></a>
@@ -21,7 +22,7 @@
   <main class="work">
     <p class="notice" id="notice" role="alert" hidden></p>
     <h1 id="heading">Loading</h1>
-    <p class="muted">After each cut-off Settle pays every bank its total, then compares the bank's statement with its own payments.</p>
+    <p class="muted">After each cut-off Settle and every bank pay each other the difference, then compares the bank's statement with its own payments.</p>
     <div class="queue" id="cycles"></div>
   </main>
   <aside class="detail" aria-label="Selected settlement cycle">
@@ -30,6 +31,10 @@
       <span class="pill" id="state"></span>
       <div class="sum" id="amount"></div>
       <p class="parties" id="parties"></p>
+      <section id="positions-section">
+        <h2>What was netted</h2>
+        <table class="ledger" id="positions"></table>
+      </section>
       <h2>What the banks say</h2>
       <ul class="banks" id="banks"></ul>
       <section id="differences-section" hidden>
@@ -47,7 +52,7 @@
         <p class="error" id="error" role="alert" hidden></p>
         <p class="small">Your name and reason are stored permanently.</p>
       </form>
-      <h2>The entry that paid the banks</h2>
+      <h2>The entry that settled it</h2>
       <p class="muted" id="no-entry"></p>
       <table class="ledger" id="entry"></table>
     </div>

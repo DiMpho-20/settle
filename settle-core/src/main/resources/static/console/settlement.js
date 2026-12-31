@@ -22,11 +22,13 @@ const period = cycle => day(cycle.businessDate)
   + (Date.parse(cycle.closesAt) - Date.parse(cycle.opensAt) < 72_000_000 ? ' at ' + clock(cycle.closesAt) : '');
 
 /** The home institution has a position too, with the opposite sign. */
-const toBanks = cycle => cycle.positions.filter(p => !p.net.startsWith('-'));
-const paid = cycle => toBanks(cycle).length ? total(toBanks(cycle).map(p => p.net)) : '0.00';
-const paymentsIn = cycle => toBanks(cycle).reduce((sum, p) => sum + p.payments, 0);
+const banksIn = cycle => cycle.positions.filter(p => !p.own);
+/** What all banks receive together; negative if they pay. */
+const net = cycle => banksIn(cycle).length ? total(banksIn(cycle).map(p => p.net)) : '0.00';
+const moved = cycle => net(cycle).replace('-', '');
+const paymentsIn = cycle => banksIn(cycle).reduce((sum, p) => sum + p.payments + p.incomingPayments, 0);
 const refusedOf = cycle => refused.filter(r => r.cycleId === cycle.id);
-const waitingFor = cycle => toBanks(cycle).map(p => p.bankCode)
+const waitingFor = cycle => banksIn(cycle).map(p => p.bankCode)
   .filter(code => ![...cycle.statements, ...refusedOf(cycle)].some(s => s.bankCode === code));
 
 function stateOf(cycle) {
@@ -67,7 +69,7 @@ function row(cycle) {
   state.append(pill(el('span'), stateOf(cycle)));
   const toExplain = cycle.statements.reduce((sum, s) => sum + s.openExceptions, 0);
   button.append(state, el('span', 'who', `${period(cycle)}, ${cycle.currency}`),
-    el('span', 'amount', money(paid(cycle), cycle.currency)), el('span', 'age'), el('span', 'muted', summary(cycle)),
+    el('span', 'amount', money(moved(cycle), cycle.currency)), el('span', 'age'), el('span', 'muted', summary(cycle)),
     el('span', 'when small muted', toExplain ? `${toExplain} to explain` : NEXT[stateOf(cycle)]));
   button.onclick = () => select(cycle.id);
   return button;
@@ -87,10 +89,19 @@ const KINDS = {
   AMOUNT_MISMATCH: [b => `${b} booked a different amount`, 'The line names this payment, but the amounts must be equal to the cent. Ask the bank which one it credited.'],
   WRONG_ACCOUNT: [b => `${b} credited a different account`, 'The amount is right and the account is not. Ask the bank to move the money.'],
   MISSING_FROM_STATEMENT: [b => `${b} does not list this payment`, 'Settle cleared it and paid the bank for it. If it is on the next statement, this closes by itself.'],
-  UNKNOWN_PAYMENT: [b => `${b} booked a payment Settle never sent`, 'No payment has this reference. Settle did not pay for it.'],
+  UNKNOWN_PAYMENT: [b => `${b} booked a payment Settle does not know`, 'No payment has this reference, so it is not part of the settlement.'],
   DUPLICATE_LINE: [b => `${b} booked a payment twice`, 'Another line already accounts for this payment. Settle paid for it once.'],
   REFUNDED_HERE: [b => `${b} paid it, but the payer was refunded`, 'Both sides gave the money away. Settle owes nothing for it in this cycle, so agree with the bank who corrects it.'],
+  REJECTED_HERE: [b => `${b} took the money, but Settle turned it away`, 'The bank debited its customer for a payment that Settle rejected. Nobody here was credited. Ask the bank to give the money back.'],
   NOT_CLEARED_HERE: [b => `${b} paid it before Settle knew`, 'The outcome was still unknown here. Once the payment clears and its cycle is compared, this closes by itself.'],
+};
+
+/** The same differences for a payment that the bank sent. */
+const INCOMING_KINDS = {
+  WRONG_ACCOUNT: [b => `${b} booked it for a different account`, 'The amount is right and the account is not. Ask the bank which account its customer named.'],
+  MISSING_FROM_STATEMENT: [b => `${b} does not list this payment`, 'Settle credited it and the bank paid for it. If it is on the next statement, this closes by itself.'],
+  AMOUNT_MISMATCH: [b => `${b} booked a different amount`, 'The line names this payment, but the amounts must be equal to the cent. Ask the bank what its customer paid.'],
+  DUPLICATE_LINE: [b => `${b} debited its customer twice`, 'Another line already accounts for this payment. Settle credited it once.'],
 };
 
 function side(title, amount, currency, note) {
@@ -100,7 +111,7 @@ function side(title, amount, currency, note) {
 }
 
 function card(difference) {
-  const [title, meaning] = KINDS[difference.kind] ?? [b => `${b} differs`, difference.reason + '.'];
+  const [title, meaning] = (difference.incomingPaymentId && INCOMING_KINDS[difference.kind]) || KINDS[difference.kind] || [b => `${b} differs`, difference.reason + '.'];
   const node = el('div', 'difference-card');
   node.classList.toggle('chosen', difference.id === chosen);
   node.append(el('strong', '', title(difference.bankCode)), el('p', 'muted', meaning));
@@ -115,6 +126,11 @@ function card(difference) {
   if (difference.paymentId) {
     const link = el('a', '', 'See the payment and its entries');
     link.href = 'desk.html#payment-' + difference.paymentId;
+    node.append(link);
+  }
+  if (difference.incomingPaymentId) {
+    const link = el('a', '', 'See the payment and its entry');
+    link.href = 'incoming.html#payment-' + difference.incomingPaymentId;
     node.append(link);
   }
   if (!looksOnly && !difference.resolvedAt && difference.id !== chosen) {
@@ -142,18 +158,32 @@ function bankRows(cycle) {
   return rows.length ? rows : [el('li', 'muted', 'No bank has sent a statement yet. Settle keeps asking.')];
 }
 
+function positionRows(banks, currency) {
+  const line = (tag, cells) => {
+    const row = el('tr');
+    row.append(...cells.map(text => { const cell = el(tag, '', text); if (tag === 'th') cell.scope = 'col'; return cell; }));
+    return row;
+  };
+  const amount = text => text.startsWith('-') ? '\u2212' + money(text.slice(1), currency) : money(text, currency);
+  return [line('th', ['Bank', 'To it', 'From it', 'It receives']),
+    ...banks.map(p => line('td', [p.bankCode, amount(p.outgoing), amount(p.incoming), amount(p.net)]))];
+}
+
 function renderDetail() {
   $('nothing-selected').hidden = !!detail;
   $('selected').hidden = !detail;
   if (!detail) return;
   const { cycle, differences, entry } = detail;
   const isOpen = cycle.status === 'OPEN';
-  const banks = toBanks(cycle);
+  const banks = banksIn(cycle);
+  const fromBanks = net(cycle).startsWith('-');
   pill($('state'), stateOf(cycle));
-  $('amount').textContent = money(paid(cycle), cycle.currency);
+  $('amount').textContent = money(moved(cycle), cycle.currency);
   const to = banks.length === 1 ? banks[0].bankCode : count(banks.length, 'bank');
   $('parties').textContent = banks.length === 0 ? `nothing ${isOpen ? 'has cleared yet' : 'to pay'}, ${period(cycle)}`
-    : `${isOpen ? 'owed' : 'paid'} to ${to} for ${count(paymentsIn(cycle), 'payment')}, ${period(cycle)}`;
+    : `${fromBanks ? isOpen ? 'owed by' : 'received from' : isOpen ? 'owed to' : 'paid to'} ${to} for ${count(paymentsIn(cycle), 'payment')}, ${period(cycle)}`;
+  $('positions-section').hidden = banks.length === 0;
+  $('positions').replaceChildren(...positionRows(banks, cycle.currency));
   $('banks').replaceChildren(...bankRows(cycle));
 
   const unexplained = differences.filter(d => !d.resolvedAt);
