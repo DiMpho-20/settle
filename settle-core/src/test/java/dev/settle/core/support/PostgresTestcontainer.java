@@ -39,6 +39,11 @@ public class PostgresTestcontainer {
                 .formatted(POSTGRES.getHost(), POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT), database);
     }
 
+    /** For tests that run PostgreSQL's own programs, such as pg_dump. */
+    public static String containerId() {
+        return POSTGRES.getContainerId();
+    }
+
     /** A client connected as the schema owner, for tests that must act outside the application role. */
     public static JdbcClient ownerJdbcClient() {
         return JdbcClient.create(new DriverManagerDataSource(jdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));

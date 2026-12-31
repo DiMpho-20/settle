@@ -9,7 +9,7 @@ let formKey;       // the form is rebuilt only when this changes, so typing surv
 let outcome;
 let busy = false;
 
-const keyOf = item => item.conflict ? 'conflict:' + item.conflict.messageId : item.payment.id;
+const keyOf = item => item.conflict ? 'conflict:' + item.conflict.reportId : item.payment.id;
 const stateOf = item => item.conflict ? 'CONFLICT' : item.payment.state;
 const needsAttention = item => item.conflict || item.retryableEvent != null || item.payment.state === 'UNKNOWN';
 const selectedItem = () => desk.open.find(item => keyOf(item) === selected?.key);
@@ -24,9 +24,11 @@ function nextStep(item) {
 }
 
 function why(item) {
-  return item.conflict
-    ? `${item.conflict.bankCode} said it was ${item.conflict.reportedStatus === 'RJCT' ? 'paid, then said it was rejected' : 'not paid, then said it was paid'}.`
-    : capital(item.explanation) + '.';
+  const conflict = item.conflict;
+  if (!conflict) return capital(item.explanation) + '.';
+  if (conflict.kind === 'REUSED_ID') return `${conflict.bankCode} used the id of an earlier report for a different one.`;
+  if (conflict.kind === 'TWO_PAYMENTS') return `${conflict.bankCode} sent a report that names two payments.`;
+  return `${conflict.bankCode} said it was ${conflict.reportedStatus === 'RJCT' ? 'paid, then said it was rejected' : 'not paid, then said it was paid'}.`;
 }
 
 function row(item) {
@@ -124,7 +126,7 @@ function describe(event, payment) {
     case 'DELIVERY': { const [tone, text] = DELIVERIES[event.what]; return [tone, 'Sent to the bank', capital(text) + '.']; }
     case 'ENQUIRY': { const [tone, text] = ENQUIRIES[event.what]; return [tone, 'Asked the bank', capital(text) + '.']; }
     case 'REPORT': return event.outcome === 'CONFLICT'
-      ? ['bad', REPORTS[event.what], 'This contradicts the outcome. No money moved.']
+      ? ['bad', REPORTS[event.what], 'Settle did not use it: ' + event.detail + '.']
       : ['', REPORTS[event.what] ?? 'The bank reported', event.outcome === 'IGNORED' ? 'Nothing left to do.' : null];
     case 'OPERATOR': return ['', `${OPERATOR_ACTIONS[event.what]} ${event.operator}`, event.detail];
   }
@@ -192,7 +194,9 @@ function renderEntries() {
 function actionFor(item, payment) {
   if (item?.conflict) {
     return { kind: 'review', title: `Contact ${item.conflict.bankCode}, then record what you found`,
-      text: `A review moves no money. The payment stays ${payment.state.toLowerCase()}, and fixing it would take a new payment.` };
+      text: `A review moves no money. ${item.conflict.kind === 'OUTCOME'
+        ? `The payment stays ${payment.state.toLowerCase()}, and fixing it would take a new payment.`
+        : 'The bank has to send the right report under a new id. Until then Settle goes by what it knew before.'}` };
   }
   if (item?.retryableEvent != null) {
     return { kind: 'retry', title: 'Send it again?', text: 'Settle stopped trying to deliver it. The bank has not refused it, so it is safe to send again under the same id.' };
@@ -248,7 +252,7 @@ async function submit(event) {
   busy = true;
   updateSubmit();
   try {
-    if (action.kind === 'review') await api(`/ops/conflicting-reports/${encodeURIComponent(item.conflict.messageId)}/review`, 'POST', by);
+    if (action.kind === 'review') await api(`/ops/conflicting-reports/${encodeURIComponent(item.conflict.messageId)}/review?reportId=${item.conflict.reportId}`, 'POST', by);
     if (action.kind === 'retry') await api(`/ops/dead-letters/${item.retryableEvent}/retry`, 'POST', by);
     if (action.kind === 'resolve') await api(`/ops/payments/${item.payment.id}/resolution`, 'POST', { ...by, outcome });
     $('error').hidden = true;

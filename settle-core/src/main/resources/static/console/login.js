@@ -26,7 +26,8 @@ $('login').addEventListener('submit', async event => {
     return;
   }
   if (!response.ok || response.url.includes('error')) {
-    show(response.status === 403 ? 'The page expired. Reload it and try again.' : 'That user name and password did not match.');
+    show(response.status === 403 ? 'The page expired. Reload it and try again.'
+      : response.status === 429 ? `Too many failed attempts. Try again in ${response.headers.get('Retry-After')} s.` : 'That user name and password did not match.');
     return;
   }
   location.href = response.url.includes('/console/') ? response.url : '/console/desk.html';

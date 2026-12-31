@@ -66,6 +66,9 @@ echo "   $EXCEPTION"
 echo
 echo "== 4. An operator settles it with the bank and closes the exception"
 ID=$(echo "$EXCEPTION" | sed -n 's/^\[\{0,1\}{"id":\([0-9]*\).*/\1/p')
+# With a login, the name on the record is the login's.
+NAME='"operator":"thandi",'
+[ -z "${SETTLE_USER:-}" ] || NAME=''
 curl -fsS -X POST "$BASE/ops/reconciliation-exceptions/$ID/resolution" -H 'Content-Type: application/json' \
-  -d '{"operator":"thandi","reason":"the bank confirmed a typing error"}' | sed 's/^/   /'
+  -d "{$NAME\"reason\":\"the bank confirmed a typing error\"}" | sed 's/^/   /'
 echo

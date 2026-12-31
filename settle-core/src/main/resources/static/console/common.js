@@ -137,6 +137,13 @@ async function showSession() {
   let session;
   try { session = await api('/session'); } catch { return; }
   if (!session.loginRequired) return;
+  // The name on an action is the login's, so there is nothing to type.
+  const name = $('operator');
+  if (name) {
+    name.value = session.user;
+    name.readOnly = true;
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   const box = el('div', 'session');
   box.append(el('span', null, 'Signed in as ' + session.user));
   const out = el('button', 'link', 'Sign out');

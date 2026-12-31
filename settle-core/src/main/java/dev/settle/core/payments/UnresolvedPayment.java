@@ -6,11 +6,12 @@ import java.time.Duration;
 import java.time.Instant;
 
 /**
- * A payment that has been waiting on another bank for too long. {@code received} is
+ * A payment that has been waiting on another bank for too long. {@code expiresAt} is when the bank
+ * must stop accepting its instruction, null if it has none or it never expires. {@code received} is
  * whether that bank ever showed it has the instruction; {@code delivery} and {@code lastEnquiry}
  * are null if none was attempted.
  */
-public record UnresolvedPayment(Payment payment, Duration age, Instant nextCheckAt, boolean received,
+public record UnresolvedPayment(Payment payment, Duration age, Instant nextCheckAt, Instant expiresAt, boolean received,
                                 DeliveryResult.Outcome delivery, EnquiryResult.Outcome lastEnquiry) {
 
     /** Why the payment is still open, in words an operator can act on. */

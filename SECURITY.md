@@ -18,6 +18,6 @@ Only the latest commit on `main` receives fixes.
 
 ## Known limits
 
-- There is one operator login, without roles and without a limit on sign-in attempts.
+- There is one operator login, without roles. Failed sign-ins are slowed down by address, in memory, so a restart forgets them.
 - Traffic is encrypted only if whatever runs in front of Settle does it, as the hosting described in the deployment guide does.
 - Open weaknesses are listed in [Known gaps](docs/testing/known-gaps.md).

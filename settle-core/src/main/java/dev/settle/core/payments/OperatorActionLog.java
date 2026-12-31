@@ -1,6 +1,7 @@
 package dev.settle.core.payments;
 
 import dev.settle.core.payments.OperatorAction.Justification;
+import dev.settle.core.paymentswitch.InboundMessageLog;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,14 +24,22 @@ class OperatorActionLog {
         this.jdbc = jdbc;
     }
 
-    void record(OperatorAction.Type action, UUID paymentId, String messageId, Justification by) {
-        jdbc.sql("INSERT INTO operator_action (action, payment_id, message_id, operator, reason) VALUES (?, ?, ?, ?, ?)")
-                .params(action.name(), paymentId, messageId, by.operator().trim(), by.reason().trim())
+    void record(OperatorAction.Type action, UUID paymentId, Justification by) {
+        record(action, paymentId, null, null, by);
+    }
+
+    void recordReview(InboundMessageLog.Conflict report, Justification by) {
+        record(OperatorAction.Type.REVIEW_CONFLICT, report.paymentId(), report.messageId(), report.id(), by);
+    }
+
+    private void record(OperatorAction.Type action, UUID paymentId, String messageId, Long inboundId, Justification by) {
+        jdbc.sql("INSERT INTO operator_action (action, payment_id, message_id, inbound_message_id, operator, reason) VALUES (?, ?, ?, ?, ?, ?)")
+                .params(action.name(), paymentId, messageId, inboundId, by.operator().trim(), by.reason().trim())
                 .update();
     }
 
-    Optional<OperatorAction> reviewOf(String messageId) {
-        return jdbc.sql("SELECT * FROM operator_action WHERE message_id = ?").param(messageId).query(ACTION).optional();
+    Optional<OperatorAction> reviewOf(InboundMessageLog.Conflict report) {
+        return jdbc.sql("SELECT * FROM operator_action WHERE inbound_message_id = ?").param(report.id()).query(ACTION).optional();
     }
 
     List<OperatorAction> forPayment(UUID paymentId) {

@@ -14,14 +14,14 @@ The address contains the payment's id, so a link to one payment can be passed on
 
 | Shown as | When | The operator can |
 |---|---|---|
-| Conflict | A bank contradicted a final outcome, and nobody has reviewed it | Record a review. It moves no money |
+| Conflict | A bank contradicted a final outcome, used the id of an earlier report for a different one, or named two payments in one report, and nobody has reviewed it | Record a review. It moves no money |
 | Unknown, "You can decide" | The instruction can no longer arrive | Mark it as paid, or refund it |
 | Unknown, "Next check" | The instruction could still arrive | Wait; the desk says from when a decision is allowed |
 | "You can retry" | Delivery was given up, and the instruction has not expired | Send it again under the same id |
 
 Below them, "Bank statements Settle cannot use" lists refused statements with the reason and how many later cycles wait. There is nothing to press: the bank has to send a correct one ([settlement](settlement.md#refused-statements)).
 
-Every action needs a name and a reason. The rules are Settle's, described in [outbox.md](outbox.md#what-operators-can-do); the page only shows them.
+Every action needs a name and a reason. With a login, the name is the one that signed in and cannot be changed. The rules are Settle's, described in [outbox.md](outbox.md#what-operators-can-do); the page only shows them.
 
 ## Settlement
 

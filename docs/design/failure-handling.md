@@ -56,14 +56,14 @@ A payment enters `UNKNOWN` when:
 
 The `PaymentResolver` runs every second. It claims due payments with `FOR UPDATE SKIP LOCKED` and sets their next check in the same short transaction. That is also the claim: if Settle dies mid-enquiry, the payment comes due again. No transaction is open while Settle waits for a bank.
 
-An answer goes through the same handler as a report the bank sends by itself, and carries the same message id. If both arrive, the second is a duplicate (M2).
+An answer goes through the same handler as a report the bank sends by itself, and carries the same message id. If both arrive, the second is a duplicate (M2). Ids are kept apart by bank. A second report under a used id is a duplicate only if it says the same about the same payment; otherwise it is kept as a conflict, because the bank may have meant another payment.
 
 `payment.next_check_at` drives all of this. A `CHECK` constraint requires it exactly while a payment is `ACCEPTED`, `ROUTED` or `UNKNOWN`, so the database rejects a payment that waits on another bank with nobody due to look at it.
 
 ## What operators see
 
 - `GET /ops/unresolved-payments?olderThanSeconds=60`: payments still in flight, oldest first, with the last delivery and enquiry outcome, the next check and a plain explanation.
-- `GET /ops/conflicting-reports`: reports that contradicted a final outcome (`ACSC` after a reversal, `RJCT` after clearing). They change nothing, are stored with outcome `CONFLICT`, and need a person. A review can be recorded against each.
+- `GET /ops/conflicting-reports`: reports that contradicted a final outcome (`ACSC` after a reversal, `RJCT` after clearing). Also reports whose id the bank had used for other content, and reports whose two references name different payments. They change nothing, are stored with outcome `CONFLICT`, and need a person. A review can be recorded against each.
 
 Instructions Settle gave up on, and the actions operators can take, are in [outbox.md](outbox.md#what-operators-can-do).
 

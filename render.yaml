@@ -34,6 +34,9 @@ services:
       - key: SETTLE_SECURITY_ENABLED
         value: "true"
       # Asked for when the Blueprint is created; never stored in the repository.
+      # Render's proxy passes the caller's address on. Without this, failed logins from anywhere count together.
+      - key: SERVER_FORWARD_HEADERS_STRATEGY
+        value: native
       - key: SETTLE_OPERATOR_USERNAME
         sync: false
       - key: SETTLE_OPERATOR_PASSWORD

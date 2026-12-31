@@ -4,7 +4,9 @@ import dev.settle.core.faults.FaultPoints;
 import dev.settle.messages.CreditTransferInstruction;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -25,18 +27,16 @@ public class PaymentSwitch {
 
     private final ParticipantRegistry participants;
     private final InstructionLog instructions;
-    private final InboundMessageLog inbound;
     private final ParticipantClient client;
     private final JsonMapper json;
     private final SwitchProperties properties;
     private final FaultPoints faults;
 
     public PaymentSwitch(ParticipantRegistry participants, InstructionLog instructions,
-                         InboundMessageLog inbound, ParticipantClient client, JsonMapper json,
+                         ParticipantClient client, JsonMapper json,
                          SwitchProperties properties, FaultPoints faults) {
         this.participants = participants;
         this.instructions = instructions;
-        this.inbound = inbound;
         this.client = client;
         this.json = json;
         this.properties = properties;
@@ -108,22 +108,11 @@ public class PaymentSwitch {
 
     /** Whether the bank has ever shown that it has the payment's instruction: by acknowledging it or reporting on it. */
     public boolean wasReceived(UUID paymentId) {
-        return deliveryOf(paymentId).filter(outcome -> outcome == DeliveryResult.Outcome.DELIVERED).isPresent()
-                || inbound.anyAbout(paymentId);
+        return contacts(List.of(paymentId)).get(paymentId).received();
     }
 
-    /** DELIVERED if any attempt was, otherwise the outcome of the latest one; empty if none was made. */
-    public Optional<DeliveryResult.Outcome> deliveryOf(UUID paymentId) {
-        return instructions.forPayment(paymentId).flatMap(stored -> {
-            var attempts = instructions.attempts(stored.messageId());
-            return attempts.stream().filter(DeliveryResult::delivered).findFirst()
-                    .or(() -> attempts.isEmpty() ? Optional.empty() : Optional.of(attempts.getLast()))
-                    .map(DeliveryResult::outcome);
-        });
-    }
-
-    public Optional<EnquiryResult.Outcome> lastEnquiryAbout(UUID paymentId) {
-        return instructions.forPayment(paymentId).map(stored -> instructions.enquiries(stored.messageId()))
-                .filter(outcomes -> !outcomes.isEmpty()).map(List::getLast);
+    /** What has passed between Settle and the bank about each of these payments. */
+    public Map<UUID, Contact> contacts(Collection<UUID> paymentIds) {
+        return instructions.contacts(paymentIds);
     }
 }

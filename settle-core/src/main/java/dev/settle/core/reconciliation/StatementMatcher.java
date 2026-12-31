@@ -69,8 +69,11 @@ final class StatementMatcher {
     /**
      * @param cycleId the settled cycle the statement is for
      * @param payments every payment in the cycle, and any other payment a line could refer to
+     * @param refusedBefore earlier cycles whose statement was refused; a missing line may be on one of them
      */
-    static List<Finding> match(long cycleId, List<Line> lines, Collection<Known> payments) {
+    static List<Finding> match(long cycleId, List<Line> lines, Collection<Known> payments, List<Long> refusedBefore) {
+        String missing = "cleared in this cycle, but on no statement from the bank" + (refusedBefore.isEmpty() ? ""
+                : "; its line may be on the statement for settlement cycle " + refusedBefore.getLast() + ", which is not usable yet");
         Map<String, Known> byMessageId = new HashMap<>();
         Map<String, Known> byEndToEndId = new HashMap<>();
         Set<UUID> listed = new HashSet<>();
@@ -108,8 +111,7 @@ final class StatementMatcher {
                 findings.add(new Finding(Result.MATCHED, payment.waiting().lineId(), payment.paymentId(), payment.waiting().rule(),
                         "listed on an earlier statement, before Settle knew the outcome"));
             } else if (!listed.contains(payment.paymentId())) {
-                findings.add(new Finding(Result.MISSING_FROM_STATEMENT, null, payment.paymentId(), null,
-                        "cleared in this cycle, but on no statement from the bank"));
+                findings.add(new Finding(Result.MISSING_FROM_STATEMENT, null, payment.paymentId(), null, missing));
             }
         }
         return findings;

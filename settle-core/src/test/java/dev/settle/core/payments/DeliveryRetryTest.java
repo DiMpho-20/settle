@@ -275,6 +275,34 @@ class DeliveryRetryTest {
         assertThat(state(payment)).isEqualTo(PaymentState.CLEARED);
     }
 
+    /** R-16. Two reports can share an id, so a review has to say which one it is about. */
+    @Test
+    void aReviewOfAnIdThatWasUsedTwiceNamesTheReport() {
+        Payment first = failedOnce();
+        Payment second = failedOnce();
+        report(first, TransactionStatus.ACSC);
+        String shared = "RPT-" + UUID.randomUUID();
+        report(first, TransactionStatus.RJCT, shared);
+        String instruction = instructions.forPayment(second.id()).orElseThrow().messageId().toString();
+        assertThat(reports.handle(bank.code(), new PaymentStatusReport(shared, Instant.now(), instruction, second.id().toString(),
+                TransactionStatus.ACSC, null, null), "{\"other\":true}").result()).isEqualTo(StatusReportHandler.Result.CONFLICT);
+
+        assertThatThrownBy(() -> repairs.reviewConflict(shared, BY)).isInstanceOf(RepairNotAllowedException.class)
+                .hasMessageContaining("reportId");
+        List<Long> ids = repairs.conflicts(100).stream().filter(c -> c.report().messageId().equals(shared))
+                .map(c -> c.report().id()).toList();
+        assertThat(ids).hasSize(2);
+        for (long id : ids) {
+            repairs.reviewConflict(shared, id, BY);
+        }
+
+        assertThat(repairs.conflicts(100)).filteredOn(c -> c.report().messageId().equals(shared))
+                .hasSize(2).allSatisfy(c -> assertThat(c.review()).isNotNull());
+        assertThat(repairs.actionsOn(first.id())).hasSize(1);
+        assertThat(repairs.actionsOn(second.id())).hasSize(1);
+        assertThat(repairs.reviewConflict("RPT-other", ids.getFirst(), BY)).as("the two have to agree").isEmpty();
+    }
+
     @Test
     void theDatabaseRefusesAnAcceptedPaymentWithoutAnEvent() {
         UUID id = UUID.randomUUID();

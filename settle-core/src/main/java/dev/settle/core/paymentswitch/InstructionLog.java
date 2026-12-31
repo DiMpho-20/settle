@@ -2,7 +2,10 @@ package dev.settle.core.paymentswitch;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.RowMapper;
@@ -85,6 +88,32 @@ public class InstructionLog {
                 .params(result.messageId(), Timestamp.from(askedAt), result.outcome().name(), result.httpStatus(),
                         Math.toIntExact(Math.min(result.durationMs(), Integer.MAX_VALUE)), result.detail())
                 .update();
+    }
+
+    /** The contact about each of these payments, in one query however many there are. */
+    Map<UUID, Contact> contacts(Collection<UUID> paymentIds) {
+        Map<UUID, Contact> contacts = new HashMap<>();
+        jdbc.sql("""
+                        SELECT p.id, i.expires_at, delivery.outcome AS delivery, enquiry.outcome AS enquiry,
+                               EXISTS (SELECT 1 FROM inbound_message m WHERE m.payment_id = p.id) AS reported
+                          FROM unnest(:ids) AS p (id)
+                          LEFT JOIN payment_instruction i ON i.payment_id = p.id
+                          LEFT JOIN LATERAL (
+                               SELECT outcome FROM payment_attempt WHERE message_id = i.message_id AND kind = 'INSTRUCTION'
+                                ORDER BY outcome = 'DELIVERED' DESC, id DESC LIMIT 1) delivery ON true
+                          LEFT JOIN LATERAL (
+                               SELECT outcome FROM payment_attempt WHERE message_id = i.message_id AND kind = 'ENQUIRY'
+                                ORDER BY id DESC LIMIT 1) enquiry ON true
+                        """)
+                .param("ids", paymentIds.toArray(UUID[]::new))
+                .query(rs -> {
+                    var delivery = rs.getString("delivery") == null ? null : DeliveryResult.Outcome.valueOf(rs.getString("delivery"));
+                    contacts.put(rs.getObject("id", UUID.class), new Contact(
+                            rs.getTimestamp("expires_at") == null ? null : rs.getTimestamp("expires_at").toInstant(),
+                            delivery == DeliveryResult.Outcome.DELIVERED || rs.getBoolean("reported"), delivery,
+                            rs.getString("enquiry") == null ? null : EnquiryResult.Outcome.valueOf(rs.getString("enquiry"))));
+                });
+        return contacts;
     }
 
     /** Outcomes of every status enquiry about the instruction, oldest first. */

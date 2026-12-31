@@ -37,6 +37,7 @@ Errors are RFC 9457 problem details, with content type `application/problem+json
 | `request-too-large` | `413` | The body is larger than 64 KB (`settle.http.max-request-size`) |
 | `not-found` | `404` | No such payment, account, bank, event or report |
 | `idempotency-request-in-progress` | `409` | The first request with this key is still running. Try again after `Retry-After` seconds |
+| `too-many-failed-logins` | `429` | Five logins from this address failed. `Retry-After` says for how many seconds further ones are refused |
 | `repair-not-allowed` | `409` | The operator action would be unsafe or pointless. Nothing changed |
 | `invalid-payment` | `422` | The request is well formed but cannot be accepted |
 | `idempotency-key-reused` | `422` | The key was used before with a different request |
@@ -182,7 +183,7 @@ Every `POST` here needs:
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `operator` | string | Yes | Who is acting, at most 100 characters |
+| `operator` | string | Without a login | Who is acting, at most 100 characters. With a login it is the name that signed in: leave it out, or send the same name. Another name answers `400` |
 | `reason` | string | Yes | Why, at most 500 characters |
 
 Leaving one out answers `422`.
@@ -267,13 +268,15 @@ Queues the instruction again. Returns its `eventId` and `status`.
 
 ### `GET /ops/conflicting-reports`
 
-Reports that contradicted a payment's final outcome, newest first. `reviewedBy` and `review` are `null` until someone deals with it.
+Reports Settle did not use because they cannot be right as they are, newest first. `kind` is `OUTCOME` (it contradicts the final outcome), `REUSED_ID` (the bank used this id before for something else) or `TWO_PAYMENTS` (its two references name different payments). `reviewedBy` and `review` are `null` until someone deals with it.
 
 **Response `200`:**
 
 ```json
 [
   {
+    "reportId": 118,
+    "kind": "OUTCOME",
     "messageId": "RPT-a5012177-dc64-4e61-bb5c-5ab967d58cb6",
     "paymentId": "48df6aa6-e462-4d70-a8a0-49eaa957e56f",
     "bankCode": "SIMA",
@@ -290,7 +293,9 @@ Reports that contradicted a payment's final outcome, newest first. `reviewedBy` 
 
 Records that someone has dealt with the report. It moves no money. Returns the recorded action.
 
-**Errors:** `404`, `409` (already reviewed)
+Different banks can use the same message id, and a reused id gives several reports. Then `?reportId=` says which one is meant.
+
+**Errors:** `404`, `409` (already reviewed, or several reports have this id and `reportId` is missing)
 
 ---
 
@@ -409,7 +414,7 @@ Statements that a bank sent and Settle could not use, at most 100. Only those wi
 | `reason` | Why the latest one was refused |
 | `answerStart`, `answerLength` | The beginning of the latest answer and its length in characters; `null` if it was too large |
 | `times`, `firstRefusedAt`, `lastRefusedAt` | How often, and since when |
-| `laterWaiting` | Later cycles of the same currency that wait for this statement |
+| `laterWaiting` | Later cycles of the same currency that have no usable statement either. They do not wait for this one |
 | `resolvedAt` | When a usable statement arrived |
 
 ---

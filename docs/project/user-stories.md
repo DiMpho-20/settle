@@ -1,0 +1,225 @@
+# User Stories
+
+What Settle does, told from the side of the people and systems that use it. Every acceptance test is checked by an automated test that runs in CI. **Pass** means that it is green, and links to it.
+
+The stories were written after the features, to describe them. Work was planned with the [roadmap](../design/roadmap.md) and GitHub Issues.
+
+## Sprints 1 and 2: Ledger and Payments API
+
+### US01 – Make a Payment Between Two Customers
+
+**User Story:** As an API client, I want to pay another customer of the same bank, so that the money moves at once and both balances are right.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | Both accounts are open and the payer has enough money | I submit a payment | It is `COMPLETED`, and one balanced ledger entry moves the money | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/payments/PaymentServiceTest.java 'PaymentServiceTest.onUsTransferCompletesAndPostsOneBalancedEntry') |
+| 2 | The payer does not have enough money | I submit a payment | It is `REJECTED` and no money moves | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/payments/PaymentServiceTest.java 'PaymentServiceTest.insufficientFundsRejectsThePaymentWithNoLedgerEffect') |
+| 3 | An account does not exist | I submit a payment | I get an error that names the problem | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/PaymentApiTest.java 'PaymentApiTest.unknownAccountIs422ProblemDetails') |
+| 4 | I send an amount as a number instead of text | I submit a payment | The request is refused, so no amount is ever rounded | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/StrictInputTest.java 'StrictInputTest.anAmountThatIsNotAStringIsRefused') |
+
+---
+
+### US02 – Retry a Request Safely
+
+**User Story:** As an API client, I want to repeat a request when I am not sure that it arrived, so that a retry never pays twice.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | I submitted a payment | I send the same request with the same key | I get the original response and money moves once | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/IdempotencyApiTest.java 'IdempotencyApiTest.retryWithSameKeyAndBodyReturnsTheOriginalResponseAndMovesMoneyOnce') |
+| 2 | I used a key before | I send a different payment with it | It is refused and nothing is processed | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/IdempotencyApiTest.java 'IdempotencyApiTest.sameKeyWithDifferentBodyIsRejectedAndProcessesNothing') |
+| 3 | I send the same request many times at the same moment | They are processed | One payment exists and every answer is the same | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/ConcurrentDuplicateRequestTest.java 'ConcurrentDuplicateRequestTest.simultaneousDuplicatesCreateOnePaymentAndAllGetTheSameResponse') |
+| 4 | I leave out the key | I submit a payment | The request is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/PaymentApiTest.java 'PaymentApiTest.missingIdempotencyKeyIs400') |
+
+---
+
+### US03 – Trust a Busy Account
+
+**User Story:** As a customer, I want my balance to stay right when many payments use my account at once, so that I am never charged wrongly or overdrawn.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | Many payments use one account at once | They are processed | No update is lost | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/concurrency/HotAccountConcurrencyTest.java 'HotAccountConcurrencyTest.settleLosesNoUpdatesOnAHotAccount') |
+| 2 | They add up to more than the balance | They are processed | The account never goes below its limit | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/concurrency/HotAccountConcurrencyTest.java 'HotAccountConcurrencyTest.settleNeverOverdrawsUnderContention') |
+| 3 | Two accounts pay each other at the same time | The payments are processed | They do not block each other for good, and no money is lost | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/concurrency/OppositeDirectionConcurrencyTest.java 'OppositeDirectionConcurrencyTest.transfersBothWaysBetweenTwoAccountsDoNotDeadlockOrLoseMoney') |
+
+---
+
+### US04 – Keep an Unchangeable History
+
+**User Story:** As an auditor, I want every movement of money to stay on record, so that any balance can be proven from its history.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | An entry is committed | Someone tries to change or delete it | The database refuses, even for the owner of the tables | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/ledger/AppendOnlyLedgerTest.java 'AppendOnlyLedgerTest.evenTheOwnerIsBlockedByTriggers') |
+| 2 | An entry does not add up to zero | It is committed | The database refuses it | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/ledger/BalancedEntryConstraintTest.java 'BalancedEntryConstraintTest.unbalancedEntryIsRejectedAtCommit') |
+| 3 | Many random entries were posted | I add up the postings of an account | The result equals the stored balance | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/ledger/CachedBalancePropertyTest.java 'CachedBalancePropertyTest.randomBalancedEntriesKeepCachedBalancesProvable') |
+
+---
+
+## Sprint 3: Payments to Other Banks
+
+### US05 – Pay Someone at Another Bank
+
+**User Story:** As an API client, I want to pay an account at another bank, so that customers can pay people who do not bank here.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | The account exists at the other bank | I submit a payment | The bank is credited and the payment is `CLEARED` | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/EndToEndTest.java 'EndToEndTest.paymentToAnExistingAccountClearsEndToEnd') |
+| 2 | The account does not exist there | I submit a payment | The bank rejects it and the payer is refunded | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/EndToEndTest.java 'EndToEndTest.paymentToAnUnknownAccountIsReversedEndToEnd') |
+| 3 | The bank sends the same report several times | The reports arrive | The payment changes once | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/payments/StatusReportTest.java 'StatusReportTest.redeliveredReportHasNoSecondEffect') |
+
+---
+
+## Sprints 4 and 5: Failure Handling and Reliable Messaging
+
+### US06 – Never Guess After a Timeout
+
+**User Story:** As a customer, I want my payment not to be refunded or repeated on a guess, so that money is not paid twice when a bank goes silent.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | The other bank does not answer | Time passes | The payment stays `UNKNOWN` and is not refunded | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/payments/UnknownOutcomeTest.java 'UnknownOutcomeTest.noAnswerNeverReversesHoweverLongItLasts') |
+| 2 | The bank did pay, but its answer was lost | Settle asks what happened | The payment is cleared | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/payments/UnknownOutcomeTest.java 'UnknownOutcomeTest.enquiryThatFindsTheCreditClearsThePayment') |
+| 3 | The bank never received the instruction | The instruction can no longer arrive | The payer is refunded | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/payments/UnknownOutcomeTest.java 'UnknownOutcomeTest.notReceivedReversesOnlyAfterTheInstructionCanNoLongerArrive') |
+| 4 | The bank crashes after paying | It is back | The payment is found to have been paid once | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/FailureScenariosTest.java 'FailureScenariosTest.bankThatCrashesAfterCreditingIsFoundToHavePaidOnceItIsBack') |
+
+---
+
+### US07 – Lose Nothing in a Crash
+
+**User Story:** As an operator, I want accepted payments to survive a crash of Settle, so that no customer has to submit them again.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | Settle crashes right after accepting a payment | It runs again | The instruction is sent | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/payments/CrashBetweenStepsTest.java 'CrashBetweenStepsTest.crashRightAfterTheCommitIsMadeUpForByTheRelay') |
+| 2 | Settle crashes after the bank answered | The instruction is sent again | It has the same id, so the bank pays once | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/payments/CrashBetweenStepsTest.java 'CrashBetweenStepsTest.crashAfterTheBankAnsweredSendsAgainUnderTheSameMessageId') |
+| 3 | A bank keeps failing | Settle gives up | The instruction is listed for an operator | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/payments/DeliveryRetryTest.java 'DeliveryRetryTest.aBankThatKeepsFailingEndsInADeadLetterBeforeExpiry') |
+
+---
+
+### US08 – Repair a Stuck Payment
+
+**User Story:** As an operator, I want to decide a payment that Settle cannot resolve, so that it does not stay open forever.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | A payment has been unresolved for some time | I open the list | I see it | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/OperationsApiTest.java 'OperationsApiTest.listsAnUnresolvedPaymentOnceItIsOldEnough') |
+| 2 | The instruction can still arrive | I try to refund the payment | The refund is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/payments/DeliveryRetryTest.java 'DeliveryRetryTest.anOperatorCannotRefundWhileTheInstructionCanStillArrive') |
+| 3 | I leave out my name or a reason | I try to repair a payment | The repair is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/OperationsApiTest.java 'OperationsApiTest.repairNeedsANameAndAReasonAndASafeMoment') |
+| 4 | I repaired a payment | Someone tries to change the record of it | The database refuses | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/payments/DeliveryRetryTest.java 'DeliveryRetryTest.operatorActionsCannotBeRewritten') |
+
+---
+
+### US09 – See and Break Things in the Console
+
+**User Story:** As an operator, I want a page that shows a payment's whole story and lets me make the bank fail, so that I can see how each failure ends.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | A payment was made | I open its history | Every step is shown in order | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/ConsoleApiTest.java 'ConsoleApiTest.historyTellsTheWholeStoryInOrder') |
+| 2 | The bank contradicted itself | I open the desk | The conflict stays open until someone reviews it | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/ConsoleApiTest.java 'ConsoleApiTest.anUnreviewedConflictIsOpenUntilSomeoneReviewsIt') |
+| 3 | I choose a failure in the lab | I make a payment | The bank fails that way until I set it back to normal | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/ConsoleApiTest.java 'ConsoleApiTest.labScenarioLosesTheAnswerUntilTheBankIsNormalAgain') |
+
+---
+
+## Sprints 6 and 7: Proof, Settlement and Reconciliation
+
+### US10 – Check the Books on Demand
+
+**User Story:** As an auditor, I want to check every accounting rule on a running system, so that I do not have to take its word for it.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | The database is healthy | I run the check | It passes | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/invariants/InvariantCheckCommandTest.java 'InvariantCheckCommandTest.aHealthyDatabasePasses') |
+| 2 | A stored balance is wrong | I run the check | It is reported | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/invariants/InvariantCheckerTest.java 'InvariantCheckerTest.detectsStaleCachedBalance') |
+| 3 | Both programs are killed at random while clients pay | The faults stop | Nothing was lost or paid twice | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/chaos/ChaosTest.java 'ChaosTest.nothingIsLostOrPaidTwice') |
+
+---
+
+### US11 – Settle with Other Banks Daily
+
+**User Story:** As a bank, I want to receive one total for all payments of a day, so that we settle once instead of for every payment.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | Payments cleared before the cut-off | The cycle settles | One entry pays every bank its total | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/settlement/SettlementTest.java 'SettlementTest.oneEntryPaysEveryBankItsNetPosition') |
+| 2 | A payment clears exactly at the cut-off | The cycle settles | It belongs to the next cycle | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/settlement/SettlementTest.java 'SettlementTest.theCutOffDecidesTheCycleToTheInstant') |
+| 3 | A cycle is already settled | Settlement runs again | Nothing is posted | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/settlement/SettlementTest.java 'SettlementTest.settlingAgainPostsNothing') |
+
+---
+
+### US12 – Compare the Bank's Statement
+
+**User Story:** As an operator, I want every line of a bank's statement compared with our records, so that differences are found and explained.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | The statement agrees | It is compared | Every payment matches and nothing is raised | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/reconciliation/ReconciliationTest.java 'ReconciliationTest.aStatementThatAgreesMatchesEveryPaymentAndRaisesNothing') |
+| 2 | The statement has a missing, extra or altered line | It is compared | Each difference is raised with its reason | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/reconciliation/ReconciliationTest.java 'ReconciliationTest.everyMismatchIsRaisedWithItsReason') |
+| 3 | A difference is open | I close it with a name and a reason | It is closed once and the decision is kept | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/reconciliation/ReconciliationTest.java 'ReconciliationTest.anExceptionIsResolvedOnceByAPersonWithAReason') |
+
+---
+
+## Sprints 8 and 9: Observability and Hardening
+
+### US13 – Follow One Payment Through the Logs
+
+**User Story:** As an operator, I want one id that finds everything about a payment, so that I can explain what happened to it.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | A payment goes to another bank and back | I search for its id | Its log lines and its trace belong together, here and at the bank | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/observability/TraceabilityTest.java 'TraceabilityTest.oneTraceAndOneCorrelationIdFollowThePaymentToTheBankAndBack') |
+| 2 | Settle crashed during the payment | Another process finishes it | It stays in the same trace | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/observability/TraceabilityTest.java 'TraceabilityTest.workTakenOverAfterACrashStaysInTheTraceOfTheSubmission') |
+
+---
+
+### US14 – Keep Working When One Part Hangs
+
+**User Story:** As a customer, I want my payment to go through when another bank or account is stuck, so that one problem does not stop everybody.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | Every call to a bank hangs | The cut-off passes | The cycle still settles | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/StalledBankTest.java 'StalledBankTest.cyclesSettleWhileEveryCallToTheBankIsStuck') |
+| 2 | One customer's account is locked | Others pay | Only that customer's payments wait | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/LockContentionTest.java 'LockContentionTest.aLockedCustomerAccountHoldsUpOnlyItsOwnPayments') |
+| 3 | A request is too large | It arrives | It is refused without being read | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/RequestLimitsTest.java 'RequestLimitsTest.aBodyThatSaysItIsTooLargeIsRefusedUnread') |
+
+---
+
+### US15 – Keep Strangers Out
+
+**User Story:** As an operator, I want a login when Settle runs online, so that only I can see payments and repair them.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | I am not signed in | I open the console | I am sent to the sign-in page | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/security/OperatorLoginTest.java 'OperatorLoginTest.aBrowserIsSentToSignInAndTheConsoleGetsA401') |
+| 2 | A caller does not have the bank's token | It sends a report | The report is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/security/OperatorLoginTest.java 'OperatorLoginTest.statusReportsNeedTheParticipantToken') |

@@ -23,7 +23,9 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 | Chaos / fault injection | Crashes between steps, killed simulator processes, dropped DB connections, network latency and partitions | Fault points, real processes, a proxy that breaks connections | Two short runs on every push; ten longer ones nightly |
 | Reconciliation | Statements with missing, extra, duplicated and mismatched lines | Generated statements | Every push |
 | Regression | A test for every bug found, next to the tests of the same feature | JUnit | Every push |
-| Compose stack | The images build, the stack starts, `scripts/demo.sh` gets the expected results and the invariant checker finds nothing | Docker Compose | Every push |
+| Browser | The console as a person uses it: login, failure lab, repairs, settlement, phone width | Playwright with an installed Chrome (`-Pbrowser`) | Every push |
+| Safeguards | Each listed protection is taken out of a copy of the code, and a test has to fail | `scripts/check-safeguards.py` | Nightly |
+| Compose stack | The images build, the stack starts, `scripts/demo.sh` gets the expected results, the invariant checker finds nothing, and a backup is restored and used | Docker Compose | Every push |
 | Dependencies | Published vulnerabilities in libraries and images | OSV-Scanner ([scope and results](dependency-security.md)) | Weekly, and when a dependency changes |
 | Load | Throughput and latency percentiles under concurrent load | k6 ([method and results](../design/load-testing.md)) | On demand; results published with hardware |
 
@@ -77,7 +79,9 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Crash while settling or reconciling | Rolled back; the next run does it once | S2, V3 |
 | Statement missing a line, or with an extra, repeated or altered one | Exception raised with rule and reason; ledger unchanged | V3 |
 | Bank and Settle book a payment in different cycles | Matched, or explained by the next statement | V3 |
-| Statement that does not add up, covers the wrong period, is too large or reuses an id | Refused whole, shown to operators and asked for again | V3 |
+| Statement that does not add up, covers the wrong period, is too large or reuses an id | Refused whole, shown to operators and asked for again; later ones are still compared | V3 |
+| Status report under a used id, with other content | Nothing changes; a person sees it | M2 |
+| Database restored from a backup | Every row, permission and trigger is there and the books are correct | L1–S3 |
 | Attempt to update or delete a posting, or to add one to a committed entry | Rejected by the database | L3 |
 | Clearing and reversing one payment, one after the other or at once | The second is rejected by the database | P1 |
 | Upgrading a database that is in use | History unchanged; stops by name at a payment that breaks a new rule | L3, P1, P2 |
@@ -96,7 +100,7 @@ Maintained here as tests are written. Every row must link at least one test befo
 | L4, L6 under concurrency | `HotAccountConcurrencyTest` (naive implementation fails), `OppositeDirectionConcurrencyTest`, `TransactionRunnerTest` |
 | P1 | `PaymentServiceTest` (one entry per payment and type, enforced by a unique index), `ClearedOrReversedConstraintTest`, `IdempotencyApiTest`, `StatusReportTest` (redelivered and concurrent duplicate reports), `InvariantCheckerTest`; checker runs after every integration test |
 | P2 | `IdempotencyApiTest`, `ConcurrentDuplicateRequestTest`, `LockContentionTest` (payments turned away while a row is locked are made once when repeated), `SubmitPaymentTest` (random text never gives two requests one fingerprint) |
-| P3 | `PaymentStateTest`, `MessageOrderPropertyTest` (random event orders against a model), `InvariantCheckerTest` (illegal, missing and inconsistent transitions); checker runs after every integration test |
+| P3 | `PaymentRowProtectionTest` (the database refuses the same transitions), `PaymentStateTest`, `MessageOrderPropertyTest` (random event orders against a model), `InvariantCheckerTest` (illegal, missing and inconsistent transitions); checker runs after every integration test |
 | P4 | `StatusReportTest`, `EndToEndTest` (settle-core and the simulator over HTTP), `InvariantCheckerTest` (state vs entries, entry amounts and accounts, money in transit, orphan entries); checker runs after every integration test |
 | P5 | `UnknownOutcomeTest`, `PaymentLifecyclePropertyTest`, `MessageOrderPropertyTest`, `FailureScenariosTest`, `DeliveryRetryTest` (operator decisions), `InvariantCheckerTest`; checker runs after every integration test |
 | M2 | `StatusReportTest` (each inbound report applied at most once, by message id), `CrashBetweenStepsTest`, `InvariantCheckerTest`, `SimulatedBankHttpTest` (participant side) |

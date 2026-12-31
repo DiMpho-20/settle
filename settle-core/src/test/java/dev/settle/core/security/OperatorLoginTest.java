@@ -3,6 +3,7 @@ package dev.settle.core.security;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.settle.core.support.IntegrationTest;
+import dev.settle.core.support.MutableClock;
 import java.net.CookieManager;
 import java.net.HttpCookie;
 import java.net.URI;
@@ -11,11 +12,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 
 /** Settle as deployed: an operator login in front of everything, a token for participant banks. */
@@ -32,6 +38,12 @@ class OperatorLoginTest {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    MutableClock clock;
+
+    @Autowired
+    JdbcClient jdbc;
 
     CookieManager cookies;
     HttpClient browser;
@@ -120,15 +132,86 @@ class OperatorLoginTest {
         assertThat(accepted.body()).contains("UNMATCHED");
     }
 
+    /** R-17. The record of who did something must not be whatever the caller typed. */
+    @Test
+    void whoActedIsTakenFromTheLogin() throws Exception {
+        long difference = openDifference();
+        String path = "/ops/reconciliation-exceptions/" + difference + "/resolution";
+
+        HttpResponse<String> asSomeoneElse = postAsOperator(path, "{\"operator\":\"thandi\",\"reason\":\"called\"}");
+        assertThat(asSomeoneElse.statusCode()).isEqualTo(400);
+        assertThat(asSomeoneElse.body()).contains("operator is taken from the login");
+
+        HttpResponse<String> done = postAsOperator(path, "{\"reason\":\"called\"}");
+        assertThat(done.statusCode()).as(done.body()).isEqualTo(200);
+        assertThat(done.body()).contains("\"resolvedBy\":\"operator\"");
+        assertThat(jdbc.sql("SELECT operator FROM reconciliation_resolution WHERE item_id = ?").param(difference)
+                .query(String.class).single()).isEqualTo("operator");
+    }
+
+    /** R-17. Thirty guesses in two seconds, and then the right one, used to work. */
+    @Test
+    void guessingIsSlowedDownAndTheRightPasswordWorksAgainAfterThePause() throws Exception {
+        for (int i = 0; i < LoginThrottle.FREE_ATTEMPTS; i++) {
+            assertThat(basic("guess " + i).statusCode()).isEqualTo(401);
+        }
+        HttpResponse<String> refused = basic("correct horse battery");
+        assertThat(refused.statusCode()).as("not even looked at").isEqualTo(429);
+        assertThat(refused.headers().firstValue("Retry-After")).hasValue("1");
+        assertThat(refused.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
+        assertThat(attemptToSignIn("correct horse battery").statusCode()).as("the form as well").isEqualTo(429);
+        assertThat(get("/actuator/health").statusCode()).as("nothing else is refused").isEqualTo(200);
+
+        clock.advance(Duration.ofSeconds(2));
+        assertThat(basic("correct horse battery").statusCode()).isEqualTo(200);
+        assertThat(basic("guess").statusCode()).as("counted from the start again").isEqualTo(401);
+        assertThat(basic("correct horse battery").statusCode()).isEqualTo(200);
+    }
+
+    @AfterEach
+    void resetClock() {
+        clock.reset();
+    }
+
+    private HttpResponse<String> basic(String password) throws Exception {
+        String login = Base64.getEncoder().encodeToString(("operator:" + password).getBytes(StandardCharsets.UTF_8));
+        return send(request("/ops/dead-letters").header("Authorization", "Basic " + login).GET());
+    }
+
+    private HttpResponse<String> postAsOperator(String path, String body) throws Exception {
+        return send(request(path).header("Authorization", BASIC).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)));
+    }
+
+    /** A line about an unknown payment on the statement of a cycle in which nothing cleared. */
+    private long openDifference() {
+        return jdbc.sql("""
+                WITH bank AS (INSERT INTO participant (code, name, base_url) VALUES (:bank, 'Bank', 'http://localhost:1') RETURNING code),
+                     cycle AS (INSERT INTO settlement_cycle (currency, business_date, opens_at, closes_at, status, settled_at)
+                               VALUES ('XTS', DATE '2020-01-01', TIMESTAMPTZ '2020-01-01 00:00Z', TIMESTAMPTZ '2020-01-02 00:00Z', 'SETTLED', now())
+                               RETURNING id),
+                     statement AS (INSERT INTO participant_statement (statement_id, participant_code, cycle_id, entry_count, total_amount, payload)
+                                   SELECT 'S-1', bank.code, cycle.id, 1, 100, '{}' FROM bank, cycle RETURNING id),
+                     line AS (INSERT INTO statement_line (statement_id, line_number, entry_reference, amount, booked_at)
+                              SELECT id, 1, 'E-1', 100, now() FROM statement RETURNING id, statement_id)
+                INSERT INTO reconciliation_item (statement_id, statement_line_id, result, reason)
+                SELECT statement_id, id, 'UNKNOWN_PAYMENT', 'x' FROM line RETURNING id
+                """).param("bank", "LOG" + ThreadLocalRandom.current().nextInt(1_000_000)).query(Long.class).single();
+    }
+
     private HttpResponse<String> signIn(String password) throws Exception {
+        HttpResponse<String> response = attemptToSignIn(password);
+        assertThat(response.statusCode()).isEqualTo(302);
+        return response;
+    }
+
+    private HttpResponse<String> attemptToSignIn(String password) throws Exception {
         get("/console/login.html"); // sets the XSRF-TOKEN cookie
         String form = "username=operator&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8);
-        HttpResponse<String> response = send(request("/login")
+        return send(request("/login")
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .header("X-XSRF-TOKEN", csrfCookie())
                 .POST(HttpRequest.BodyPublishers.ofString(form)));
-        assertThat(response.statusCode()).isEqualTo(302);
-        return response;
     }
 
     private HttpResponse<String> postReport(String body, String token) throws Exception {

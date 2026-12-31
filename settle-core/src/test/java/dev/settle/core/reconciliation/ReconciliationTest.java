@@ -425,6 +425,102 @@ class ReconciliationTest {
         assertThat(reconcile(second, List.of())).as("the later one is no longer held up").isTrue();
     }
 
+    /** R-15. One bad statement used to keep every later one of that bank and currency from being asked for. */
+    @Test
+    void aRefusedStatementDoesNotHoldUpLaterOnes() {
+        long first = settleWithoutPayments();
+        long second = settleWithoutPayments();
+        answer(first, "not json");
+        String next = json.writeValueAsString(statement(second, List.of()));
+        bank.answerStatements(() -> next);
+
+        assertThat(reconciliation.poll()).isPositive();
+
+        assertThat(reconciliation.statements(second)).hasSize(1);
+        assertThat(reconciliation.statements(first)).isEmpty();
+        assertThat(refusedHere()).singleElement().satisfies(refused -> assertThat(refused.laterWaiting()).isZero());
+    }
+
+    /** Often enough that a corrected statement is soon taken, and not every ten seconds for ever. */
+    @Test
+    void aRefusedStatementIsAskedForAgainLessAndLessOften() {
+        long cycle = settleWithoutPayments();
+        answer(cycle, "not json");
+        int asked = requests().size();
+
+        reconciliation.poll();
+        assertThat(requests()).as("refused a moment ago").hasSize(asked);
+
+        refusedAgo(cycle, 11, 1);
+        reconciliation.poll();
+        assertThat(requests()).as("10 seconds after the first refusal").hasSize(asked + 1);
+
+        refusedAgo(cycle, 11, 2);
+        reconciliation.poll();
+        assertThat(requests()).as("the second pause is longer").hasSize(asked + 1);
+
+        refusedAgo(cycle, 601, 1_000);
+        String good = json.writeValueAsString(statement(cycle, List.of()));
+        bank.answerStatements(() -> good);
+        reconciliation.poll();
+        assertThat(reconciliation.statements(cycle)).as("never longer than ten minutes").hasSize(1);
+        assertThat(refusedHere()).isEmpty();
+    }
+
+    /**
+     * Statements that arrive out of order lead to the same end as in order. The bank paid both late payments
+     * on the first day, and Settle learned of one of them on the second.
+     */
+    @Test
+    void aStatementThatIsCorrectedLateExplainsWhatTheLaterOneCouldNot() {
+        Payment inTime = payments.cleared(currency, bank, 100);
+        Payment late = payments.routed(currency, bank, 200);
+        book(inTime);
+        book(late);
+        long first = settle(inTime);
+        payments.report(late, bank, TransactionStatus.ACSC);
+        long second = payments.cycleOf(late);
+        clock.setTo(CUT_OFF.plus(Duration.ofDays(1)));
+        settlement.settle(second);
+        answer(first, "not json");
+
+        assertThat(reconcile(second, List.of())).isTrue();
+        assertThat(exceptions()).singleElement().satisfies(e -> {
+            assertThat(e.kind()).isEqualTo("MISSING_FROM_STATEMENT");
+            assertThat(e.reason()).contains("settlement cycle " + first).contains("not usable yet");
+        });
+
+        assertThat(reconcile(first, books)).isTrue();
+        assertThat(items(first)).containsExactlyInAnyOrder("MATCHED " + inTime.id(), "MATCHED " + late.id());
+        assertThat(exceptions()).as("explained by the first statement").isEmpty();
+    }
+
+    /** A payment that both statements list is a duplicate, whichever of them comes first. */
+    @Test
+    void aPaymentOnTwoStatementsIsADuplicateInEitherOrder() {
+        Payment payment = payments.cleared(currency, bank, 100);
+        book(payment);
+        long first = settle(payment);
+        long second = settleWithoutPayments();
+        answer(first, "not json");
+
+        reconcile(second, books);
+        reconcile(first, books);
+
+        assertThat(items(second)).containsExactly("MATCHED " + payment.id());
+        assertThat(items(first)).containsExactly("DUPLICATE_LINE " + payment.id());
+    }
+
+    /** The background run also asks for the cycles of other tests, whose currencies differ. */
+    private List<RefusedStatement> refusedHere() {
+        return refused(true).stream().filter(r -> r.currency().equals(currency.getCurrencyCode())).toList();
+    }
+
+    private void refusedAgo(long cycle, int seconds, int times) {
+        jdbc.sql("UPDATE refused_statement SET last_refused_at = now() - ? * interval '1 second', times = ? WHERE cycle_id = ?")
+                .params(seconds, times, cycle).update();
+    }
+
     @Test
     void aStatementOverTheSizeLimitIsRefusedWholeAndShown() {
         long cycle = settleWithoutPayments();
