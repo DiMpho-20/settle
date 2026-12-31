@@ -19,6 +19,7 @@ Settle is built in phases, and the phases are grouped into two-week sprints of a
 | 8 | Observability and load tests | [59](https://github.com/DiMpho-20/settle/pull/59) | 26 December 2026 |
 | 9 | Findings of the audit, then hardening | [60](https://github.com/DiMpho-20/settle/pull/60), [61](https://github.com/DiMpho-20/settle/pull/61), [64](https://github.com/DiMpho-20/settle/pull/64), [65](https://github.com/DiMpho-20/settle/pull/65) | 27 to 29 December 2026 |
 | 10 | Settlement in the console, documentation, licence and demo | [66](https://github.com/DiMpho-20/settle/pull/66) | 31 December 2026 |
+| 11 | Findings of the audit, backup and restore, browser tests | [67](https://github.com/DiMpho-20/settle/pull/67) | 31 December 2026 |
 
 The backlog is in GitHub Issues: one epic per phase, and tasks with acceptance criteria for the sprints broken down so far.
 

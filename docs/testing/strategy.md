@@ -18,14 +18,16 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 | Integration | Repositories, constraints and triggers, ledger posting, outbox writes, migrations | Testcontainers PostgreSQL | Every push |
 | API | HTTP contracts, idempotency headers, error responses | HTTP client against a running app | Every push |
 | Concurrency | Many threads posting to the same hot accounts; concurrent duplicate requests; deadlock and serialization-failure retries | `ExecutorService`, `CountDownLatch`, Testcontainers | Every push |
+| Several instances | Two real processes on one database: duplicates, competing payments, a kill in the middle, shared sessions (`TwoInstancesTest`, `SharedSessionTest`) | Real processes, one PostgreSQL | Every push |
+| Access | Every endpoint of the application as a stranger, a guest and the operator; what a guest's answers leave out (`OperatorLoginTest`, `GuestAccessTest`) | HTTP client, list of endpoints from the running application | Every push |
 | State machine / property | Random sequences of commands and participant responses (including duplicates and reordering) checked against a simple model | Seeded `Random`, checked against a model or an honest bank | Every push |
 | Contract | Message shapes exchanged with simulated banks | Every message is written and read back, and its field names are compared (`MessageContractTest`) | Every push |
 | Chaos / fault injection | Crashes between steps, killed simulator processes, dropped DB connections, network latency and partitions | Fault points, real processes, a proxy that breaks connections | Two short runs on every push; ten longer ones nightly |
 | Reconciliation | Statements with missing, extra, duplicated and mismatched lines | Generated statements | Every push |
 | Regression | A test for every bug found, next to the tests of the same feature | JUnit | Every push |
-| Browser | The console as a person uses it: login, failure lab, repairs, settlement, phone width | Playwright with an installed Chrome (`-Pbrowser`) | Every push |
+| Browser | The console as a person uses it: login, guest, failure lab, repairs, settlement, phone width | Playwright with an installed Chrome (`-Pbrowser`) | Every push |
 | Safeguards | Each listed protection is taken out of a copy of the code, and a test has to fail | `scripts/check-safeguards.py` | Nightly |
-| Compose stack | The images build, the stack starts, `scripts/demo.sh` gets the expected results, the invariant checker finds nothing, and a backup is restored and used | Docker Compose | Every push |
+| Compose stack | The images build, the stack starts, `scripts/demo.sh` gets the expected results, the invariant checker finds nothing, and a backup is restored and used, and two instances survive the kill of one | Docker Compose | Every push |
 | Dependencies | Published vulnerabilities in libraries and images | OSV-Scanner ([scope and results](dependency-security.md)) | Weekly, and when a dependency changes |
 | Load | Throughput and latency percentiles under concurrent load | k6 ([method and results](../design/load-testing.md)) | On demand; results published with hardware |
 
@@ -39,7 +41,7 @@ Business steps call named **fault points** (`FaultPoints`, for example `AFTER_AC
 
 ## Chaos runs
 
-Settle and the simulated bank run as separate processes while a seeded schedule kills them, breaks their connections and makes the bank misbehave under a steady stream of payments. Afterwards the invariants, what clients were told and what the bank credited must agree. Method, options and limits: [chaos-testing.md](../design/chaos-testing.md).
+Two Settles on one database and the simulated bank run as separate processes while a seeded schedule kills them, breaks their connections and makes the bank misbehave under a steady stream of payments. Afterwards the invariants, what clients were told and what the bank credited must agree. Method, options and limits: [chaos-testing.md](../design/chaos-testing.md).
 
 ## Required failure scenarios
 
@@ -57,6 +59,8 @@ Settle and the simulated bank run as separate processes while a seeded schedule 
 | Instruction lost, then resent | `UNKNOWN` → `CLEARED`; paid once | M1, P1, P5 |
 | Bank unreachable until the instruction expires | Dead letter; never sent after expiry | V2, P5 |
 | Several relays at once | Each event sent once | M1 |
+| Same request to two instances at once | One payment; both give the same answer | P1, P2 |
+| An instance is killed while both take payments | The other finishes its work; every payment settles once | M1, P1, V1 |
 | Bank sends its headers and part of its answer, then stalls | `TIMEOUT` and `UNKNOWN` within the request timeout; no refund, whatever the status said; the connection is closed | P5, V1, V2 |
 | Bank sends more than the size limit | `TOO_LARGE` and `UNKNOWN`; no refund, whatever the status said; the connection is closed | P5, V1 |
 | Many refunds to one locked customer | They fail within seconds and are made once later; other customers' payments go on | P1, P4 |

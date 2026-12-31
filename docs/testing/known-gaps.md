@@ -11,6 +11,8 @@ Weaknesses that were found and what became of them. **Resolved** means that the 
 | [Vulnerable dependencies](#vulnerable-dependencies) | P1 | Partially resolved |
 | [A bank that only answers with errors](#a-bank-that-only-answers-with-errors) | P3 | Still outstanding |
 | [Many locked customers at once](#many-locked-customers-at-once) | P3 | Still outstanding |
+| [Nothing is ever deleted](#nothing-is-ever-deleted) | P3, R-24 | Accepted on purpose |
+| [Upgrading without a stop](#upgrading-without-a-stop) | P3 | Still outstanding |
 | [Jobs that fail quickly](#jobs-that-fail-quickly) | P3 | Still outstanding |
 | [The keep-awake ping is not watched](#keep-awake-ping) | P3 | Still outstanding |
 
@@ -67,6 +69,14 @@ A bank that sends no statement at all for a period, only errors, still holds up 
 ### Many locked customers at once
 
 The limits work for each customer. If about eight or more different customers are locked at the same moment, their payments and refunds can still take all six places for money in transit for a short time, and others can get `503`. Repeating the request is safe. PostgreSQL ends a wait after seconds, so it needs somebody to hold many rows on purpose. A lower wait would turn ordinary queues into errors.
+
+### Nothing is ever deleted
+
+Payments, messages, attempts, outbox events and idempotency keys stay forever. Each is evidence of what was done and why, and a repeated request finds its answer however late it comes. The queries that run all the time read partial indexes that hold only unfinished work, so they do not slow down as finished rows add up. A real bank would archive after the years its law requires. Only sessions are removed, soon after they end.
+
+### Upgrading without a stop
+
+[Several instances](../operations/several-instances.md) make it possible to replace one while the other works. The migrations have not been tested with an older version still running, so an upgrade means a short stop.
 
 ### Jobs that fail quickly
 

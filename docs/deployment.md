@@ -32,6 +32,7 @@ The Blueprint sets `SETTLE_SECURITY_ENABLED=true`. With that on:
 - **Operator login.** Every Settle page and endpoint needs the operator login, except `/actuator/health` (with `/actuator/health/jobs`, which shows only job names and durations), the sign-in page and the participant callback. That covers the desk, the failure lab, the API, Swagger and the `/ops` repairs.
   - Browsers sign in with a form and get a session protected by a CSRF token.
   - Scripts use HTTP Basic, for example `SETTLE_USER=… SETTLE_PASSWORD=… SETTLE_URL=https://… ./scripts/demo.sh`.
+- **Guests, if wanted.** `SETTLE_GUEST_ENABLED=true` adds "Look around as a guest" to the sign-in page. A guest can change nothing and sees no names ([ADR-0016](adr/0016-guest-access.md)). The Blueprint leaves it off.
 - **Body limit.** Both applications refuse a request body larger than 64 KB with 413, counting it if its length is not declared.
 - **Slow guessing.** After five failed logins from one address, further ones are refused for a second, then for twice as long after each failure, up to a minute. Behind Render's proxy the address comes from the `X-Forwarded-For` header (`SERVER_FORWARD_HEADERS_STRATEGY=native`). This has not been tried on Render yet.
 - **Startup checks.** Settle refuses to start if the operator password is shorter than 12 characters or the shared token is missing.
@@ -84,6 +85,7 @@ To get an always-on demo whose bank is never on the public internet (about $20 a
 | `SETTLE_SIMA_URL` or `SETTLE_SIMA_HOSTPORT` | Settle | Where the simulated bank is |
 | `SETTLE_SECURITY_ENABLED` | Settle | Turns the login and the token check on (off by default) |
 | `SETTLE_OPERATOR_USERNAME`, `SETTLE_OPERATOR_PASSWORD` | Settle | The operator login |
+| `SETTLE_GUEST_ENABLED` | Settle | Lets visitors look around without an account (off by default) |
 | `SETTLE_PARTICIPANT_TOKEN` | both | Shared secret between Settle and the bank |
 | `SETTLE_SWITCH_KEEP_AWAKE_INTERVAL` | Settle | Ping participants this often while awake (off by default) |
 | `SETTLE_OUTBOX_MAXATTEMPTS`, `SETTLE_INSTRUCTION_LIFETIME`, `SETTLE_REPORT_DEADLINE` | Settle | Longer timings for a bank that may be asleep |
@@ -109,5 +111,5 @@ Results:
 
 ## Known limits of the deployed demo
 
-- **One operator login.** It has no roles. That is enough for a portfolio demo, but a real operator console would use single sign-on.
+- **One operator login.** Besides guests, who only look, there are no roles. That is enough for a portfolio demo, but a real operator console would use single sign-on.
 - **Slow first visit.** The first visit after a quiet spell waits about a minute while Settle wakes up.

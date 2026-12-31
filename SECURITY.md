@@ -18,6 +18,6 @@ Only the latest commit on `main` receives fixes.
 
 ## Known limits
 
-- There is one operator login, without roles. Failed sign-ins are slowed down by address, in memory, so a restart forgets them.
+- There is one operator login. Besides it there can be guests, who only look and see no names; they are off by default ([ADR-0016](docs/adr/0016-guest-access.md)). Failed sign-ins are slowed down by address, in the memory of each instance, so a restart forgets them.
 - Traffic is encrypted only if whatever runs in front of Settle does it, as the hosting described in the deployment guide does.
 - Open weaknesses are listed in [Known gaps](docs/testing/known-gaps.md).

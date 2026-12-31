@@ -7,6 +7,7 @@ This page documents every endpoint of Settle, and of the simulated bank it talks
 **Authentication:** off by default, for local use. When Settle is [deployed](../deployment.md#what-protects-the-public-deployment):
 
 - every endpoint needs the operator login, except the health check and the reports from other banks. Scripts send it with HTTP Basic;
+- a [guest](#post-loginguest), if guests are let in, may read what the console shows, without names. Everything else answers `403`;
 - a bank's report needs the `Settle-Participant-Token` header.
 
 Without them the answer is `401`, or the sign-in page for a browser.
@@ -481,8 +482,22 @@ One ledger entry. Each line has either a `debit` or a `credit`.
 Whether a login is required here, and who is signed in. Locally:
 
 ```json
-{ "loginRequired": false, "user": null }
+{ "loginRequired": false, "user": null, "guest": false }
 ```
+
+### `POST /login/guest`
+
+Starts a session as a guest ([what it may do](../adr/0016-guest-access.md)). It needs the CSRF token that the sign-in page sets, like every change made with a session.
+
+**Response `204`**, with a session cookie. The session ends after 15 minutes without a request.
+
+**Errors:** `403` without the CSRF token, `404` if guests are not let in, `429` with `Retry-After` while there are too many guests
+
+A guest may then send `GET` to `/session`, `/ops/desk`, `/ops/payments/{id}/history`, `/ops/ledger-entries/{id}`, `/ops/settlement-cycles`, `/ops/settlement-cycles/{id}`, `/ops/reconciliation-exceptions` and `/ops/refused-statements`. Customers appear as `A customer`, operators as `an operator`, and reasons, details and texts from banks are `null`.
+
+### `GET /login/options`
+
+What the sign-in page offers. Needs no login: `{ "guest": true }`
 
 ### `GET /ops/invariants`
 

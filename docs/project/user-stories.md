@@ -223,3 +223,31 @@ The stories were written after the features, to describe them. Work was planned 
 |---|---|---|---|---|
 | 1 | I am not signed in | I open the console | I am sent to the sign-in page | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/security/OperatorLoginTest.java 'OperatorLoginTest.aBrowserIsSentToSignInAndTheConsoleGetsA401') |
 | 2 | A caller does not have the bank's token | It sends a report | The report is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/security/OperatorLoginTest.java 'OperatorLoginTest.statusReportsNeedTheParticipantToken') |
+
+---
+
+### US16 – Keep Working When One Settle Dies
+
+**User Story:** As a client, I want my payments to be taken even while one of Settle's processes fails, so that I can rely on it.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | Two Settles run | I send one request to both at once | One payment is made, and both give me the same answer | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/instances/TwoInstancesTest.java 'TwoInstancesTest.oneRequestSentToBothAtOnceMakesOnePayment') |
+| 2 | Two Settles run | One is killed while payments are made | Every payment is taken and settled once | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/instances/TwoInstancesTest.java 'TwoInstancesTest.oneDiesInTheMiddleAndNothingIsLost') |
+| 3 | I signed in at one | My next request reaches the other | I am still signed in | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/instances/SharedSessionTest.java 'SharedSessionTest.aLoginAndALogoutCountAtEveryInstance') |
+
+---
+
+### US17 – Look Around as a Guest
+
+**User Story:** As a visitor, I want to see how Settle works without an account, so that nobody has to give me a password.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | Guests are let in | I choose to look around | I see the desk and settlement, without names | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/ConsoleBrowserTest.java 'ConsoleBrowserTest.aGuestLooksAroundWithoutNamesAndCannotChangeAnything') |
+| 2 | I am a guest | I send any other request | It is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/security/GuestAccessTest.java 'GuestAccessTest.aGuestReadsWhatTheConsoleShowsAndNothingElse') |
+| 3 | Nobody allowed guests | I ask to be one | There is no such page | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/security/GuestsNotLetInTest.java 'GuestsNotLetInTest.notUnlessBothAreTurnedOn') |

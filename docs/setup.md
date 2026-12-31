@@ -60,6 +60,13 @@ To see metrics, traces and a dashboard as well, start the stack with a second fi
 docker compose -f compose.yaml -f compose.observability.yaml up --build
 ```
 
+Two instances of Settle on one database, with a gateway in front, start with another file ([Several instances](operations/several-instances.md)):
+
+```bash
+docker compose -f compose.yaml -f compose.instances.yaml up --build
+./scripts/demo-instances.sh    # in a second terminal: one of them is killed
+```
+
 You can also break the bank yourself in the [failure lab](http://localhost:8080/console/lab.html).
 
 ## Running the tests

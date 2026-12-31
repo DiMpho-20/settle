@@ -18,6 +18,7 @@ The address contains the payment's id, so a link to one payment can be passed on
 | Unknown, "You can decide" | The instruction can no longer arrive | Mark it as paid, or refund it |
 | Unknown, "Next check" | The instruction could still arrive | Wait; the desk says from when a decision is allowed |
 | "You can retry" | Delivery was given up, and the instruction has not expired | Send it again under the same id |
+| "You can retry", "It was never sent" | Settle gave up before it could write an instruction, so no bank has heard of the payment | Send it, or refund it at once |
 
 Below them, "Bank statements Settle cannot use" lists refused statements with the reason and how many later cycles wait. There is nothing to press: the bank has to send a correct one ([settlement](settlement.md#refused-statements)).
 
@@ -68,6 +69,10 @@ The verdict is not scripted. It compares three independent things:
 
 If they do not agree on "paid once" or "refunded once", the page says something is wrong.
 
+## Guests
+
+If the deployment allows it, the sign-in page offers "Look around as a guest". A guest sees the desk and the settlement page without names, account numbers and reasons, and where an operator could act it says "Waits for an operator". The failure lab is shown but cannot be run. Settle itself refuses everything that is not on a list of readable pages ([ADR-0016](../adr/0016-guest-access.md)).
+
 ## Endpoints added for it
 
 | Endpoint | Purpose |
@@ -82,7 +87,6 @@ If they do not agree on "paid once" or "refunded once", the page says something 
 ## Limits
 
 - **No login by default**, like the rest of `/ops`. The [deployment](../deployment.md) switches one on.
-- **The browser part is not tested automatically.** Tests cover the endpoints and that the pages are served.
 - The settlement page loads at most 50 cycles and 100 open differences.
 - A lab run changes how SIMA treats **every** payment until it ends, so two people should not run it at once. Another payment to B-200 during a run can produce a false alarm.
 - `GET /ops/invariants` reads every table. That is fine for a simulator's data and would not be for a large database.

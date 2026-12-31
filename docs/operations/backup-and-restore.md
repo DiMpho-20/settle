@@ -1,6 +1,6 @@
 # Backup and restore
 
-PostgreSQL holds everything Settle knows: the ledger, payments, idempotency keys, the outbox and what banks sent. A backup of the database is therefore a backup of Settle. The simulated bank keeps its own books in its own volume, and like a real bank it is not part of this.
+PostgreSQL holds everything Settle knows: the ledger, payments, idempotency keys, the outbox and what banks sent. A backup of the database is therefore a backup of Settle. It also contains the sessions of people who were signed in, which end 30 minutes after their last use. The simulated bank keeps its own books in its own volume, and like a real bank it is not part of this.
 
 The scripts use the database of `docker compose`. For another server set `SETTLE_PG` to whatever runs PostgreSQL's programs against it, as described at the top of each script.
 
