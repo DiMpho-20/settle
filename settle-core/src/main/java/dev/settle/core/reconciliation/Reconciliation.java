@@ -52,7 +52,7 @@ public class Reconciliation {
         this.context = context;
     }
 
-    /** Asks every bank for the oldest statement it still owes. Returns how many were reconciled. */
+    /** Asks every bank for what it still owes, see {@link ReconciliationRepository#outstanding}. Returns how many were reconciled. */
     public int poll() {
         int reconciled = 0;
         for (var outstanding : repository.outstanding()) {
@@ -124,7 +124,7 @@ public class Reconciliation {
                 answer.payload());
         List<Line> lines = repository.insertLines(statement, read.entries());
         List<Finding> findings = StatementMatcher.match(cycle.id(), lines,
-                repository.knownPayments(cycle, participantCode, lines));
+                repository.knownPayments(cycle, participantCode, lines), repository.refusedBefore(cycle, participantCode));
         repository.insertFindings(statement, findings);
         int closed = repository.closeExplainedBy(statement);
         faults.reach(FaultPoints.Point.BEFORE_RECONCILIATION_COMMIT);

@@ -59,21 +59,46 @@ class ReconciliationRepository {
     }
 
     /**
-     * For each bank and currency, the oldest settled cycle without a statement. Only the oldest: a
-     * line can belong to a payment of the next cycle, and going in order keeps that simple. Banks
-     * that joined after a cycle closed owe no statement for it.
+     * What to ask for now. For each bank and currency: the oldest settled cycle it has not answered
+     * for, and every statement it sent that was refused, once its pause is over. The pause doubles
+     * with each refusal, from 10 seconds to 10 minutes. Banks that joined after a cycle closed owe no
+     * statement for it.
+     *
+     * <p>Refused statements are left out of the first group, so that later ones do not wait for them.
      */
     List<Outstanding> outstanding() {
         return jdbc.sql("""
-                        SELECT DISTINCT ON (p.code, c.currency) c.id, p.code
-                          FROM settlement_cycle c
-                          JOIN participant p ON p.created_at < c.closes_at
-                         WHERE c.status = 'SETTLED'
-                           AND NOT EXISTS (SELECT 1 FROM participant_statement s
-                                            WHERE s.cycle_id = c.id AND s.participant_code = p.code)
-                         ORDER BY p.code, c.currency, c.closes_at
+                        WITH owed AS (
+                            SELECT c.id, p.code, c.currency, c.closes_at, r.times, r.last_refused_at
+                              FROM settlement_cycle c
+                              JOIN participant p ON p.created_at < c.closes_at
+                              LEFT JOIN refused_statement r ON r.cycle_id = c.id AND r.participant_code = p.code
+                             WHERE c.status = 'SETTLED'
+                               AND NOT EXISTS (SELECT 1 FROM participant_statement s
+                                                WHERE s.cycle_id = c.id AND s.participant_code = p.code)),
+                        due AS (
+                            (SELECT DISTINCT ON (code, currency) id, code, currency, closes_at
+                               FROM owed WHERE times IS NULL
+                              ORDER BY code, currency, closes_at)
+                            UNION ALL
+                            SELECT id, code, currency, closes_at FROM owed
+                             WHERE last_refused_at <= now() - least(600, 10 * 2 ^ least(times - 1, 10)) * interval '1 second')
+                        SELECT id, code FROM due ORDER BY code, currency, closes_at
                         """)
                 .query((rs, row) -> new Outstanding(rs.getLong("id"), rs.getString("code"))).list();
+    }
+
+    /** Earlier cycles of the same currency whose statement from this bank was refused, oldest first. */
+    List<Long> refusedBefore(SettlementCycle cycle, String participantCode) {
+        return jdbc.sql("""
+                        SELECT c.id FROM refused_statement r JOIN settlement_cycle c ON c.id = r.cycle_id
+                         WHERE r.participant_code = :bank AND c.currency = :currency AND c.closes_at <= :opens
+                           AND NOT EXISTS (SELECT 1 FROM participant_statement s
+                                            WHERE s.cycle_id = c.id AND s.participant_code = r.participant_code)
+                         ORDER BY c.closes_at
+                        """)
+                .param("bank", participantCode).param("currency", cycle.currency().getCurrencyCode())
+                .param("opens", Timestamp.from(cycle.opensAt())).query(Long.class).list();
     }
 
     boolean hasStatement(long cycleId, String participantCode) {

@@ -139,7 +139,7 @@ class StatementMatcherTest {
         Collections.shuffle(lines, random);
         Collections.shuffle(payments, random);
 
-        List<Finding> findings = StatementMatcher.match(CYCLE, lines, payments);
+        List<Finding> findings = StatementMatcher.match(CYCLE, lines, payments, List.of());
 
         Map<Long, Result> byLine = new HashMap<>();
         List<UUID> missing = new ArrayList<>();
@@ -161,7 +161,7 @@ class StatementMatcherTest {
     }
 
     private static List<Finding> match(List<Line> lines, Known... payments) {
-        return StatementMatcher.match(CYCLE, lines, List.of(payments));
+        return StatementMatcher.match(CYCLE, lines, List.of(payments), List.of());
     }
 
     private static List<Result> results(List<Finding> findings) {
