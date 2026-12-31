@@ -152,6 +152,7 @@ class OperatorLoginTest {
     /** R-17. Thirty guesses in two seconds, and then the right one, used to work. */
     @Test
     void guessingIsSlowedDownAndTheRightPasswordWorksAgainAfterThePause() throws Exception {
+        assertThat(basic("correct horse battery").statusCode()).as("forgets the failures of other tests").isEqualTo(200);
         for (int i = 0; i < LoginThrottle.FREE_ATTEMPTS; i++) {
             assertThat(basic("guess " + i).statusCode()).isEqualTo(401);
         }
@@ -184,11 +185,12 @@ class OperatorLoginTest {
     }
 
     /** A line about an unknown payment on the statement of a cycle in which nothing cleared. */
+    /** In a currency of its own, because it stays in the shared database and other tests plant cycles in XTS. */
     private long openDifference() {
         return jdbc.sql("""
                 WITH bank AS (INSERT INTO participant (code, name, base_url) VALUES (:bank, 'Bank', 'http://localhost:1') RETURNING code),
                      cycle AS (INSERT INTO settlement_cycle (currency, business_date, opens_at, closes_at, status, settled_at)
-                               VALUES ('XTS', DATE '2020-01-01', TIMESTAMPTZ '2020-01-01 00:00Z', TIMESTAMPTZ '2020-01-02 00:00Z', 'SETTLED', now())
+                               VALUES ('NOK', DATE '2020-01-01', TIMESTAMPTZ '2020-01-01 00:00Z', TIMESTAMPTZ '2020-01-02 00:00Z', 'SETTLED', now())
                                RETURNING id),
                      statement AS (INSERT INTO participant_statement (statement_id, participant_code, cycle_id, entry_count, total_amount, payload)
                                    SELECT 'S-1', bank.code, cycle.id, 1, 100, '{}' FROM bank, cycle RETURNING id),
