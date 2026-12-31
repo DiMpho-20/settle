@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * @param enabled whether the background relay polls
  * @param pollInterval pause between two polls; new events are also sent right after commit
- * @param batchSize how many events one poll claims
+ * @param batchSize how many events one poll claims for each bank
  * @param claimLease how long a claimed event is left alone before another relay may take it; must
  *     be longer than one send takes
  * @param firstRetryDelay wait after the first failed attempt; doubles with each further one

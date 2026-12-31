@@ -12,6 +12,7 @@ import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.settlement.Settlement;
 import dev.settle.core.settlement.SettlementCycle;
 import dev.settle.core.settlement.SettlementCycles;
+import dev.settle.core.support.Await;
 import dev.settle.core.support.ClearedPayments;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.MutableClock;
@@ -29,6 +30,7 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.AfterEach;
@@ -509,6 +511,34 @@ class ReconciliationTest {
 
         assertThat(items(second)).containsExactly("MATCHED " + payment.id());
         assertThat(items(first)).containsExactly("DUPLICATE_LINE " + payment.id());
+    }
+
+    /** Each bank is caught up with by itself, so one that does not answer costs the others nothing. */
+    @Test
+    void aBankThatHangsDoesNotHoldUpTheStatementsOfAnother() {
+        Payment payment = payments.cleared(currency, bank, 100);
+        book(payment);
+        try (StubParticipant hanging = StubParticipant.start()) {
+            participants.upsert(hanging.code(), "Hanging", hanging.baseUrl());
+            hanging.stall(StubParticipant.Stall.SILENT);
+            long first = settle(payment);
+            long second = settleWithoutPayments();
+            long third = settleWithoutPayments();
+            Map<Instant, String> statements = Map.of(
+                    cycles.find(first).orElseThrow().closesAt(), json.writeValueAsString(statement(first, books)),
+                    cycles.find(second).orElseThrow().closesAt(), json.writeValueAsString(statement(second, List.of())),
+                    cycles.find(third).orElseThrow().closesAt(), json.writeValueAsString(statement(third, List.of())));
+            bank.answerStatements(() -> statements.get(Instant.parse(bank.statementRequests().getLast().replaceAll(".*&to=", ""))));
+
+            CompletableFuture<Integer> run = CompletableFuture.supplyAsync(() -> reconciliation.catchUp(),
+                    task -> Thread.ofVirtual().start(task));
+            Await.until(() -> Stream.of(first, second, third).allMatch(cycle -> !reconciliation.statements(cycle).isEmpty()));
+
+            assertThat(run).as("the other bank is still being waited for").isNotDone();
+            run.join();
+            assertThat(hanging.statementRequests()).filteredOn(request -> request.startsWith("currency=" + currency)).hasSize(1);
+        }
+        assertThat(exceptions()).isEmpty();
     }
 
     /** The background run also asks for the cycles of other tests, whose currencies differ. */

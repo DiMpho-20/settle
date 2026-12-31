@@ -128,16 +128,17 @@ class PaymentRepository {
     }
 
     /**
-     * Locks up to {@code limit} payments that are due a check, skipping any that another
-     * transaction holds.
+     * Locks up to {@code limit} payments to each bank that are due a check, skipping any that another
+     * transaction holds. A bank that owes many answers does not keep out the payments to others.
      */
     List<Payment> lockDue(Instant now, int limit) {
         return jdbc.sql("""
-                        SELECT * FROM payment
-                         WHERE next_check_at <= ?
-                         ORDER BY next_check_at
-                         LIMIT ?
-                           FOR UPDATE SKIP LOCKED
+                        SELECT waiting.* FROM participant bank CROSS JOIN LATERAL (
+                            SELECT * FROM payment
+                             WHERE next_check_at <= ? AND creditor_agent = bank.code
+                             ORDER BY next_check_at
+                             LIMIT ?
+                               FOR UPDATE SKIP LOCKED) waiting
                         """)
                 .params(Timestamp.from(now), limit)
                 .query(PAYMENT)

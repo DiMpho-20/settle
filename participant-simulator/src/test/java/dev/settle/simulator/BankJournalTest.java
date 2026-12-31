@@ -120,7 +120,7 @@ class BankJournalTest {
     }
 
     private SimulatedBank bank() {
-        var properties = new SimulatorProperties("SIMA", null, null, List.of("B-1"), file);
+        var properties = new SimulatorProperties("SIMA", null, null, List.of("B-1"), file, null);
         return new SimulatedBank(properties, new BankJournal(properties, JsonMapper.builder().build()));
     }
 

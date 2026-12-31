@@ -33,6 +33,8 @@ public record Behaviour(
 
     public enum InstructionFault {
         NONE,
+        /** The bank is out of order: it answers with an error and takes nothing in. */
+        UNAVAILABLE,
         /** The instruction never reaches the bank and the caller gets no answer in time. */
         LOSE,
         /** The bank processes the instruction, but its acknowledgement does not arrive in time. */

@@ -104,6 +104,11 @@ settle:
       - code: SIMA
         name: Simulated Bank A
         base-url: ${SETTLE_SIMA_URL:http://${SETTLE_SIMA_HOSTPORT:localhost:8090}}
+        token: ${SETTLE_SIMA_TOKEN:}   # a secret for this bank alone, instead of the common participant-token
+      - code: SIMB
+        name: Simulated Bank B
+        base-url: ${SETTLE_SIMB_URL:}  # a bank without an address is not used
+        token: ${SETTLE_SIMB_TOKEN:}
   resolution:
     # What happens to payments whose outcome is unknown. See docs/design/failure-handling.md.
     sweep-interval: 1s

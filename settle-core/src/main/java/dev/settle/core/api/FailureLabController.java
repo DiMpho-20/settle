@@ -2,13 +2,15 @@ package dev.settle.core.api;
 
 import dev.settle.core.payments.ResolutionProperties;
 import dev.settle.core.paymentswitch.Participant;
-import dev.settle.core.paymentswitch.ParticipantClient;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
+import dev.settle.core.paymentswitch.ParticipantTokens;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
+import java.util.function.Consumer;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -26,7 +28,7 @@ import org.springframework.web.client.RestClientException;
  * its books to see what it really paid. Payments never use this; they know only what the bank says.
  */
 @RestController
-@RequestMapping("/sim/banks/{code}")
+@RequestMapping("/sim/banks")
 @ConditionalOnProperty(name = "settle.simulation.endpoints-enabled", havingValue = "true", matchIfMissing = true)
 class FailureLabController {
 
@@ -34,51 +36,66 @@ class FailureLabController {
 
     record ScenarioRequest(Scenario scenario) {}
 
+    record Bank(String code, String name) {}
+
     record BankAccount(String account, long balanceMinorUnits) {}
 
     private final ParticipantRegistry participants;
     private final ResolutionProperties resolution;
+    private final ParticipantTokens tokens;
     private final RestClient http;
 
-    FailureLabController(ParticipantRegistry participants, ResolutionProperties resolution,
-                         @Value("${settle.security.participant-token:}") String token) {
+    FailureLabController(ParticipantRegistry participants, ResolutionProperties resolution, ParticipantTokens tokens) {
         this.participants = participants;
         this.resolution = resolution;
+        this.tokens = tokens;
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
         factory.setReadTimeout(Duration.ofSeconds(2));
-        this.http = RestClient.builder().requestFactory(factory)
-                .defaultHeaders(headers -> {
-                    if (token != null && !token.isBlank()) {
-                        headers.set(ParticipantClient.TOKEN_HEADER, token);
-                    }
-                })
-                .build();
+        this.http = RestClient.builder().requestFactory(factory).build();
+    }
+
+    @GetMapping
+    List<Bank> banks() {
+        return participants.all().stream().map(bank -> new Bank(bank.code(), bank.name())).toList();
     }
 
     /** Applies to every instruction the bank receives until it is changed. */
-    @PutMapping("/scenario")
+    @PutMapping("/{code}/scenario")
     ResponseEntity<Void> scenario(@PathVariable String code, @RequestBody ScenarioRequest request) {
         if (request.scenario() == null) {
             throw new BadRequestException("scenario is required");
         }
         Participant bank = bank(code);
         try {
-            http.put().uri(bank.baseUrl() + "/admin/behaviour").contentType(MediaType.APPLICATION_JSON)
-                    .body(behaviour(request.scenario())).retrieve().toBodilessEntity();
+            if (request.scenario() == Scenario.NORMAL) {
+                http.delete().uri(bank.baseUrl() + "/admin/behaviour").headers(tokenOf(bank)).retrieve().toBodilessEntity();
+            } else {
+                http.put().uri(bank.baseUrl() + "/admin/behaviour").headers(tokenOf(bank)).contentType(MediaType.APPLICATION_JSON)
+                        .body(behaviour(request.scenario())).retrieve().toBodilessEntity();
+            }
         } catch (RestClientException e) {
             throw new BankUnavailableException(code + " does not answer");
         }
         return ResponseEntity.noContent().build();
     }
 
-    @GetMapping("/accounts/{account}")
+    @GetMapping("/{code}/accounts/{account}")
     BankAccount account(@PathVariable String code, @PathVariable String account) {
         Participant bank = bank(code);
         try {
-            return http.get().uri(bank.baseUrl() + "/accounts/{account}", account).retrieve().body(BankAccount.class);
+            return http.get().uri(bank.baseUrl() + "/accounts/{account}", account).headers(tokenOf(bank)).retrieve().body(BankAccount.class);
         } catch (RestClientException e) {
             throw new BankUnavailableException(code + " does not answer about account " + account);
         }
+    }
+
+    private Consumer<HttpHeaders> tokenOf(Participant bank) {
+        String token = tokens.of(bank.code());
+        return headers -> {
+            if (!token.isBlank()) {
+                headers.set(ParticipantTokens.HEADER, token);
+            }
+        };
     }
 
     private Participant bank(String code) {
@@ -88,7 +105,7 @@ class FailureLabController {
     /** The simulator's settings for a scenario. See docs/design/failure-handling.md. */
     private Map<String, Object> behaviour(Scenario scenario) {
         return switch (scenario) {
-            case NORMAL -> Map.of();
+            case NORMAL -> throw new IllegalArgumentException("not a failure");
             case LOSE_ANSWER -> Map.of("instructionFault", "WITHHOLD_ACK", "reportCopies", 0);
             // Held for longer than Settle needs to find out, so the payment ends while the answer is still open.
             case STALL_ANSWER -> Map.of("instructionFault", "STALL_ANSWER", "holdMillis", 30_000, "reportCopies", 0);

@@ -9,6 +9,7 @@ import dev.settle.core.paymentswitch.Participant;
 import dev.settle.core.paymentswitch.ParticipantClient;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.paymentswitch.StatementResult;
+import dev.settle.core.reconciliation.ReconciliationRepository.Outstanding;
 import dev.settle.core.reconciliation.RefusedStatement.Kind;
 import dev.settle.core.reconciliation.StatementMatcher.Finding;
 import dev.settle.core.reconciliation.StatementMatcher.Line;
@@ -17,7 +18,12 @@ import dev.settle.core.reconciliation.StatementReader.InvalidStatementException;
 import dev.settle.core.settlement.SettlementCycle;
 import dev.settle.core.settlement.SettlementCycles;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.ToIntFunction;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -52,10 +58,50 @@ public class Reconciliation {
         this.context = context;
     }
 
-    /** Asks every bank for what it still owes, see {@link ReconciliationRepository#outstanding}. Returns how many were reconciled. */
+    /** Asks every bank once for what it still owes. Returns how many statements were reconciled. */
     public int poll() {
+        return forEachBank(this::askFor);
+    }
+
+    /**
+     * Asks every bank until it has nothing more to give for now. Each bank has a thread of its own, so
+     * one that does not answer keeps only its own statements waiting.
+     */
+    public int catchUp() {
+        return forEachBank(owed -> {
+            String bank = owed.getFirst().participantCode();
+            int total = 0;
+            for (int reconciled = askFor(owed); reconciled > 0; reconciled = askFor(outstandingFrom(bank))) {
+                total += reconciled;
+            }
+            return total;
+        });
+    }
+
+    private int forEachBank(ToIntFunction<List<Outstanding>> work) {
+        Map<String, List<Outstanding>> banks = repository.outstanding().stream()
+                .collect(Collectors.groupingBy(Outstanding::participantCode));
+        AtomicInteger reconciled = new AtomicInteger();
+        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            banks.forEach((bank, owed) -> threads.execute(() -> {
+                try {
+                    reconciled.addAndGet(work.applyAsInt(owed));
+                } catch (RuntimeException e) {
+                    log.error("Reconciling with {} failed; trying again at the next interval", bank, e);
+                }
+            }));
+        }
+        return reconciled.get();
+    }
+
+    private List<Outstanding> outstandingFrom(String bank) {
+        return repository.outstanding().stream().filter(owed -> owed.participantCode().equals(bank)).toList();
+    }
+
+    /** See {@link ReconciliationRepository#outstanding} for what a bank is asked for. */
+    private int askFor(List<Outstanding> owed) {
         int reconciled = 0;
-        for (var outstanding : repository.outstanding()) {
+        for (var outstanding : owed) {
             try {
                 reconciled += reconcile(outstanding.cycleId(), outstanding.participantCode()) ? 1 : 0;
             } catch (RuntimeException e) {

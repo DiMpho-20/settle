@@ -20,14 +20,15 @@
   </nav>
   <section class="faults" aria-label="Choose a failure">
     <h1>Break the bank. Watch the money.</h1>
+    <label class="field" id="choose-bank" hidden>Bank <select id="bank"></select></label>
     <div class="faults-list" id="faults"></div>
-    <p class="small muted">While a run lasts, the failure affects every payment to SIMA.</p>
+    <p class="small muted">While a run lasts, the failure affects every payment to <span class="bank-name">SIMA</span>.</p>
   </section>
   <main class="run">
     <p class="notice" id="notice" role="alert" hidden></p>
     <h2 id="title">Choose a failure to run it</h2>
-    <p class="muted" id="subtitle">Settle makes a real payment of R250.00 to the simulated bank, SIMA.</p>
-    <div class="sides"><span>Settle</span><span>SIMA</span></div>
+    <p class="muted" id="subtitle">Settle makes a real payment of R250.00 to the simulated bank, <span class="bank-name">SIMA</span>.</p>
+    <div class="sides"><span>Settle</span><span class="bank-name">SIMA</span></div>
     <div class="chart" id="chart"></div>
     <p class="small muted">This is what Settle has recorded. A dashed red line is a message that got no answer.</p>
   </main>

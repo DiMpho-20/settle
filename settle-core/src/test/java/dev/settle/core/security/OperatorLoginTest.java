@@ -1,5 +1,6 @@
 package dev.settle.core.security;
 
+import dev.settle.core.paymentswitch.ParticipantTokens;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.settle.core.support.IntegrationTest;
@@ -220,7 +221,7 @@ class OperatorLoginTest {
         HttpRequest.Builder request = request("/participants/SIMA/status-reports")
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body));
         if (token != null) {
-            request.header(ParticipantAuthentication.HEADER, token);
+            request.header(ParticipantTokens.HEADER, token);
         }
         return send(request);
     }

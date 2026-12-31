@@ -25,6 +25,22 @@ public class Outbox {
             rs.getTimestamp("created_at").toInstant(),
             rs.getTimestamp("finished_at") == null ? null : rs.getTimestamp("finished_at").toInstant());
 
+    private static final String DUE_FOR_EACH_BANK = """
+            SELECT waiting.id FROM participant bank CROSS JOIN LATERAL (
+                SELECT e.id FROM outbox_event e JOIN payment p ON p.id = e.payment_id
+                 WHERE p.creditor_agent = bank.code AND e.status = 'PENDING' AND e.next_attempt_at <= :now
+                 ORDER BY e.next_attempt_at
+                 LIMIT :limit
+                   FOR UPDATE OF e SKIP LOCKED) waiting
+            """;
+
+    private static final String DUE_FOR_PAYMENT = """
+            SELECT id FROM outbox_event
+             WHERE status = 'PENDING' AND next_attempt_at <= :now AND payment_id = :payment
+             LIMIT :limit
+               FOR UPDATE SKIP LOCKED
+            """;
+
     private final JdbcClient jdbc;
     private final OutboxProperties properties;
 
@@ -43,25 +59,22 @@ public class Outbox {
                 .update();
     }
 
-    /** Claims due events, oldest due first, skipping any that another relay is claiming. */
+    /**
+     * Claims due events, oldest due first, skipping any that another relay is claiming. The batch size
+     * counts for each bank, so that a bank with many overdue events does not keep out those of others.
+     */
     public List<OutboxEvent> claim(Instant now) {
-        return claim(null, now, properties.batchSize());
+        return claim(DUE_FOR_EACH_BANK, null, now, properties.batchSize());
     }
 
     /** Claims the payment's event if it is due. */
     public Optional<OutboxEvent> claimFor(UUID paymentId, Instant now) {
-        return claim(paymentId, now, 1).stream().findFirst();
+        return claim(DUE_FOR_PAYMENT, paymentId, now, 1).stream().findFirst();
     }
 
-    private List<OutboxEvent> claim(UUID onlyPayment, Instant now, int limit) {
-        return jdbc.sql("""
-                        WITH due AS MATERIALIZED (
-                            SELECT id FROM outbox_event
-                             WHERE status = 'PENDING' AND next_attempt_at <= :now
-                               AND (CAST(:payment AS uuid) IS NULL OR payment_id = :payment)
-                             ORDER BY next_attempt_at
-                             LIMIT :limit
-                               FOR UPDATE SKIP LOCKED)
+    private List<OutboxEvent> claim(String due, UUID onlyPayment, Instant now, int limit) {
+        return jdbc.sql("WITH due AS MATERIALIZED (" + due + """
+                        )
                         UPDATE outbox_event e
                            SET attempts = attempts + 1, next_attempt_at = :lease
                           FROM due

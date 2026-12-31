@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -56,7 +57,8 @@ class SimulatorController {
         return accepted
                 .map(first -> ResponseEntity.accepted().body(Map.of("messageId", instruction.messageId(),
                         "duplicate", Boolean.toString(!first))))
-                .orElseGet(() -> ResponseEntity.status(504).build());
+                .orElseGet(() -> ResponseEntity.status(
+                        behaviour.instructionFault() == Behaviour.InstructionFault.UNAVAILABLE ? 503 : 504).build());
     }
 
     /** The status, the headers and the start of the body leave at once. The rest follows after the hold, if anyone still listens. */
@@ -110,5 +112,12 @@ class SimulatorController {
     ResponseEntity<Behaviour> behaviour(@RequestBody Behaviour behaviour) {
         settings.behave(behaviour);
         return ResponseEntity.ok(behaviour);
+    }
+
+    /** Back to how this bank always is, which its profile says. */
+    @DeleteMapping("/admin/behaviour")
+    ResponseEntity<Behaviour> usualBehaviour() {
+        settings.behave(settings.profile().behaviour());
+        return ResponseEntity.ok(settings.behaviour());
     }
 }

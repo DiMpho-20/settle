@@ -28,5 +28,7 @@ sim:
   settle-token: ${SIM_SETTLE_TOKEN:${SETTLE_PARTICIPANT_TOKEN:}}
   report-delay: ${SIM_REPORT_DELAY:100ms}
   accounts: [B-100, B-200, B-300]
+  # What the bank is usually like: reliable, slow, rejecting or unavailable.
+  profile: ${SIM_PROFILE:reliable}
   # Where the bank keeps its books across restarts. Empty means in memory only.
   journal: ${SIM_JOURNAL:}

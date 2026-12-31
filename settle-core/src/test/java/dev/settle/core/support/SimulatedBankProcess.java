@@ -3,6 +3,7 @@ package dev.settle.core.support;
 import dev.settle.simulator.CrashSwitch;
 import dev.settle.simulator.ParticipantSimulatorApplication;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.LockSupport;
@@ -31,6 +32,7 @@ public final class SimulatedBankProcess implements AutoCloseable {
     private final List<String> accounts;
     private final Path journal;
     private final String settleUrl;
+    private final Map<String, Object> extra = new HashMap<>();
     private volatile ConfigurableApplicationContext context;
 
     public SimulatedBankProcess(String code, List<String> accounts, Path journal, String settleUrl) {
@@ -38,6 +40,12 @@ public final class SimulatedBankProcess implements AutoCloseable {
         this.accounts = accounts;
         this.journal = journal;
         this.settleUrl = settleUrl;
+    }
+
+    /** Adds a setting of the simulator, for example {@code sim.profile}. Call it before {@link #start}. */
+    public SimulatedBankProcess with(String setting, String value) {
+        extra.put(setting, value);
+        return this;
     }
 
     public SimulatedBankProcess start() {
@@ -53,6 +61,7 @@ public final class SimulatedBankProcess implements AutoCloseable {
                         "sim.report-delay", "50ms",
                         "sim.accounts", String.join(",", accounts),
                         "sim.journal", journal == null ? "" : journal.toString()))
+                .properties(extra)
                 .run();
         ConfigurableApplicationContext crashing = context;
         context.getBean(CrashSwitch.class).replaceAction(() -> {
@@ -86,7 +95,8 @@ public final class SimulatedBankProcess implements AutoCloseable {
     }
 
     private RestClient http() {
-        return RestClient.create(url());
+        return RestClient.builder().baseUrl(url())
+                .defaultHeader("Settle-Participant-Token", extra.getOrDefault("sim.settle-token", "").toString()).build();
     }
 
     @Override

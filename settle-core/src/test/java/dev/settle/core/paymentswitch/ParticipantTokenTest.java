@@ -16,13 +16,41 @@ import tools.jackson.databind.json.JsonMapper;
 /** A participant on the public internet is only usable with the shared token, so Settle sends it. */
 class ParticipantTokenTest {
 
+    static final SwitchProperties NO_BANKS = new SwitchProperties("SETTLE", List.of(), Duration.ofSeconds(2), null, null);
+
+    @Test
+    void aBankWithASecretOfItsOwnCannotSpeakForAnother() {
+        var banks = new SwitchProperties("SETTLE", List.of(
+                new SwitchProperties.ParticipantConfig("SIMA", "A", "http://a", "secret of A"),
+                new SwitchProperties.ParticipantConfig("SIMB", "B", "http://b", "secret of B"),
+                new SwitchProperties.ParticipantConfig("SIMC", "C", "http://c", " ")), null, null, null);
+        var tokens = new ParticipantTokens(banks, "common");
+
+        assertThat(tokens.accepts("SIMA", "secret of A")).isTrue();
+        assertThat(tokens.accepts("SIMB", "secret of A")).isFalse();
+        assertThat(tokens.accepts("SIMA", "common")).as("the common one is not enough for a bank with its own").isFalse();
+        assertThat(tokens.accepts("SIMC", "common")).isTrue();
+        assertThat(tokens.accepts("SIMC", "secret of A")).isFalse();
+        assertThat(tokens.accepts("NEW", "common")).isTrue();
+        assertThat(tokens.accepts("SIMA", null)).isFalse();
+        assertThat(banks.toString()).as("secrets stay out of logs").doesNotContain("secret of");
+    }
+
+    @Test
+    void aBankWithoutAnAddressIsNotUsed() {
+        var banks = new SwitchProperties("SETTLE", List.of(
+                new SwitchProperties.ParticipantConfig("SIMA", "A", "http://a", null),
+                new SwitchProperties.ParticipantConfig("SIMB", "B", "", null)), null, null, null);
+        assertThat(banks.participants()).extracting(SwitchProperties.ParticipantConfig::code).containsExactly("SIMA");
+    }
+
     @Test
     void everyCallCarriesTheTokenWhenOneIsSet() throws Exception {
         List<String> seen = new CopyOnWriteArrayList<>();
         HttpServer bank = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         bank.createContext("/", exchange -> {
             seen.add(exchange.getRequestURI().getPath() + " "
-                    + exchange.getRequestHeaders().getFirst(ParticipantClient.TOKEN_HEADER));
+                    + exchange.getRequestHeaders().getFirst(ParticipantTokens.HEADER));
             exchange.getRequestBody().readAllBytes();
             exchange.sendResponseHeaders(200, -1);
             exchange.close();
@@ -31,8 +59,8 @@ class ParticipantTokenTest {
         try {
             Participant participant = new Participant("SIMA", "Bank",
                     URI.create("http://localhost:" + bank.getAddress().getPort()));
-            var client = new ParticipantClient(new SwitchProperties("SETTLE", List.of(), Duration.ofSeconds(2), null, null),
-                    JsonMapper.builder().build(), "bank-secret", ObservationRegistry.NOOP);
+            var client = new ParticipantClient(NO_BANKS,
+                    JsonMapper.builder().build(), new ParticipantTokens(NO_BANKS, "bank-secret"), ObservationRegistry.NOOP);
 
             assertThat(client.ping(participant)).isTrue();
             client.send(participant, UUID.randomUUID(), "{}");
@@ -48,7 +76,7 @@ class ParticipantTokenTest {
         List<String> seen = new CopyOnWriteArrayList<>();
         HttpServer bank = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         bank.createContext("/", exchange -> {
-            seen.add(String.valueOf(exchange.getRequestHeaders().getFirst(ParticipantClient.TOKEN_HEADER)));
+            seen.add(String.valueOf(exchange.getRequestHeaders().getFirst(ParticipantTokens.HEADER)));
             exchange.sendResponseHeaders(200, -1);
             exchange.close();
         });
@@ -56,8 +84,8 @@ class ParticipantTokenTest {
         try {
             Participant participant = new Participant("SIMA", "Bank",
                     URI.create("http://localhost:" + bank.getAddress().getPort()));
-            new ParticipantClient(new SwitchProperties("SETTLE", List.of(), Duration.ofSeconds(2), null, null),
-                    JsonMapper.builder().build(), "", ObservationRegistry.NOOP).ping(participant);
+            new ParticipantClient(NO_BANKS,
+                    JsonMapper.builder().build(), new ParticipantTokens(NO_BANKS, ""), ObservationRegistry.NOOP).ping(participant);
             assertThat(seen).containsExactly("null");
         } finally {
             bank.stop(0);

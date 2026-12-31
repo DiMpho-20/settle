@@ -65,6 +65,7 @@ class ConsoleBrowserTest {
     static ConfigurableApplicationContext settle;
     static ConfigurableApplicationContext settleWithLogin;
     static SimulatedBankProcess bank;
+    static SimulatedBankProcess otherBank;
     static EndToEndClient client;
     static RestClient http;
     static String url;
@@ -97,6 +98,8 @@ class ConsoleBrowserTest {
         url = address(settle);
         bank = new SimulatedBankProcess("SIMA", List.of("B-200"), directory.resolve("bank.jsonl"), url).start();
         settle.getBean(ParticipantRegistry.class).upsert("SIMA", "Simulated bank", bank.url());
+        otherBank = new SimulatedBankProcess("SIMB", List.of("B-200"), directory.resolve("other-bank.jsonl"), url).start();
+        settle.getBean(ParticipantRegistry.class).upsert("SIMB", "Another bank", otherBank.url());
         settle.getBean(ParticipantRegistry.class).upsert("SILENT", "Unreachable bank", "http://localhost:1");
         http = RestClient.create(url);
         client = new EndToEndClient(http);
@@ -132,7 +135,7 @@ class ConsoleBrowserTest {
 
     @AfterAll
     static void stop() {
-        Stream.<AutoCloseable>of(playwright, settle, settleWithLogin, bank, database, databaseWithLogin).forEach(open -> {
+        Stream.<AutoCloseable>of(playwright, settle, settleWithLogin, bank, otherBank, database, databaseWithLogin).forEach(open -> {
             try {
                 open.close();
             } catch (Exception e) {
@@ -173,6 +176,20 @@ class ConsoleBrowserTest {
         assertThat(page.locator("#checks")).not().containsText("broken");
         assertThat(page.locator("#chart")).containsText("Unknown. No refund yet.");
         assertThat(button("Lose the answer")).isEnabled();
+    }
+
+    @Test
+    void theLabBreaksTheBankThatWasChosenAndNoOther() {
+        long atTheFirst = bank.balance("B-200");
+        page.navigate(url + "/console/lab.html");
+        page.locator("#bank").selectOption("SIMB");
+        assertThat(button("Lose the answer")).containsText("SIMB pays, but Settle never hears");
+        button("Lose the answer").click();
+
+        assertThat(page.locator("#verdict")).hasText("Paid once");
+        assertThat(page.locator("#books")).containsText("SIMB paid B-200once");
+        assertThat(page.locator(".sides")).containsText("SIMB");
+        assertThat(bank.balance("B-200")).isEqualTo(atTheFirst);
     }
 
     @Test

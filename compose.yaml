@@ -32,6 +32,7 @@ services:
       SETTLE_DB_USER: settle_app
       SETTLE_DB_PASSWORD: settle_app
       SETTLE_SIMA_URL: http://sim-bank-a:8090
+      SETTLE_SIMB_URL: http://sim-bank-b:8090
       # Settle every so often instead of at 17:00, for scripts/demo-settlement.sh. For example 20s.
       SETTLE_CYCLE_LENGTH: ${SETTLE_CYCLE_LENGTH:-}
     ports:
@@ -40,6 +41,8 @@ services:
       postgres:
         condition: service_healthy
       sim-bank-a:
+        condition: service_started
+      sim-bank-b:
         condition: service_started
 
   # A simulated participant bank (synthetic accounts B-100, B-200, B-300). It answers each
@@ -60,6 +63,18 @@ services:
     ports:
       - "127.0.0.1:${SIM_BANK_A_PORT:-8090}:8090"
 
+  # A second, independent bank with its own books. It is slow by default: it says it is working on a
+  # payment and decides after five seconds. SIM_BANK_B_PROFILE makes it reliable, rejecting or unavailable.
+  sim-bank-b:
+    extends: sim-bank-a
+    environment:
+      SIM_BANK_CODE: SIMB
+      SIM_PROFILE: ${SIM_BANK_B_PROFILE:-slow}
+    volumes: !override
+      - sim-bank-b-data:/data
+    ports: !override
+      - "127.0.0.1:${SIM_BANK_B_PORT:-8091}:8090"
+
   # Load tests, only on request: scripts/load-test.sh. See docs/design/load-testing.md.
   k6:
     image: grafana/k6:2.4.0
@@ -73,3 +88,4 @@ services:
 volumes:
   pgdata:
   sim-bank-a-data:
+  sim-bank-b-data:

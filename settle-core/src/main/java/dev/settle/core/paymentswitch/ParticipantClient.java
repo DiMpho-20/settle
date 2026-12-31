@@ -22,7 +22,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.slf4j.MDC;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.util.unit.DataSize;
@@ -37,23 +36,19 @@ import tools.jackson.databind.module.SimpleModule;
 @Component
 public class ParticipantClient {
 
-    /** Same header the participants use towards Settle; see ParticipantAuthentication. */
-    public static final String TOKEN_HEADER = "Settle-Participant-Token";
-
     private final HttpClient http;
     private final SwitchProperties properties;
     private final JsonMapper json;
-    private final String token;
+    private final ParticipantTokens tokens;
     private final ObservationRegistry observations;
 
-    public ParticipantClient(SwitchProperties properties, JsonMapper json,
-                             @Value("${settle.security.participant-token:}") String token,
+    public ParticipantClient(SwitchProperties properties, JsonMapper json, ParticipantTokens tokens,
                              ObservationRegistry observations) {
         this.properties = properties;
         this.json = json.rebuild()
                 .addModule(new SimpleModule("bank text").addDeserializer(String.class, new PlainText()))
                 .build();
-        this.token = token == null ? "" : token;
+        this.tokens = tokens;
         this.observations = observations;
         this.http = HttpClient.newBuilder().connectTimeout(properties.requestTimeout()).build();
     }
@@ -212,8 +207,9 @@ public class ParticipantClient {
         HttpRequest.Builder request = HttpRequest.newBuilder(
                         URI.create(stripTrailingSlash(participant.baseUrl().toString()) + path));
         // A participant reachable from the internet only answers callers that know the shared secret.
+        String token = tokens.of(participant.code());
         if (!token.isBlank()) {
-            request.header(TOKEN_HEADER, token);
+            request.header(ParticipantTokens.HEADER, token);
         }
         return request;
     }

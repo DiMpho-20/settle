@@ -50,8 +50,9 @@ class AnswerSizeTest {
         });
         server.start();
         bank = new Participant("BANK", "Bank", URI.create("http://localhost:" + server.getAddress().getPort()));
-        client = new ParticipantClient(new SwitchProperties("SETTLE", List.of(), Duration.ofSeconds(5),
-                DataSize.ofBytes(ANSWER_LIMIT), DataSize.ofBytes(STATEMENT_LIMIT)), JsonMapper.builder().build(), "",
+        var properties = new SwitchProperties("SETTLE", List.of(), Duration.ofSeconds(5),
+                DataSize.ofBytes(ANSWER_LIMIT), DataSize.ofBytes(STATEMENT_LIMIT));
+        client = new ParticipantClient(properties, JsonMapper.builder().build(), new ParticipantTokens(properties, ""),
                 ObservationRegistry.NOOP);
     }
 

@@ -35,6 +35,9 @@ class InstructionProcessor {
     /** Returns whether this was the first delivery, or empty if the instruction was lost. */
     Optional<Boolean> accept(CreditTransferInstruction instruction, Behaviour behaviour) {
         switch (behaviour.instructionFault()) {
+            case UNAVAILABLE -> {
+                return Optional.empty();
+            }
             case LOSE -> {
                 pause(behaviour.hold());
                 return Optional.empty();

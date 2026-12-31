@@ -22,11 +22,7 @@ class ReconciliationLoop {
     @Scheduled(scheduler = "reconciliationJob", fixedDelayString = "${settle.reconciliation.poll-interval:10s}")
     void run() {
         try {
-            // One statement per bank and round; go on at once while there is a backlog.
-            int reconciled;
-            do {
-                reconciled = reconciliation.poll();
-            } while (reconciled > 0);
+            reconciliation.catchUp();
         } catch (RuntimeException e) {
             log.error("Reconciliation run failed; trying again at the next interval", e);
         }
