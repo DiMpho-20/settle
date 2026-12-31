@@ -30,5 +30,7 @@ sim:
   accounts: [B-100, B-200, B-300]
   # What the bank is usually like: reliable, slow, rejecting or unavailable.
   profile: ${SIM_PROFILE:reliable}
+  # Payments of its own customers: how long Settle may credit them, and when the bank asks what became of one.
+  payment-lifetime: ${SIM_PAYMENT_LIFETIME:60s}
   # Where the bank keeps its books across restarts. Empty means in memory only.
   journal: ${SIM_JOURNAL:}

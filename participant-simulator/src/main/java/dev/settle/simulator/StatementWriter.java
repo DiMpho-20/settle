@@ -59,6 +59,6 @@ class StatementWriter {
 
     private static BankStatement.Entry with(BankStatement.Entry entry, String amount, String account) {
         return new BankStatement.Entry(entry.entryReference(), entry.originalMessageId(), entry.originalEndToEndId(),
-                amount, account, entry.bookingDateTime());
+                amount, account, entry.bookingDateTime(), entry.creditDebitIndicator());
     }
 }

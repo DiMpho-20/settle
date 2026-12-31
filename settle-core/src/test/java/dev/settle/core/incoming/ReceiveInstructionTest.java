@@ -259,7 +259,7 @@ class ReceiveInstructionTest {
             assertThat(answer.getBody()).contains("MSG-NEVER");
         });
         assertThat(http.get().uri("/participants/NOBANK/instructions/x").retrieve().toEntity(String.class).getBody())
-                .as("not to be confused with a message that never arrived").contains("unknown participant").doesNotContain("messageId");
+                .as("not to be confused with a message that never arrived").contains("unknown participant").doesNotContain("originalMessageId");
     }
 
     @Test

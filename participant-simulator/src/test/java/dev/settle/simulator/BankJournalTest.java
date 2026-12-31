@@ -54,6 +54,41 @@ class BankJournalTest {
     }
 
     @Test
+    void sentPaymentsAndTheirOutcomesSurviveARestart() {
+        SimulatedBank before = bank();
+        for (String id : List.of("p-1", "p-2", "p-3", "p-4")) {
+            assertThat(before.send(outgoing(id, null))).isTrue();
+        }
+        before.concluded("p-1", SimulatedBank.report(outgoing("p-1", null), TransactionStatus.ACSC, null, null));
+        before.concluded("p-2", SimulatedBank.report(outgoing("p-2", null), TransactionStatus.RJCT, "AC01", null));
+        before.concluded("p-3", null);
+
+        SimulatedBank after = bank();
+
+        assertThat(after.balanceOf("B-1")).as("only the credited one cost the customer anything").contains(-1_000L);
+        assertThat(after.unanswered()).extracting(CreditTransferInstruction::messageId).containsExactly("p-4");
+        assertThat(after.send(outgoing("p-1", null))).as("still known").isFalse();
+        assertThat(List.of("p-1", "p-2", "p-3", "p-4")).extracting(id -> after.sent(id).orElseThrow().state().name())
+                .containsExactly("CREDITED", "REJECTED", "NOT_RECEIVED", "SENT");
+        assertThat(after.bookedBetween(Instant.EPOCH, Instant.now())).isEqualTo(before.bookedBetween(Instant.EPOCH, Instant.now()));
+        assertThat(after.bookedBetween(Instant.EPOCH, Instant.now()).orElseThrow()).singleElement()
+                .satisfies(entry -> assertThat(entry.creditDebitIndicator()).isEqualTo("DBIT"));
+    }
+
+    @Test
+    void theFirstAnswerAboutASentPaymentCounts() {
+        SimulatedBank bank = bank();
+        bank.send(outgoing("p-1", null));
+        var accepted = SimulatedBank.report(outgoing("p-1", null), TransactionStatus.ACSC, null, null);
+        bank.concluded("p-1", accepted);
+        bank.concluded("p-1", accepted);
+        bank.concluded("p-1", null);
+
+        assertThat(bank.balanceOf("B-1")).contains(-1_000L);
+        assertThat(bank.sent("p-1").orElseThrow().outcome().report()).isEqualTo(accepted);
+    }
+
+    @Test
     void aLineCutShortByTheCrashIsDropped() throws Exception {
         SimulatedBank before = bank();
         before.receive(instruction("m-1", null));
@@ -120,8 +155,13 @@ class BankJournalTest {
     }
 
     private SimulatedBank bank() {
-        var properties = new SimulatorProperties("SIMA", null, null, List.of("B-1"), file, null);
+        var properties = new SimulatorProperties("SIMA", null, null, List.of("B-1"), file, null, null, null, null, null);
         return new SimulatedBank(properties, new BankJournal(properties, JsonMapper.builder().build()));
+    }
+
+    private static CreditTransferInstruction outgoing(String messageId, Instant expiry) {
+        return new CreditTransferInstruction(messageId, Instant.now(), "pay-" + messageId, "10.00", "ZAR", "Bob",
+                "B-1", "SIMA", "Alice", "CUST-1", "SETTLE", null, expiry);
     }
 
     private static CreditTransferInstruction instruction(String messageId, Instant expiry) {

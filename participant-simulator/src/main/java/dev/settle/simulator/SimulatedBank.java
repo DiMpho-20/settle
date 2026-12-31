@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * The simulated bank's books: its beneficiary accounts, the instructions it has received and what
- * it decided about each.
+ * it decided about each, and the payments its own customers make to customers of Settle.
  *
  * <p>It makes two promises Settle relies on. An instruction has one effect however often it
  * arrives, and an instruction that first arrives at or after its expiry is never credited. Both
@@ -33,6 +33,7 @@ public class SimulatedBank {
     private final Map<String, Long> balances = new HashMap<>();
     private final Map<String, CreditTransferInstruction> pending = new LinkedHashMap<>();
     private final Map<String, PaymentStatusReport> decided = new HashMap<>();
+    private final Map<String, OutgoingPayment> outgoing = new LinkedHashMap<>();
     private final List<BankStatement.Entry> booked = new ArrayList<>();
 
     SimulatedBank(SimulatorProperties properties, BankJournal journal) {
@@ -98,8 +99,43 @@ public class SimulatedBank {
         return Optional.ofNullable(decided.get(messageId));
     }
 
+    /** Records a payment of one of its customers before it is sent. Returns false if it was recorded before. */
+    synchronized boolean send(CreditTransferInstruction instruction) {
+        if (!balances.containsKey(instruction.debtorAccount())) {
+            throw new IllegalArgumentException("no account " + instruction.debtorAccount() + " at " + bankCode);
+        }
+        if (outgoing.containsKey(instruction.messageId())) {
+            return false;
+        }
+        journal.sent(instruction);
+        outgoing.put(instruction.messageId(), new OutgoingPayment(instruction, null));
+        return true;
+    }
+
     /**
-     * Every credit booked from {@code from} up to but not including {@code to}. Empty while that
+     * What Settle did with a payment. The first answer counts, and only a credit takes the customer's money.
+     *
+     * @param report null if Settle never received the instruction
+     */
+    synchronized void concluded(String messageId, PaymentStatusReport report) {
+        if (outgoing.get(messageId).outcome() == null) {
+            var outcome = new OutgoingPayment.Outcome(messageId, report, Instant.now());
+            journal.learned(outcome);
+            book(outcome);
+        }
+    }
+
+    synchronized Optional<OutgoingPayment> sent(String messageId) {
+        return Optional.ofNullable(outgoing.get(messageId));
+    }
+
+    /** Payments whose outcome this bank does not know, for example because it crashed before the answer came. */
+    synchronized List<CreditTransferInstruction> unanswered() {
+        return outgoing.values().stream().filter(payment -> payment.outcome() == null).map(OutgoingPayment::instruction).toList();
+    }
+
+    /**
+     * Every credit and debit booked from {@code from} up to but not including {@code to}. Empty while that
      * period is not over by the bank's own clock, because more could still be booked in it.
      */
     public synchronized Optional<List<BankStatement.Entry>> bookedBetween(Instant from, Instant to) {
@@ -138,15 +174,41 @@ public class SimulatedBank {
 
     /** Books the credit at the time of the decision, so that a recovered bank produces the same statement. */
     private void credit(CreditTransferInstruction instruction, PaymentStatusReport decision) {
-        long minorUnits = new BigDecimal(instruction.amount()).movePointRight(2).longValueExact();
-        balances.merge(instruction.creditorAccount(), minorUnits, Long::sum);
+        balances.merge(instruction.creditorAccount(), minorUnits(instruction), Long::sum);
         booked.add(new BankStatement.Entry(bankCode + "-" + (booked.size() + 1), instruction.messageId(),
                 instruction.endToEndId(), instruction.amount(), instruction.creditorAccount(), decision.creationDateTime()));
+    }
+
+    /**
+     * Debits the customer if the payment was credited. That can take the account below zero: this bank does
+     * not check its customers' funds, because only their payments matter here.
+     */
+    private void book(OutgoingPayment.Outcome outcome) {
+        var payment = new OutgoingPayment(outgoing.get(outcome.messageId()).instruction(), outcome);
+        outgoing.put(outcome.messageId(), payment);
+        if (payment.state() == OutgoingPayment.State.CREDITED) {
+            CreditTransferInstruction instruction = payment.instruction();
+            balances.merge(instruction.debtorAccount(), -minorUnits(instruction), Long::sum);
+            booked.add(new BankStatement.Entry(bankCode + "-" + (booked.size() + 1), instruction.messageId(), instruction.endToEndId(),
+                    instruction.amount(), instruction.creditorAccount(), outcome.at(), BankStatement.Entry.DEBIT));
+        }
+    }
+
+    private static long minorUnits(CreditTransferInstruction instruction) {
+        return new BigDecimal(instruction.amount()).movePointRight(2).longValueExact();
     }
 
     private void replay(BankJournal.Line line) {
         if (line.received() != null) {
             pending.put(line.received().messageId(), line.received());
+            return;
+        }
+        if (line.sent() != null) {
+            outgoing.put(line.sent().messageId(), new OutgoingPayment(line.sent(), null));
+            return;
+        }
+        if (line.learned() != null) {
+            book(line.learned());
             return;
         }
         PaymentStatusReport report = line.decided();
