@@ -1,4 +1,4 @@
-package dev.settle.core.chaos;
+package dev.settle.core.support;
 
 import java.io.File;
 import java.io.IOException;
@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit;
 import org.springframework.web.client.RestClient;
 
 /** An application in its own operating system process, so that killing it is a real kill. */
-final class JvmProcess implements AutoCloseable {
+public final class JvmProcess implements AutoCloseable {
 
     private final Class<?> main;
     private final int port;
@@ -19,7 +19,7 @@ final class JvmProcess implements AutoCloseable {
     private final File log;
     private volatile Process process;
 
-    JvmProcess(Class<?> main, int port, Map<String, String> settings, Path log) {
+    public JvmProcess(Class<?> main, int port, Map<String, String> settings, Path log) {
         this.main = main;
         this.port = port;
         this.settings = settings;
@@ -27,7 +27,7 @@ final class JvmProcess implements AutoCloseable {
     }
 
     /** Starts it without waiting. {@code extra} settings apply to this start only. */
-    synchronized void start(Map<String, String> extra) {
+    public synchronized void start(Map<String, String> extra) {
         List<String> command = new ArrayList<>(List.of(ProcessHandle.current().info().command().orElse("java"),
                 "-Xmx384m", "-XX:TieredStopAtLevel=1", "-cp", System.getProperty("java.class.path"), main.getName(),
                 "--server.port=" + port));
@@ -42,7 +42,7 @@ final class JvmProcess implements AutoCloseable {
     }
 
     /** {@code kill -9}: no shutdown hooks, no goodbyes. */
-    synchronized void kill() {
+    public synchronized void kill() {
         if (process != null && process.isAlive()) {
             process.destroyForcibly();
             try {
@@ -53,15 +53,15 @@ final class JvmProcess implements AutoCloseable {
         }
     }
 
-    boolean isAlive() {
+    public boolean isAlive() {
         return process != null && process.isAlive();
     }
 
-    int exitCode() {
+    public int exitCode() {
         return process.exitValue();
     }
 
-    boolean isReady() {
+    public boolean isReady() {
         try {
             return isAlive() && RestClient.create(url()).get().uri("/actuator/health").retrieve()
                     .toBodilessEntity().getStatusCode().is2xxSuccessful();
@@ -70,7 +70,7 @@ final class JvmProcess implements AutoCloseable {
         }
     }
 
-    boolean awaitReady(Duration limit) {
+    public boolean awaitReady(Duration limit) {
         long deadline = System.nanoTime() + limit.toNanos();
         while (isAlive() && System.nanoTime() < deadline) {
             if (isReady()) {
@@ -86,7 +86,7 @@ final class JvmProcess implements AutoCloseable {
         return false;
     }
 
-    String url() {
+    public String url() {
         return "http://localhost:" + port;
     }
 
