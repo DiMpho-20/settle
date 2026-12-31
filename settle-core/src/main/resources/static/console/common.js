@@ -25,6 +25,8 @@ export function securityHeaders(method = 'GET') {
   return headers;
 }
 
+let leaving = false; // signing out; a request on its way must not lead to another page first
+
 /** Calls the API. Rejects with the problem's detail, in words a person can act on. */
 export async function api(path, method = 'GET', body, headers = {}) {
   let response;
@@ -42,7 +44,7 @@ export async function api(path, method = 'GET', body, headers = {}) {
     throw new Error('Settle does not answer. Is it running?');
   }
   if (response.status === 401 && !path.startsWith('/participants/')) {
-    location.href = '/console/login.html';
+    if (!leaving) location.href = '/console/login.html';
     throw new Error('Please sign in again.');
   }
   const text = await response.text();
@@ -152,6 +154,7 @@ async function showSession() {
   const out = el('button', 'link', session.guest ? 'Sign in' : 'Sign out');
   out.type = 'button';
   out.addEventListener('click', async () => {
+    leaving = true;
     await fetch('/logout', { method: 'POST', headers: securityHeaders('POST') });
     location.href = '/console/login.html' + (session.guest ? '' : '?signed-out');
   });

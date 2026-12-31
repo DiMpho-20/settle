@@ -4,8 +4,12 @@ global:
 scrape_configs:
   - job_name: settle
     metrics_path: /actuator/prometheus
-    static_configs:
-      - targets: [settle-core:8080]
+    # The second name exists only with compose.instances.yaml. The dashboard counts what is in the
+    # database once, although every instance reports it.
+    dns_sd_configs:
+      - names: [settle-core, settle-core-2]
+        type: A
+        port: 8080
   - job_name: sim-bank-a
     metrics_path: /actuator/prometheus
     static_configs:

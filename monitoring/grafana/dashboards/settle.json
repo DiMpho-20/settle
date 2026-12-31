@@ -30,7 +30,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(settle_payments_in_flight)",
+          "expr": "sum(max by (state) (settle_payments_in_flight))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -82,7 +82,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "settle_payments_in_flight{state=\"UNKNOWN\"}",
+          "expr": "max(settle_payments_in_flight{state=\"UNKNOWN\"})",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -138,7 +138,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "settle_outbox_lag_seconds",
+          "expr": "max(settle_outbox_lag_seconds)",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -194,7 +194,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "settle_outbox_dead_letters",
+          "expr": "max(settle_outbox_dead_letters)",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -250,7 +250,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "settle_status_reports_unreviewed_conflicts",
+          "expr": "max(settle_status_reports_unreviewed_conflicts)",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -306,7 +306,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "settle_reconciliation_open_exceptions",
+          "expr": "max(settle_reconciliation_open_exceptions)",
           "legendFormat": "Exceptions",
           "datasource": {
             "type": "prometheus",
@@ -315,7 +315,7 @@
         },
         {
           "refId": "B",
-          "expr": "settle_reconciliation_refused_statements",
+          "expr": "max(settle_reconciliation_refused_statements)",
           "legendFormat": "Refused statements",
           "datasource": {
             "type": "prometheus",
@@ -607,7 +607,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "settle_payments_in_flight",
+          "expr": "max by (state) (settle_payments_in_flight)",
           "legendFormat": "{{state}}",
           "datasource": {
             "type": "prometheus",
@@ -716,7 +716,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(settle_db_transaction_retries_total[$__rate_interval])",
+          "expr": "sum(rate(settle_db_transaction_retries_total[$__rate_interval]))",
           "legendFormat": "transaction retries",
           "datasource": {
             "type": "prometheus",
@@ -725,7 +725,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(settle_idempotency_replays_total[$__rate_interval])",
+          "expr": "sum(rate(settle_idempotency_replays_total[$__rate_interval]))",
           "legendFormat": "replayed requests",
           "datasource": {
             "type": "prometheus",

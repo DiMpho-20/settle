@@ -104,6 +104,12 @@ jobs:
           ./scripts/restore.sh backups/ci.dump
           ./scripts/use-restored.sh
           ./scripts/demo.sh
+      - name: Two instances on one database, one of them killed
+        run: |
+          docker compose down -v
+          docker compose -f compose.yaml -f compose.instances.yaml up -d --build
+          ./scripts/demo-instances.sh
+          ./scripts/demo.sh
       - name: Show the logs
         if: failure()
         run: docker compose ps -a && docker compose logs --no-color --tail=300
