@@ -130,13 +130,16 @@ export function notice(message) {
   $('notice').hidden = !message;
 }
 
+/** Resolves to true for a guest, who only looks. The server refuses a guest's changes; this is so that none are offered. */
+export const guest = showSession();
+
 /** Shows who is signed in, with a way to sign out, when Settle requires a login. */
 async function showSession() {
   const menu = document.querySelector('.menu');
-  if (!menu) return; // the sign-in page has no menu, and must not ask who is signed in
+  if (!menu) return false; // the sign-in page has no menu, and must not ask who is signed in
   let session;
-  try { session = await api('/session'); } catch { return; }
-  if (!session.loginRequired) return;
+  try { session = await api('/session'); } catch { return false; }
+  if (!session.loginRequired) return false;
   // The name on an action is the login's, so there is nothing to type.
   const name = $('operator');
   if (name) {
@@ -145,14 +148,15 @@ async function showSession() {
     name.dispatchEvent(new Event('input', { bubbles: true }));
   }
   const box = el('div', 'session');
-  box.append(el('span', null, 'Signed in as ' + session.user));
-  const out = el('button', 'link', 'Sign out');
+  box.append(el('span', null, session.guest ? 'Looking around as a guest' : 'Signed in as ' + session.user));
+  const out = el('button', 'link', session.guest ? 'Sign in' : 'Sign out');
   out.type = 'button';
   out.addEventListener('click', async () => {
     await fetch('/logout', { method: 'POST', headers: securityHeaders('POST') });
-    location.href = '/console/login.html?signed-out';
+    location.href = '/console/login.html' + (session.guest ? '' : '?signed-out');
   });
   box.append(out);
   menu.querySelector('p')?.before(box);
+  if (session.guest) menu.querySelector('a[href="/swagger-ui.html"]')?.remove(); // for operators only
+  return session.guest;
 }
-showSession();

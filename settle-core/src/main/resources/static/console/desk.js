@@ -1,6 +1,8 @@
-import { $, api, clock, duration, el, entryRows, fill, money, notice, pill, total } from './common.js';
+import { $, api, clock, duration, el, entryRows, fill, guest, money, notice, pill, total } from './common.js';
 
 const REFRESH_MS = 2000;
+
+const looksOnly = await guest;
 
 let desk;
 let selected;      // { key, paymentId }; a payment can be open more than once, e.g. two conflicts
@@ -17,6 +19,7 @@ const sinceNow = iso => Date.parse(iso) - Date.parse(desk.now);
 const capital = text => text[0].toUpperCase() + text.slice(1);
 
 function nextStep(item) {
+  if (looksOnly && needsAttention(item) && !item.nextCheckAt) return 'Waits for an operator';
   if (item.conflict) return 'Needs review';
   if (item.retryableEvent != null) return 'You can retry';
   if (item.canResolve) return 'You can decide';
@@ -73,7 +76,7 @@ function statementRow(statement) {
     el('span', 'who', `${statement.bankCode}, ${statement.currency}, ${statement.businessDate}`),
     el('span', 'amount', statement.times === 1 ? 'Once' : `${statement.times} times`),
     el('span', 'age small muted', duration(-sinceNow(statement.firstRefusedAt))),
-    el('span', 'muted', capital(statement.reason) + '.'),
+    el('span', 'muted', statement.reason ? capital(statement.reason) + '.' : 'Settle keeps asking for a good one.'),
     el('span', 'when small muted', statement.laterWaiting === 0 ? 'No later one waits'
       : statement.laterWaiting === 1 ? '1 later one waits' : `${statement.laterWaiting} later ones wait`));
   return row;
@@ -126,7 +129,7 @@ function describe(event, payment) {
     case 'DELIVERY': { const [tone, text] = DELIVERIES[event.what]; return [tone, 'Sent to the bank', capital(text) + '.']; }
     case 'ENQUIRY': { const [tone, text] = ENQUIRIES[event.what]; return [tone, 'Asked the bank', capital(text) + '.']; }
     case 'REPORT': return event.outcome === 'CONFLICT'
-      ? ['bad', REPORTS[event.what], 'Settle did not use it: ' + event.detail + '.']
+      ? ['bad', REPORTS[event.what], event.detail ? 'Settle did not use it: ' + event.detail + '.' : 'Settle did not use it.']
       : ['', REPORTS[event.what] ?? 'The bank reported', event.outcome === 'IGNORED' ? 'Nothing left to do.' : null];
     case 'OPERATOR': return ['', `${OPERATOR_ACTIONS[event.what]} ${event.operator}`, event.detail];
   }
@@ -217,8 +220,9 @@ function infoFor(item) {
 }
 
 function renderAction(item, payment) {
-  const action = actionFor(item, payment);
-  const info = action ? null : infoFor(item);
+  const wanted = actionFor(item, payment);
+  const action = looksOnly ? null : wanted;
+  const info = action ? null : wanted ? ['Waits for an operator', wanted.text] : infoFor(item);
   $('info').hidden = !info;
   if (info) [$('info-title').textContent, $('info-text').textContent] = info;
   $('action').hidden = !action;

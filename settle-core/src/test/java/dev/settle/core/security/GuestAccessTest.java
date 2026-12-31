@@ -1,0 +1,284 @@
+package dev.settle.core.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.settle.core.paymentswitch.ParticipantRegistry;
+import dev.settle.core.support.IntegrationTest;
+import java.net.CookieManager;
+import java.net.HttpCookie;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+
+/** What a visitor without an account may do, and above all what not. */
+@IntegrationTest
+@TestPropertySource(properties = {
+        "settle.security.enabled=true",
+        "settle.security.operator-username=operator",
+        "settle.security.operator-password=correct horse battery",
+        "settle.security.participant-token=bank-secret",
+        "settle.security.guest.enabled=true",
+        "settle.security.guest.max-sessions=3"})
+class GuestAccessTest {
+
+    static final String BASIC = "Basic " + Base64.getEncoder()
+            .encodeToString("operator:correct horse battery".getBytes(StandardCharsets.UTF_8));
+
+    /** Written out here on purpose: opening something else to guests has to be done in two places. */
+    static final Set<String> READABLE = Set.of("/", "/session", "/ops/desk", "/ops/payments/{id}/history",
+            "/ops/ledger-entries/{id}", "/ops/settlement-cycles", "/ops/settlement-cycles/{id}",
+            "/ops/reconciliation-exceptions", "/ops/refused-statements");
+    /** These do not ask who is signed in. Banks have a token instead. */
+    static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/error", "/participants/{code}/status-reports");
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    ParticipantRegistry participants;
+
+    @Autowired
+    @Qualifier("requestMappingHandlerMapping")
+    RequestMappingHandlerMapping endpoints;
+
+    CookieManager cookies;
+    HttpClient browser;
+
+    @BeforeEach
+    void newBrowserAndNoGuests() {
+        cookies = new CookieManager();
+        browser = HttpClient.newBuilder().cookieHandler(cookies).followRedirects(HttpClient.Redirect.NEVER).build();
+        jdbc.sql("DELETE FROM spring_session").update();
+    }
+
+    @Test
+    void aGuestIsNotTheOperatorAndSettleSaysSo() throws Exception {
+        assertThat(get("/session").statusCode()).as("nobody yet").isEqualTo(401);
+        assertThat(get("/login/options").body()).isEqualTo("{\"guest\":true}");
+
+        assertThat(enter().statusCode()).isEqualTo(204);
+
+        assertThat(get("/session").body()).isEqualTo("{\"loginRequired\":true,\"user\":\"guest\",\"guest\":true}");
+        assertThat(asOperator("/session").body()).contains("\"user\":\"operator\"", "\"guest\":false");
+        for (String page : List.of("desk", "settlement", "lab")) {
+            assertThat(get("/console/" + page + ".html").statusCode()).as(page).isEqualTo(200);
+        }
+    }
+
+    /** Goes through every endpoint there is, so that a new one is closed until somebody decides otherwise. */
+    @Test
+    void aGuestReadsWhatTheConsoleShowsAndNothingElse() throws Exception {
+        enter();
+        Set<String> let = new TreeSet<>();
+        List<String> asked = new ArrayList<>();
+        for (var mapping : endpoints.getHandlerMethods().keySet()) {
+            Set<RequestMethod> methods = mapping.getMethodsCondition().getMethods();
+            for (String pattern : mapping.getPatternValues()) {
+                if (OPEN_TO_ALL.contains(pattern)) {
+                    continue;
+                }
+                assertThat(methods).as(pattern + " names its methods").isNotEmpty();
+                for (RequestMethod method : methods) {
+                    String path = pattern.contains("/payments/") ? pattern.replace("{id}", UUID.randomUUID().toString())
+                            : pattern.replaceAll("\\{[a-zA-Z]+}", "1");
+                    int status = send(method.name(), path, "{}").statusCode();
+                    asked.add(method + " " + pattern);
+                    if (status != 403) {
+                        let.add(method + " " + pattern);
+                    }
+                }
+            }
+        }
+        assertThat(asked).as("the endpoints were found").contains("POST /payments", "GET /accounts/{id}",
+                "POST /ops/payments/{id}/resolution", "POST /ops/dead-letters/{eventId}/retry").hasSizeGreaterThan(20);
+        assertThat(let).containsExactlyInAnyOrderElementsOf(READABLE.stream().map(path -> "GET " + path).toList());
+        for (String other : List.of("/actuator/prometheus", "/actuator/metrics", "/swagger-ui.html", "/swagger-ui/index.html", "/v3/api-docs")) {
+            assertThat(get(other).statusCode()).as(other).isEqualTo(403);
+        }
+    }
+
+    @Test
+    void aGuestSeesTheMoneyButNotThePeople() throws Exception {
+        String unique = Integer.toString(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
+        String bank = "GST" + unique;
+        participants.upsert(bank, "Bank", "http://localhost:1");
+        String payer = account("Zanele-" + unique);
+        send("POST", "/sim/accounts/" + payer + "/deposits", "{\"amount\":\"50.00\"}", BASIC);
+        String here = pay(payer, "\"payeeAccountId\":" + account("Bongani-" + unique));
+        String elsewhere = pay(payer, "\"beneficiary\":{\"bankCode\":\"%s\",\"accountNumber\":\"ACC-%s\",\"name\":\"Lerato\"}".formatted(bank, unique));
+        jdbc.sql("INSERT INTO operator_action (action, payment_id, operator, reason) VALUES ('RETRY_DELIVERY', :id::uuid, :who, :why)")
+                .param("id", elsewhere).param("who", "naledi-" + unique).param("why", "Zanele called, " + unique).update();
+        jdbc.sql("""
+                INSERT INTO inbound_message (message_id, participant_code, message_type, payload, payment_id, outcome, detail, conflict_kind, reported_status)
+                VALUES (:message, :bank, 'x', '{}', :id::uuid, 'CONFLICT', :detail, 'OUTCOME', 'RJCT')
+                """).param("message", "MSG-" + unique).param("bank", bank).param("id", elsewhere)
+                .param("detail", "account of Lerato " + unique).update();
+        long cycle = unusableStatementAndDifferences(bank, unique);
+        long entry = jdbc.sql("SELECT id FROM journal_entry WHERE reference = ?").param("payment:" + here).query(Long.class).single();
+
+        enter();
+        for (String path : List.of("/ops/desk", "/ops/payments/" + here + "/history", "/ops/payments/" + elsewhere + "/history",
+                "/ops/ledger-entries/" + entry, "/ops/reconciliation-exceptions?includeResolved=true&cycleId=" + cycle, "/ops/refused-statements")) {
+            assertThat(asOperator(path).body().replace(bank, "")).as("an operator sees it at " + path).contains(unique);
+            HttpResponse<String> shown = get(path);
+            assertThat(shown.statusCode()).as(path).isEqualTo(200);
+            // Payment and message ids are random, so the bank's code is the only place for these digits.
+            assertThat(shown.body().replace(bank, "")).as(path).doesNotContain(unique, "Zanele", "Bongani", "Lerato", "naledi");
+        }
+        assertThat(get("/ops/payments/" + here + "/history").body())
+                .contains("\"payer\":\"A customer\"", "\"payee\":\"A customer\"", "\"account\":\"A customer\"", "\"amount\":\"10.00\"");
+        assertThat(get("/ops/payments/" + elsewhere + "/history").body())
+                .contains("\"payee\":\"a customer of " + bank + "\"", "\"operator\":\"an operator\"", "Payments in transit ZAR");
+    }
+
+    @Test
+    void aGuestSessionNeedsTheCsrfTokenAndIsAlwaysANewOne() throws Exception {
+        get("/console/login.html");
+        assertThat(browser.send(request("/login/guest").POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode()).as("without the token").isEqualTo(403);
+
+        enter();
+        String first = session();
+        enter();
+        assertThat(session()).isNotEqualTo(first);
+        assertThat(jdbc.sql("SELECT max_inactive_interval FROM spring_session WHERE principal_name = 'guest'").query(Integer.class).list())
+                .as("the first one is gone, and a guest's session is short").containsExactly(900);
+    }
+
+    @Test
+    void aGuestWhoSignsInGetsAnOperatorsSession() throws Exception {
+        enter();
+        String asGuest = session();
+
+        HttpResponse<String> signedIn = browser.send(request("/login").header("X-XSRF-TOKEN", token())
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("username=operator&password=correct+horse+battery")).build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(signedIn.headers().firstValue("Location").orElseThrow()).doesNotContain("error");
+        assertThat(session()).isNotEqualTo(asGuest);
+        assertThat(get("/session").body()).contains("\"user\":\"operator\"", "\"guest\":false");
+        assertThat(get("/ops/dead-letters").statusCode()).isEqualTo(200);
+        assertThat(jdbc.sql("SELECT principal_name, max_inactive_interval FROM spring_session").query().listOfRows())
+                .singleElement().satisfies(row -> assertThat(row).containsEntry("max_inactive_interval", 1800).containsEntry("principal_name", "operator"));
+    }
+
+    @Test
+    void thereIsRoomForSoManyGuestsAndOperatorsAlwaysGetIn() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            cookies.getCookieStore().removeAll();
+            assertThat(enter().statusCode()).isEqualTo(204);
+        }
+        cookies.getCookieStore().removeAll();
+        HttpResponse<String> full = enter();
+        assertThat(full.statusCode()).isEqualTo(429);
+        assertThat(full.headers().firstValue("Retry-After")).hasValue("60");
+        assertThat(asOperator("/ops/desk").statusCode()).isEqualTo(200);
+
+        jdbc.sql("UPDATE spring_session SET expiry_time = 0").update();
+        assertThat(enter().statusCode()).as("the others have left").isEqualTo(204);
+    }
+
+    private long unusableStatementAndDifferences(String bank, String unique) {
+        long cycle = jdbc.sql("""
+                INSERT INTO settlement_cycle (currency, business_date, opens_at, closes_at, status, settled_at)
+                VALUES ('DKK', DATE '2020-01-01', TIMESTAMPTZ '2020-01-01 00:00Z', TIMESTAMPTZ '2020-01-02 00:00Z', 'SETTLED', now()) RETURNING id
+                """).query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO refused_statement (cycle_id, participant_code, kind, reason, answer_start, answer_length)
+                VALUES (?, ?, 'INVALID', ?, ?, 10)""").params(cycle, bank, "no account " + unique, "{\"account\":" + unique + "}").update();
+        String other = bank + "X";
+        participants.upsert(other, "Bank", "http://localhost:1");
+        jdbc.sql("""
+                WITH statement AS (INSERT INTO participant_statement (statement_id, participant_code, cycle_id, entry_count, total_amount, payload)
+                                   VALUES ('S-1', :bank, :cycle, 1, 100, '{}') RETURNING id),
+                     line AS (INSERT INTO statement_line (statement_id, line_number, entry_reference, amount, booked_at)
+                              SELECT id, 1, :reference, 100, now() FROM statement RETURNING id, statement_id),
+                     item AS (INSERT INTO reconciliation_item (statement_id, statement_line_id, result, reason)
+                              SELECT statement_id, id, 'UNKNOWN_PAYMENT', :reason FROM line RETURNING id)
+                INSERT INTO reconciliation_resolution (item_id, operator, reason) SELECT id, :operator, :reason FROM item
+                """).param("bank", other).param("cycle", cycle).param("reference", "REF-" + unique)
+                .param("reason", "paid to Lerato " + unique).param("operator", "naledi-" + unique).update();
+        return cycle;
+    }
+
+    private String account(String name) throws Exception {
+        return field(send("POST", "/sim/accounts", "{\"name\":\"" + name + "\",\"currency\":\"ZAR\"}", BASIC), "\"id\":(\\d+)");
+    }
+
+    private String pay(String payer, String to) throws Exception {
+        return field(send("POST", "/payments", "{\"payerAccountId\":%s,%s,\"amount\":\"10.00\",\"currency\":\"ZAR\"}".formatted(payer, to), BASIC),
+                "\"id\":\"([^\"]+)\"");
+    }
+
+    private static String field(HttpResponse<String> response, String pattern) {
+        var match = java.util.regex.Pattern.compile(pattern).matcher(response.body());
+        assertThat(match.find()).as(response.body()).isTrue();
+        return match.group(1);
+    }
+
+    private HttpResponse<String> enter() throws Exception {
+        get("/console/login.html"); // sets the XSRF-TOKEN cookie
+        return send("POST", "/login/guest", "");
+    }
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return send("GET", path, null);
+    }
+
+    private HttpResponse<String> asOperator(String path) throws Exception {
+        return HttpClient.newHttpClient().send(request(path).header("Authorization", BASIC).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> send(String method, String path, String body) throws Exception {
+        return send(method, path, body, null);
+    }
+
+    private HttpResponse<String> send(String method, String path, String body, String authorization) throws Exception {
+        HttpRequest.Builder request = request(path).header("X-XSRF-TOKEN", token()).header("Content-Type", "application/json")
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+        if (authorization != null) {
+            request.header("Authorization", authorization);
+        }
+        return browser.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("X-Requested-With", "fetch");
+    }
+
+    private String token() {
+        return cookie("XSRF-TOKEN");
+    }
+
+    private String session() {
+        return cookie("SESSION");
+    }
+
+    private String cookie(String name) {
+        return cookies.getCookieStore().getCookies().stream().filter(cookie -> cookie.getName().equals(name))
+                .map(HttpCookie::getValue).findFirst().orElse("");
+    }
+}

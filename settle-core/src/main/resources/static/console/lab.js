@@ -1,4 +1,4 @@
-import { $, api, el, money, notice, securityHeaders } from './common.js';
+import { $, api, el, guest, money, notice, securityHeaders } from './common.js';
 
 const BANK = 'SIMA';
 const ACCOUNT = 'B-200';
@@ -34,6 +34,7 @@ const FAULTS = [
 const CHECKS = [['L1', 'Every entry balances'], ['L5', 'No money created or lost'], ['L4', 'Balances add up from entries'],
   ['P1', 'No payment applied twice'], ['P5', 'No refund without evidence']];
 
+const looksOnly = await guest;
 let running = null;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const setScenario = scenario => api(`/sim/banks/${BANK}/scenario`, 'PUT', { scenario });
@@ -94,7 +95,7 @@ function renderFaults() {
   $('faults').replaceChildren(...FAULTS.map(fault => {
     const button = el('button', 'fault');
     button.type = 'button';
-    button.disabled = !!running;
+    button.disabled = !!running || looksOnly;
     button.setAttribute('aria-pressed', fault === current);
     button.append(el('strong', '', fault.name), el('span', '', fault.text));
     button.onclick = () => run(fault);
@@ -173,6 +174,12 @@ async function run(fault) {
     running = null;
     renderFaults();
   }
+}
+
+if (looksOnly) {
+  $('title').textContent = 'Only an operator can run a failure';
+  $('subtitle').textContent = 'A run makes a payment and changes how the simulated bank behaves, and a guest only looks. The operator desk shows what became of earlier payments.';
+  $('why').textContent = 'A run ends with a comparison of both sides\' books here.';
 }
 
 addEventListener('pagehide', () => {

@@ -1,5 +1,6 @@
 package dev.settle.core.api;
 
+import dev.settle.core.security.Guests;
 import dev.settle.core.security.SecuritySettings;
 import java.security.Principal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -9,7 +10,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class SessionController {
 
-    record Session(boolean loginRequired, String user) {}
+    /** @param guest whether the caller may only look around; see docs/adr/0016-guest-access.md */
+    record Session(boolean loginRequired, String user, boolean guest) {}
 
     private final SecuritySettings settings;
 
@@ -19,6 +21,6 @@ class SessionController {
 
     @GetMapping("/session")
     Session session(Principal principal) {
-        return new Session(settings.enabled(), principal == null ? null : principal.getName());
+        return new Session(settings.enabled(), principal == null ? null : principal.getName(), Guests.isGuest(principal));
     }
 }

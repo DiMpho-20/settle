@@ -6,6 +6,7 @@ import dev.settle.core.payments.PaymentsInCycle;
 import dev.settle.core.reconciliation.Reconciliation;
 import dev.settle.core.reconciliation.ReconciliationException;
 import dev.settle.core.reconciliation.RefusedStatement;
+import dev.settle.core.security.Guests;
 import dev.settle.core.settlement.SettlementCycle;
 import dev.settle.core.settlement.SettlementCycles;
 import java.security.Principal;
@@ -51,12 +52,15 @@ class SettlementController {
                         String currency, Instant bookedAt, Instant raisedAt, String resolvedBy, String resolution,
                         Instant resolvedAt) {
 
+        /** Who closed a difference that a later statement explained. */
+        static final String BY_ITSELF = "Settle";
+
         static ExceptionRow from(ReconciliationException e) {
             var resolution = e.resolution();
             return new ExceptionRow(e.id(), e.kind(), e.reason(), e.bankCode(), e.cycleId(), e.paymentId(),
                     e.paymentState(), major(e.paymentMinorUnits(), e.currency()), e.entryReference(),
                     major(e.bookedMinorUnits(), e.currency()), e.currency(), e.bookedAt(), e.raisedAt(),
-                    resolution == null ? null : resolution.operator() == null ? "Settle" : resolution.operator(),
+                    resolution == null ? null : resolution.operator() == null ? BY_ITSELF : resolution.operator(),
                     resolution == null ? null : resolution.reason(), resolution == null ? null : resolution.resolvedAt());
         }
     }
@@ -87,14 +91,16 @@ class SettlementController {
     /** Differences between Settle and the banks, newest first (at most 100); by default only the open ones, and of every cycle. */
     @GetMapping("/reconciliation-exceptions")
     List<ExceptionRow> exceptions(@RequestParam(defaultValue = "false") boolean includeResolved,
-                                  @RequestParam(required = false) Long cycleId) {
-        return reconciliation.exceptions(cycleId, !includeResolved, MAX_EXCEPTIONS).stream().map(ExceptionRow::from).toList();
+                                  @RequestParam(required = false) Long cycleId, Principal caller) {
+        return reconciliation.exceptions(cycleId, !includeResolved, MAX_EXCEPTIONS).stream().map(ExceptionRow::from)
+                .map(row -> Guests.isGuest(caller) ? GuestView.of(row) : row).toList();
     }
 
     /** Statements Settle could not use, latest refusal first (at most 100); by default only the ones without a good one since. */
     @GetMapping("/refused-statements")
-    List<RefusedStatement> refused(@RequestParam(defaultValue = "false") boolean includeResolved) {
-        return reconciliation.refused(!includeResolved, MAX_REFUSED);
+    List<RefusedStatement> refused(@RequestParam(defaultValue = "false") boolean includeResolved, Principal caller) {
+        return reconciliation.refused(!includeResolved, MAX_REFUSED).stream()
+                .map(statement -> Guests.isGuest(caller) ? GuestView.of(statement) : statement).toList();
     }
 
     /** Records how a person dealt with an exception. Moves no money. 409 if it is already resolved. */
