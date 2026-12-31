@@ -170,7 +170,7 @@ public class Reconciliation {
                 answer.payload());
         List<Line> lines = repository.insertLines(statement, read.entries());
         List<Finding> findings = StatementMatcher.match(cycle.id(), lines,
-                repository.knownPayments(cycle, participantCode, lines), repository.refusedBefore(cycle, participantCode));
+                repository.known(cycle, participantCode, lines), repository.refusedBefore(cycle, participantCode));
         repository.insertFindings(statement, findings);
         int closed = repository.closeExplainedBy(statement);
         faults.reach(FaultPoints.Point.BEFORE_RECONCILIATION_COMMIT);

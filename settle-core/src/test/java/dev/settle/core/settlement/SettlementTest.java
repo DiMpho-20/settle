@@ -1,5 +1,6 @@
 package dev.settle.core.settlement;
 
+import static dev.settle.core.support.IncomingMessages.instruction;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -16,6 +17,9 @@ import dev.settle.core.payments.StatusReportHandler;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.support.Await;
 import dev.settle.core.support.ClearedPayments;
+import dev.settle.core.support.IncomingMessages;
+import dev.settle.core.support.LedgerFixtures;
+import dev.settle.core.incoming.IncomingPayment;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.MutableClock;
 import dev.settle.core.support.PostgresTestcontainer;
@@ -45,7 +49,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * the other tests sharing this database clear into. {@code SettlementEndToEndTest} covers it.
  */
 @IntegrationTest
-@Import(ClearedPayments.class)
+@Import({ClearedPayments.class, IncomingMessages.class})
 class SettlementTest {
 
     /** 17:00 in Johannesburg on a day far from any other test's. */
@@ -54,6 +58,8 @@ class SettlementTest {
     @Autowired Settlement settlement;
     @Autowired SettlementCycles cycles;
     @Autowired ClearedPayments payments;
+    @Autowired IncomingMessages incoming;
+    @Autowired LedgerFixtures fixtures;
     @Autowired ParticipantRegistry participants;
     @Autowired InternalAccounts accounts;
     @Autowired Ledger ledger;
@@ -99,9 +105,9 @@ class SettlementTest {
         assertThat(settled.settled()).isTrue();
         assertThat(settled.businessDate()).hasToString("2031-05-14");
         assertThat(cycles.positions(cycle)).containsExactlyInAnyOrder(
-                new SettlementPosition(bank.code(), 2, 1_250),
-                new SettlementPosition(otherBank.code(), 1, 40),
-                new SettlementPosition("SETTLE", 3, -1_290));
+                new SettlementPosition(bank.code(), 2, 0, 0, 1_250),
+                new SettlementPosition(otherBank.code(), 1, 0, 0, 40),
+                new SettlementPosition("SETTLE", 3, 0, 0, -1_290));
         assertThat(postings(settled.journalEntryId())).containsExactlyInAnyOrder(
                 "DUE-TO-" + bank.code() + "-" + currency + " 1250",
                 "DUE-TO-" + otherBank.code() + "-" + currency + " 40",
@@ -115,6 +121,66 @@ class SettlementTest {
         }
         assertThat(payments.state(open.id())).as("not cleared, so not settled").isEqualTo(PaymentState.ROUTED);
         payments.report(open, bank, TransactionStatus.RJCT);
+    }
+
+    /** S1 with money going both ways: the entry moves the difference, and both debts are gone. */
+    @Test
+    void bothDirectionsAreNettedPerBank() {
+        String customer = fixtures.customer(currency, 0).code();
+        long cycle = payments.cycleOf(payments.cleared(currency, bank, 1_000));
+        incoming.receive(instruction(bank.code(), customer, "3.00", currency));
+        IncomingPayment evenOut = incoming.receive(instruction(otherBank.code(), customer, "0.40", currency));
+        payments.cleared(currency, otherBank, 40);
+        assertThat(owedBy(bank)).isEqualTo(300);
+
+        clock.setTo(CUT_OFF);
+        SettlementCycle settled = settlement.settle(cycle).orElseThrow();
+
+        assertThat(cycles.positions(cycle)).containsExactlyInAnyOrder(
+                new SettlementPosition(bank.code(), 1, 1, 300, 700),
+                new SettlementPosition(otherBank.code(), 1, 1, 40, 0),
+                new SettlementPosition("SETTLE", 2, 2, 340, -700));
+        assertThat(postings(settled.journalEntryId())).containsExactlyInAnyOrder(
+                "DUE-TO-" + bank.code() + "-" + currency + " 1000", "DUE-FROM-" + bank.code() + "-" + currency + " -300",
+                "DUE-TO-" + otherBank.code() + "-" + currency + " 40", "DUE-FROM-" + otherBank.code() + "-" + currency + " -40",
+                "SETTLEMENT-" + currency + " -700");
+        for (StubParticipant each : List.of(bank, otherBank)) {
+            assertThat(owed(each)).isZero();
+            assertThat(owedBy(each)).isZero();
+        }
+        assertThat(jdbc.sql("SELECT state FROM incoming_payment WHERE id = ?").param(evenOut.id()).query(String.class).single())
+                .isEqualTo("SETTLED");
+        assertThat(jdbc.sql("SELECT string_agg(what, ',' ORDER BY id) FROM incoming_payment_event WHERE incoming_payment_id = ?")
+                .param(evenOut.id()).query(String.class).single()).isEqualTo("CREDITED,SETTLED");
+    }
+
+    @Test
+    void aBankThatOnlySentPaymentsPaysSettle() {
+        String customer = fixtures.customer(currency, 0).code();
+        long cycle = incoming.receive(instruction(bank.code(), customer, "3.00", currency)).settlementCycleId();
+        clock.setTo(CUT_OFF);
+        SettlementCycle settled = settlement.settle(cycle).orElseThrow();
+
+        assertThat(cycles.positions(cycle)).containsExactlyInAnyOrder(
+                new SettlementPosition(bank.code(), 0, 1, 300, -300), new SettlementPosition("SETTLE", 0, 1, 300, 300));
+        assertThat(postings(settled.journalEntryId())).containsExactlyInAnyOrder(
+                "DUE-FROM-" + bank.code() + "-" + currency + " -300", "SETTLEMENT-" + currency + " 300");
+        assertThat(balance(accounts.settlement(currency))).isEqualTo(300);
+    }
+
+    /** What even amounts leave is no transfer, but the debts still have to be cleared by an entry. */
+    @Test
+    void evenAmountsAreSettledWithoutMoneyMoving() {
+        String customer = fixtures.customer(currency, 0).code();
+        long cycle = payments.cycleOf(payments.cleared(currency, bank, 300));
+        incoming.receive(instruction(bank.code(), customer, "3.00", currency));
+        clock.setTo(CUT_OFF);
+        SettlementCycle settled = settlement.settle(cycle).orElseThrow();
+
+        assertThat(postings(settled.journalEntryId())).hasSize(2);
+        assertThat(balance(accounts.settlement(currency))).isZero();
+        assertThat(owed(bank)).isZero();
+        assertThat(owedBy(bank)).isZero();
     }
 
     /** S3: a millisecond, and the smallest step the clock can take, either side of the cut-off. */
@@ -200,7 +266,7 @@ class SettlementTest {
         settling.get(10, TimeUnit.SECONDS);
 
         assertThat(payments.state(slow.id())).isEqualTo(PaymentState.SETTLED);
-        assertThat(cycles.positions(cycle)).contains(new SettlementPosition(bank.code(), 2, 560));
+        assertThat(cycles.positions(cycle)).contains(new SettlementPosition(bank.code(), 2, 0, 0, 560));
         assertThat(owed(bank)).isZero();
     }
 
@@ -341,6 +407,10 @@ class SettlementTest {
 
     private long owed(StubParticipant to) {
         return -balance(accounts.dueTo(to.code(), currency));
+    }
+
+    private long owedBy(StubParticipant from) {
+        return balance(accounts.dueFrom(from.code(), currency));
     }
 
     private long balance(AccountId account) {

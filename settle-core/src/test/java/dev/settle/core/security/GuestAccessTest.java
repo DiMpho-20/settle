@@ -47,7 +47,8 @@ class GuestAccessTest {
             "/ops/ledger-entries/{id}", "/ops/settlement-cycles", "/ops/settlement-cycles/{id}",
             "/ops/reconciliation-exceptions", "/ops/refused-statements");
     /** These do not ask who is signed in. Banks have a token instead. */
-    static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/error", "/participants/{code}/status-reports");
+    static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/error", "/participants/{code}/status-reports",
+            "/participants/{code}/instructions", "/participants/{code}/instructions/{messageId}");
 
     @LocalServerPort
     int port;

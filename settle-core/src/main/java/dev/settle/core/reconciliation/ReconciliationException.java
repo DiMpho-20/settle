@@ -8,13 +8,14 @@ import java.util.UUID;
  * units.
  *
  * @param kind one of the {@code StatementMatcher.Result} names other than MATCHED
- * @param paymentId null if the bank booked something Settle does not know
+ * @param paymentId the payment Settle sent; null if the difference is not about one
+ * @param incomingPaymentId the payment Settle received; both are null if the bank booked something Settle does not know
  * @param entryReference the bank's reference for the line; null if the payment is missing
  * @param resolution null while the exception is open
  */
 public record ReconciliationException(
         long id, String kind, String reason, String bankCode, long cycleId, String currency, UUID paymentId,
-        String paymentState, Long paymentMinorUnits, String entryReference, Long bookedMinorUnits, Instant bookedAt,
+        UUID incomingPaymentId, String paymentState, Long paymentMinorUnits, String entryReference, Long bookedMinorUnits, Instant bookedAt,
         Instant raisedAt, Resolution resolution) {
 
     /** {@code operator} is null if a later statement or cycle explained the difference. */

@@ -45,7 +45,7 @@ final class GuestView {
     static SettlementController.ExceptionRow of(SettlementController.ExceptionRow e) {
         String closedBy = e.resolvedBy() == null || e.resolvedBy().equals(SettlementController.ExceptionRow.BY_ITSELF)
                 ? e.resolvedBy() : OPERATOR;
-        return new SettlementController.ExceptionRow(e.id(), e.kind(), null, e.bankCode(), e.cycleId(), e.paymentId(),
+        return new SettlementController.ExceptionRow(e.id(), e.kind(), null, e.bankCode(), e.cycleId(), e.paymentId(), e.incomingPaymentId(),
                 e.paymentState(), e.paymentAmount(), null, e.bookedAmount(), e.currency(), e.bookedAt(), e.raisedAt(),
                 closedBy, null, e.resolvedAt());
     }

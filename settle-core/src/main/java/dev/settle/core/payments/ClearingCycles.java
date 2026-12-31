@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.Currency;
 
 /**
- * Decides when a payment cleared and which settlement cycle that puts it in. Implemented by the
+ * Decides when a payment cleared, or an incoming one was credited, and which settlement cycle that puts it in. Implemented by the
  * settlement module, so that payments do not depend on it.
  */
 public interface ClearingCycles {

@@ -22,7 +22,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-/** Statements, what became of their lines, and the exception queue. Reads payments, never writes them. */
+/** Statements, what became of their lines, and the exception queue. Reads payments of both directions, never writes them. */
 @Repository
 class ReconciliationRepository {
 
@@ -32,7 +32,8 @@ class ReconciliationRepository {
     private static final RowMapper<ReconciliationException> EXCEPTION = (rs, row) -> new ReconciliationException(
             rs.getLong("id"), rs.getString("result"), rs.getString("reason"), rs.getString("participant_code"),
             rs.getLong("cycle_id"), rs.getString("currency"), rs.getObject("payment_id", UUID.class),
-            rs.getString("state"), rs.getObject("payment_amount", Long.class), rs.getString("entry_reference"),
+            rs.getObject("incoming_payment_id", UUID.class), rs.getString("state"),
+            rs.getObject("payment_amount", Long.class), rs.getString("entry_reference"),
             rs.getObject("line_amount", Long.class),
             rs.getTimestamp("booked_at") == null ? null : rs.getTimestamp("booked_at").toInstant(),
             rs.getTimestamp("created_at").toInstant(),
@@ -40,7 +41,8 @@ class ReconciliationRepository {
                     rs.getString("operator"), rs.getString("resolution"), rs.getTimestamp("resolved_at").toInstant()));
 
     private static final String SELECT_EXCEPTIONS = """
-            SELECT i.*, s.participant_code, s.cycle_id, c.currency, p.state, p.amount AS payment_amount,
+            SELECT i.*, s.participant_code, s.cycle_id, c.currency, coalesce(p.state, n.state) AS state,
+                   coalesce(p.amount, n.amount) AS payment_amount,
                    l.entry_reference, l.amount AS line_amount, l.booked_at,
                    r.operator, r.reason AS resolution, r.resolved_at
               FROM reconciliation_item i
@@ -48,6 +50,7 @@ class ReconciliationRepository {
               JOIN settlement_cycle c ON c.id = s.cycle_id
               LEFT JOIN statement_line l ON l.id = i.statement_line_id
               LEFT JOIN payment p ON p.id = i.payment_id
+              LEFT JOIN incoming_payment n ON n.id = i.incoming_payment_id
               LEFT JOIN reconciliation_resolution r ON r.item_id = i.id
              WHERE i.result <> 'MATCHED'
             """;
@@ -176,10 +179,10 @@ class ReconciliationRepository {
     List<Line> insertLines(long statement, List<StatementReader.Entry> entries) {
         return jdbc.sql("""
                         INSERT INTO statement_line (statement_id, line_number, entry_reference, original_message_id,
-                                                    end_to_end_id, amount, creditor_account, booked_at)
+                                                    end_to_end_id, amount, creditor_account, booked_at, direction)
                         SELECT :statement, line.* FROM unnest(:numbers, :references, :messages, :endToEnds, :amounts,
-                                                              :accounts, :bookings) AS line
-                        RETURNING id, original_message_id, end_to_end_id, amount, creditor_account
+                                                              :accounts, :bookings, :directions) AS line
+                        RETURNING id, original_message_id, end_to_end_id, amount, creditor_account, direction = 'DBIT' AS incoming
                         """)
                 .param("statement", statement)
                 .param("numbers", IntStream.rangeClosed(1, entries.size()).boxed().toArray(Integer[]::new))
@@ -189,13 +192,47 @@ class ReconciliationRepository {
                 .param("amounts", entries.stream().map(StatementReader.Entry::minorUnits).toArray(Long[]::new))
                 .param("accounts", texts(entries, e -> e.source().creditorAccount()))
                 .param("bookings", entries.stream().map(e -> Timestamp.from(e.source().bookingDateTime())).toArray(Timestamp[]::new))
+                .param("directions", texts(entries, e -> e.source().creditDebitIndicator()))
                 .query((rs, row) -> new Line(rs.getLong("id"), rs.getString("original_message_id"),
-                        rs.getString("end_to_end_id"), rs.getLong("amount"), rs.getString("creditor_account")))
+                        rs.getString("end_to_end_id"), rs.getLong("amount"), rs.getString("creditor_account"),
+                        rs.getBoolean("incoming")))
                 .list();
     }
 
-    /** The bank's payments that are in the cycle or that one of the lines names. */
-    List<Known> knownPayments(SettlementCycle cycle, String participantCode, List<Line> lines) {
+    /** The bank's payments of both directions that are in the cycle or that one of the lines names. */
+    List<Known> known(SettlementCycle cycle, String participantCode, List<Line> lines) {
+        return Stream.concat(
+                sent(cycle, participantCode, lines.stream().filter(line -> !line.incoming()).toList()).stream(),
+                received(cycle, participantCode, lines.stream().filter(Line::incoming).toList()).stream()).toList();
+    }
+
+    /** A rejected payment comes before one that was credited with the same reference, which then counts. */
+    private List<Known> received(SettlementCycle cycle, String participantCode, List<Line> lines) {
+        return jdbc.sql("""
+                        SELECT p.id, p.message_id, p.end_to_end_id, p.amount, p.creditor_account, p.state, p.settlement_cycle_id,
+                               EXISTS (SELECT 1 FROM reconciliation_item r
+                                        WHERE r.incoming_payment_id = p.id AND r.statement_line_id IS NOT NULL) AS listed
+                          FROM incoming_payment p
+                         WHERE p.participant_code = :bank AND p.currency = :currency
+                           AND p.id IN (SELECT id FROM incoming_payment WHERE settlement_cycle_id = :cycle
+                                        UNION SELECT id FROM incoming_payment
+                                               WHERE participant_code = :bank AND message_id = ANY(:messages)
+                                        UNION SELECT id FROM incoming_payment
+                                               WHERE participant_code = :bank AND end_to_end_id = ANY(:endToEnds))
+                         ORDER BY p.state = 'REJECTED' DESC, p.received_at, p.id
+                        """)
+                .param("bank", participantCode)
+                .param("currency", cycle.currency().getCurrencyCode())
+                .param("cycle", cycle.id())
+                .param("messages", texts(lines, Line::messageId))
+                .param("endToEnds", texts(lines, Line::endToEndId))
+                .query((rs, row) -> new Known(rs.getObject("id", UUID.class), rs.getString("message_id"), rs.getLong("amount"),
+                        rs.getString("creditor_account"), rs.getString("state"), rs.getObject("settlement_cycle_id", Long.class),
+                        rs.getBoolean("listed"), null, rs.getString("end_to_end_id"), true))
+                .list();
+    }
+
+    private List<Known> sent(SettlementCycle cycle, String participantCode, List<Line> lines) {
         return jdbc.sql("""
                         SELECT p.id, i.message_id, p.amount, p.creditor_account, p.state, p.settlement_cycle_id,
                                EXISTS (SELECT 1 FROM reconciliation_item r
@@ -226,13 +263,14 @@ class ReconciliationRepository {
 
     void insertFindings(long statement, List<Finding> findings) {
         jdbc.sql("""
-                        INSERT INTO reconciliation_item (statement_id, result, statement_line_id, payment_id, rule, reason)
-                        SELECT :statement, item.* FROM unnest(:results, :lines, :payments, :rules, :reasons) AS item
+                        INSERT INTO reconciliation_item (statement_id, result, statement_line_id, payment_id, incoming_payment_id, rule, reason)
+                        SELECT :statement, item.* FROM unnest(:results, :lines, :payments, :incoming, :rules, :reasons) AS item
                         """)
                 .param("statement", statement)
                 .param("results", texts(findings, f -> f.result().name()))
                 .param("lines", findings.stream().map(Finding::lineId).toArray(Long[]::new))
-                .param("payments", findings.stream().map(Finding::paymentId).toArray(UUID[]::new))
+                .param("payments", findings.stream().map(f -> f.incoming() ? null : f.paymentId()).toArray(UUID[]::new))
+                .param("incoming", findings.stream().map(f -> f.incoming() ? f.paymentId() : null).toArray(UUID[]::new))
                 .param("rules", texts(findings, f -> f.rule() == null ? null : f.rule().name()))
                 .param("reasons", texts(findings, Finding::reason))
                 .update();
@@ -247,8 +285,12 @@ class ReconciliationRepository {
                         INSERT INTO reconciliation_resolution (item_id, matched_item_id, reason)
                         SELECT e.id, m.id, 'matched later: ' || m.reason
                           FROM reconciliation_item m
-                          JOIN reconciliation_item e ON e.payment_id = m.payment_id
-                               AND e.result IN ('NOT_CLEARED_HERE', 'MISSING_FROM_STATEMENT')
+                          JOIN LATERAL (
+                               SELECT id FROM reconciliation_item WHERE payment_id = m.payment_id
+                                  AND result IN ('NOT_CLEARED_HERE', 'MISSING_FROM_STATEMENT')
+                               UNION ALL
+                               SELECT id FROM reconciliation_item WHERE incoming_payment_id = m.incoming_payment_id
+                                  AND result = 'MISSING_FROM_STATEMENT') e ON true
                          WHERE m.statement_id = ? AND m.result = 'MATCHED'
                            AND NOT EXISTS (SELECT 1 FROM reconciliation_resolution r WHERE r.item_id = e.id)
                         """)

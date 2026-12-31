@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -409,6 +410,139 @@ class InvariantCheckerTest {
     }
 
     @Test
+    void acceptsAnIncomingPaymentInEveryState() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            credited(jdbc, "CREDITED", cycle(jdbc, "XTS", "OPEN"), 100);
+            UUID rejected = incoming(jdbc, "REJECTED", null, 100, null, null, "E-" + UUID.randomUUID());
+            history(jdbc, rejected, "REJECTED");
+        });
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void acceptsACycleThatNetsBothDirections() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long cycle = cycle(jdbc, "XTS", "SETTLED");
+            credited(jdbc, "SETTLED", cycle, 100);
+            netted(jdbc, cycle, 100, 1);
+            settlementEntry(jdbc, cycle, named(jdbc, "SETTLEMENT-XTS"), 100, named(jdbc, "DUE-FROM-SIMA-XTS"), -100);
+        });
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void detectsAPositionThatLeavesOutWhatTheBankSent() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long cycle = cycle(jdbc, "XTS", "SETTLED");
+            credited(jdbc, "SETTLED", cycle, 100);
+            netted(jdbc, cycle, 70, 1);
+            settlementEntry(jdbc, cycle, named(jdbc, "SETTLEMENT-XTS"), 70, named(jdbc, "DUE-FROM-SIMA-XTS"), -70);
+        });
+        assertThat(details(violations, "S1")).containsExactly("cycle " + lastCycle + ", bank SIMA: position -70, payments -100");
+        assertThat(details(violations, "S2")).containsExactly("DUE-FROM-SIMA-XTS: ledger 30, incoming payments 0");
+    }
+
+    @Test
+    void detectsAPositionWithAWrongNumberOfPayments() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long cycle = cycle(jdbc, "XTS", "SETTLED");
+            credited(jdbc, "SETTLED", cycle, 100);
+            netted(jdbc, cycle, 100, 2);
+            settlementEntry(jdbc, cycle, named(jdbc, "SETTLEMENT-XTS"), 100, named(jdbc, "DUE-FROM-SIMA-XTS"), -100);
+        });
+        assertThat(violations).extracting(Violation::invariantId).containsExactly("S1");
+    }
+
+    @Test
+    void detectsASettlementThatCreditsSomebodyElse() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long cycle = cycle(jdbc, "XTS", "SETTLED");
+            credited(jdbc, "SETTLED", cycle, 100);
+            netted(jdbc, cycle, 100, 1);
+            settlementEntry(jdbc, cycle, named(jdbc, "SETTLEMENT-XTS"), 100, account(jdbc, "XTS"), -100);
+        });
+        assertThat(details(violations, "S2")).anyMatch(d -> d.contains("expected an amount due from a bank"))
+                .contains("cycle " + lastCycle + ", bank SIMA: position -100, posted 0");
+    }
+
+    @Test
+    void detectsAReferenceCreditedTwice() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            jdbc.sql("DROP INDEX incoming_payment_reference_once").update();
+            long cycle = cycle(jdbc, "XTS", "OPEN");
+            for (int i = 0; i < 2; i++) {
+                UUID payment = incoming(jdbc, "CREDITED", cycle, 100, account(jdbc, "XTS"), null, "E-SAME");
+                enter(jdbc, payment, named(jdbc, "DUE-FROM-SIMA-XTS"), 100);
+                history(jdbc, payment, "CREDITED");
+            }
+        });
+        assertThat(violations).singleElement().satisfies(v -> {
+            assertThat(v.invariantId()).isEqualTo("I1");
+            assertThat(v.detail()).isEqualTo("SIMA E-SAME: 2");
+        });
+    }
+
+    @Test
+    void detectsASecondCreditForOneIncomingPayment() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            jdbc.sql("DROP INDEX journal_entry_one_per_incoming_payment").update();
+            UUID payment = credited(jdbc, "CREDITED", cycle(jdbc, "XTS", "OPEN"), 100);
+            jdbc.sql("INSERT INTO journal_entry (entry_type, currency, reference) VALUES ('INCOMING_CREDITED', 'XTS', ?)")
+                    .param("incoming:" + payment).update();
+        });
+        assertThat(details(violations, "I1")).hasSize(1);
+    }
+
+    @Test
+    void detectsACreditOfAnotherAmountOrAccount() throws Exception {
+        List<Violation> amount = withPlantedState(jdbc -> {
+            UUID payment = incoming(jdbc, "CREDITED", cycle(jdbc, "XTS", "OPEN"), 100, account(jdbc, "XTS"), null, "E-1");
+            enter(jdbc, payment, named(jdbc, "DUE-FROM-SIMA-XTS"), 99);
+            history(jdbc, payment, "CREDITED");
+        });
+        assertThat(details(amount, "I2")).hasSize(1);
+        assertThat(details(amount, "S2")).containsExactly("DUE-FROM-SIMA-XTS: ledger 99, incoming payments 100");
+        List<Violation> account = withPlantedState(jdbc -> {
+            UUID payment = credited(jdbc, "CREDITED", cycle(jdbc, "XTS", "OPEN"), 100);
+            jdbc.sql("UPDATE incoming_payment SET account_id = ? WHERE id = ?").params(account(jdbc, "XTS"), payment).update();
+        });
+        assertThat(details(account, "I2")).hasSize(1);
+        List<Violation> none = withPlantedState(jdbc ->
+                history(jdbc, incoming(jdbc, "CREDITED", cycle(jdbc, "XTS", "OPEN"), 100, account(jdbc, "XTS"), 0L, "E-1"), "CREDITED"));
+        assertThat(details(none, "I2")).singleElement().asString().endsWith("entry has nothing");
+    }
+
+    @Test
+    void detectsAnIncomingPaymentWhoseHistoryEndsElsewhere() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            UUID payment = credited(jdbc, "CREDITED", cycle(jdbc, "XTS", "OPEN"), 100);
+            history(jdbc, payment, "SETTLED");
+        });
+        assertThat(details(violations, "I3")).singleElement().asString().endsWith("is CREDITED, history says CREDITED,SETTLED");
+    }
+
+    @Test
+    void detectsAnIncomingPaymentLeftOutOfItsSettledCycle() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> credited(jdbc, "CREDITED", cycle(jdbc, "XTS", "SETTLED"), 100));
+        assertThat(details(violations, "S3")).singleElement().asString().contains("is CREDITED", "cycle " + lastCycle + " is SETTLED");
+    }
+
+    @Test
+    void detectsAnIncomingPaymentThatReconciliationSkipped() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            long cycle = cycle(jdbc, "XTS", "SETTLED");
+            credited(jdbc, "SETTLED", cycle, 100);
+            netted(jdbc, cycle, 100, 1);
+            settlementEntry(jdbc, cycle, named(jdbc, "SETTLEMENT-XTS"), 100, named(jdbc, "DUE-FROM-SIMA-XTS"), -100);
+            jdbc.sql("""
+                    INSERT INTO participant_statement (statement_id, participant_code, cycle_id, entry_count, total_amount, payload)
+                    VALUES ('STM-PLANTED', 'SIMA', ?, 0, 0, '{}')
+                    """).param(cycle).update();
+        });
+        assertThat(details(violations, "V3")).singleElement().asString().startsWith("incoming payment ").endsWith("STM-PLANTED");
+    }
+
+    @Test
     void detectsAnOverdueCycle() throws Exception {
         try (Connection connection = PostgresTestcontainer.ownerConnection()) {
             JdbcClient jdbc = JdbcClient.create(new SingleConnectionDataSource(connection, true));
@@ -427,6 +561,72 @@ class InvariantCheckerTest {
     private static long lastCycle;
 
     /** A cycle from an hour ago until an hour from now. XTS is a currency reserved for testing. */
+    /** A credited payment of SIMA's as it should be: its entry, its account and its history. */
+    private static UUID credited(JdbcClient jdbc, String state, long cycle, long amount) {
+        UUID payment = incoming(jdbc, state, cycle, amount, account(jdbc, "XTS"), null, "E-" + UUID.randomUUID());
+        enter(jdbc, payment, named(jdbc, "DUE-FROM-SIMA-XTS"), amount);
+        history(jdbc, payment, "CREDITED");
+        if (state.equals("SETTLED")) {
+            history(jdbc, payment, "SETTLED");
+        }
+        return payment;
+    }
+
+    private static UUID incoming(JdbcClient jdbc, String state, Long cycle, long amount, Long account, Long entry, String endToEnd) {
+        UUID id = UUID.randomUUID();
+        // The entry is a placeholder until enter() makes the real one.
+        Long placeholder = cycle == null ? null : entry != null ? entry : Long.valueOf(-ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE));
+        jdbc.sql("""
+                        INSERT INTO incoming_payment (id, participant_code, message_id, end_to_end_id, state, creditor_account, account_id,
+                                amount, currency, reason_code, report_id, decided_at, journal_entry_id, settlement_cycle_id, payload)
+                        VALUES (:id, 'SIMA', :id::text, :endToEnd, :state, 'CUST-X', :account, :amount, 'XTS',
+                                CASE WHEN :state = 'REJECTED' THEN 'AC01' END, :id::text, now(), :entry, :cycle, '{}')
+                        """)
+                .param("id", id).param("endToEnd", endToEnd).param("state", state).param("account", account, java.sql.Types.BIGINT)
+                .param("amount", amount).param("entry", placeholder, java.sql.Types.BIGINT)
+                .param("cycle", cycle, java.sql.Types.BIGINT).update();
+        return id;
+    }
+
+    private static void enter(JdbcClient jdbc, UUID payment, long dueFrom, long amount) {
+        long entry = jdbc.sql("INSERT INTO journal_entry (entry_type, currency, reference) VALUES ('INCOMING_CREDITED', 'XTS', ?) RETURNING id")
+                .param("incoming:" + payment).query(Long.class).single();
+        jdbc.sql("UPDATE incoming_payment SET journal_entry_id = ? WHERE id = ?").params(entry, payment).update();
+        posting(jdbc, entry, dueFrom, amount, true);
+        posting(jdbc, entry, jdbc.sql("SELECT account_id FROM incoming_payment WHERE id = ?").param(payment).query(Long.class).single(),
+                -amount, true);
+    }
+
+    private static void history(JdbcClient jdbc, UUID payment, String what) {
+        jdbc.sql("INSERT INTO incoming_payment_event (incoming_payment_id, what) VALUES (?, ?)").params(payment, what).update();
+    }
+
+    /** The positions of a cycle in which SIMA only sent payments. */
+    private static void netted(JdbcClient jdbc, long cycle, long amount, int payments) {
+        for (String bank : List.of("SIMA", "SETTLE")) {
+            jdbc.sql("""
+                            INSERT INTO settlement_position (cycle_id, bank_code, payment_count, incoming_count, incoming_amount, net_amount)
+                            VALUES (?, ?, 0, ?, ?, ?)
+                            """).params(cycle, bank, payments, amount, bank.equals("SIMA") ? -amount : amount).update();
+        }
+    }
+
+    private static void settlementEntry(JdbcClient jdbc, long cycle, long debit, long amount, long credit, long negative) {
+        long entry = jdbc.sql("INSERT INTO journal_entry (entry_type, currency, reference) VALUES ('SETTLEMENT', 'XTS', ?) RETURNING id")
+                .param("settlement:" + cycle).query(Long.class).single();
+        posting(jdbc, entry, debit, amount, true);
+        posting(jdbc, entry, credit, negative, true);
+        jdbc.sql("UPDATE settlement_cycle SET journal_entry_id = ? WHERE id = ?").params(entry, cycle).update();
+    }
+
+    private static long named(JdbcClient jdbc, String code) {
+        return jdbc.sql("SELECT id FROM account WHERE code = ?").param(code).query(Long.class).optional().orElseGet(() -> {
+            long id = account(jdbc, "XTS");
+            jdbc.sql("UPDATE account SET code = ? WHERE id = ?").params(code, id).update();
+            return id;
+        });
+    }
+
     private static long cycle(JdbcClient jdbc, String currency, String status) {
         lastCycle = jdbc.sql("""
                 INSERT INTO settlement_cycle (currency, business_date, opens_at, closes_at, status, settled_at)

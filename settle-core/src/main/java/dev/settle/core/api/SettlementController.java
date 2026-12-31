@@ -2,13 +2,15 @@ package dev.settle.core.api;
 
 import static dev.settle.core.api.Requests.justification;
 
-import dev.settle.core.payments.PaymentsInCycle;
+import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.reconciliation.Reconciliation;
 import dev.settle.core.reconciliation.ReconciliationException;
 import dev.settle.core.reconciliation.RefusedStatement;
 import dev.settle.core.security.Guests;
+import dev.settle.core.settlement.Settlement;
 import dev.settle.core.settlement.SettlementCycle;
 import dev.settle.core.settlement.SettlementCycles;
+import dev.settle.core.settlement.SettlementPosition;
 import java.security.Principal;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -36,8 +38,12 @@ class SettlementController {
     static final int MAX_EXCEPTIONS = 100;
     static final int MAX_REFUSED = 100;
 
-    /** {@code net} is positive if the bank receives money, negative if it pays. */
-    record Position(String bankCode, int payments, String net) {}
+    /**
+     * {@code net} is positive if the bank receives money, negative if it pays: {@code outgoing}, what Settle's
+     * customers paid to it, less {@code incoming}, what its customers paid to Settle's. For Settle itself it
+     * is the other way round.
+     */
+    record Position(String bankCode, int payments, String outgoing, int incomingPayments, String incoming, String net) {}
 
     /** A bank without one has not delivered a usable statement yet. */
     record Statement(String bankCode, Instant receivedAt, int lines, String total, int matched, int exceptions,
@@ -47,7 +53,7 @@ class SettlementController {
                  Instant settledAt, Long journalEntryId, List<Position> positions, List<Statement> statements) {}
 
     /** {@code paymentAmount} is what Settle has, {@code bookedAmount} what the bank's statement says. */
-    record ExceptionRow(long id, String kind, String reason, String bankCode, long cycleId, UUID paymentId,
+    record ExceptionRow(long id, String kind, String reason, String bankCode, long cycleId, UUID paymentId, UUID incomingPaymentId,
                         String paymentState, String paymentAmount, String entryReference, String bookedAmount,
                         String currency, Instant bookedAt, Instant raisedAt, String resolvedBy, String resolution,
                         Instant resolvedAt) {
@@ -57,7 +63,7 @@ class SettlementController {
 
         static ExceptionRow from(ReconciliationException e) {
             var resolution = e.resolution();
-            return new ExceptionRow(e.id(), e.kind(), e.reason(), e.bankCode(), e.cycleId(), e.paymentId(),
+            return new ExceptionRow(e.id(), e.kind(), e.reason(), e.bankCode(), e.cycleId(), e.paymentId(), e.incomingPaymentId(),
                     e.paymentState(), major(e.paymentMinorUnits(), e.currency()), e.entryReference(),
                     major(e.bookedMinorUnits(), e.currency()), e.currency(), e.bookedAt(), e.raisedAt(),
                     resolution == null ? null : resolution.operator() == null ? BY_ITSELF : resolution.operator(),
@@ -68,13 +74,16 @@ class SettlementController {
     record ResolutionRequest(String operator, String reason) {}
 
     private final SettlementCycles cycles;
-    private final PaymentsInCycle payments;
+    private final Settlement settlement;
     private final Reconciliation reconciliation;
+    private final ParticipantRegistry participants;
 
-    SettlementController(SettlementCycles cycles, PaymentsInCycle payments, Reconciliation reconciliation) {
+    SettlementController(SettlementCycles cycles, Settlement settlement, Reconciliation reconciliation,
+                         ParticipantRegistry participants) {
         this.cycles = cycles;
-        this.payments = payments;
+        this.settlement = settlement;
         this.reconciliation = reconciliation;
+        this.participants = participants;
     }
 
     /** Settlement cycles, newest first (at most 50). The first one is usually still open. */
@@ -123,11 +132,16 @@ class SettlementController {
     /** Final once settled. Before that, what has cleared so far, without a line for the home institution. */
     private List<Position> positions(SettlementCycle cycle, String currency) {
         if (!cycle.settled()) {
-            return payments.owed(cycle.id()).stream()
-                    .map(o -> new Position(o.bankCode(), o.payments(), major(o.minorUnits(), currency))).toList();
+            return settlement.positions(cycle.id()).stream().map(p -> position(p, false, currency)).toList();
         }
         return cycles.positions(cycle.id()).stream()
-                .map(p -> new Position(p.bankCode(), p.payments(), major(p.netMinorUnits(), currency))).toList();
+                .map(p -> position(p, p.bankCode().equals(participants.ownBankCode()), currency)).toList();
+    }
+
+    private static Position position(SettlementPosition p, boolean own, String currency) {
+        long outgoing = own ? p.incomingMinorUnits() - p.netMinorUnits() : p.incomingMinorUnits() + p.netMinorUnits();
+        return new Position(p.bankCode(), p.payments(), major(outgoing, currency), p.incoming(),
+                major(p.incomingMinorUnits(), currency), major(p.netMinorUnits(), currency));
     }
 
     private static String major(Long minorUnits, String currency) {

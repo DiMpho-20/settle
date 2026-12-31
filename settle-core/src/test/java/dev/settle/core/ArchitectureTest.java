@@ -49,14 +49,23 @@ class ArchitectureTest {
     static final ArchRule paymentsDoNotKnowSettlement = noClasses()
             .that().resideInAnyPackage("dev.settle.core.payments..", "dev.settle.core.paymentswitch..")
             .should().dependOnClassesThat()
-            .resideInAnyPackage("dev.settle.core.settlement..", "dev.settle.core.reconciliation..");
+            .resideInAnyPackage("dev.settle.core.settlement..", "dev.settle.core.reconciliation..", "dev.settle.core.incoming..");
+
+    /** Incoming payments share the cycles and the internal accounts with outgoing ones, and nothing depends on their storage. */
+    @ArchTest
+    static final ArchRule incomingPaymentsDoNotKnowSettlement = classes()
+            .that().resideInAPackage("dev.settle.core.incoming..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.incoming..", "dev.settle.core.payments..", "dev.settle.core.ledger..",
+                    "dev.settle.core.paymentswitch..", "dev.settle.core.db..", "dev.settle.core.faults..", "io.micrometer..",
+                    "dev.settle.messages..", "java..", "org.springframework..", "org.slf4j..", "tools.jackson..");
 
     @ArchTest
     static final ArchRule settlementDoesNotKnowReconciliation = classes()
             .that().resideInAPackage("dev.settle.core.settlement..")
             .should().onlyDependOnClassesThat()
-            .resideInAnyPackage("dev.settle.core.settlement..", "dev.settle.core.payments..", "dev.settle.core.ledger..",
-                    "dev.settle.core.paymentswitch..", "dev.settle.core.db..", "dev.settle.core.faults..",
+            .resideInAnyPackage("dev.settle.core.settlement..", "dev.settle.core.payments..", "dev.settle.core.incoming..",
+                    "dev.settle.core.ledger..", "dev.settle.core.paymentswitch..", "dev.settle.core.db..", "dev.settle.core.faults..",
                     "java..", "org.springframework..", "org.slf4j..");
 
     /** Reconciliation reports differences. It has no way to post a correction by itself. */

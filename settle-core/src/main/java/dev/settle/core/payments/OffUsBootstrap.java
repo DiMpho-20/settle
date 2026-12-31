@@ -29,6 +29,7 @@ class OffUsBootstrap implements ApplicationRunner {
         accounts.inTransit(DEFAULT_CURRENCY);
         for (Participant participant : registry.syncFromConfiguration()) {
             accounts.dueTo(participant.code(), DEFAULT_CURRENCY);
+            accounts.dueFrom(participant.code(), DEFAULT_CURRENCY);
             log.info("Participant {} ({}) routed to {}", participant.code(), participant.name(), participant.baseUrl());
         }
     }

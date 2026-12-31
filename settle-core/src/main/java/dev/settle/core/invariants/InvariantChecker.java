@@ -234,14 +234,22 @@ public class InvariantChecker {
                     SELECT 'cycle ' || cycle_id || ': sum ' || sum(net_amount)
                       FROM settlement_position GROUP BY cycle_id HAVING sum(net_amount) <> 0
                     """),
+            // The home institution's own position is the other side of the banks', which the check above covers.
             new Check("S1", "net position of a bank is not what its payments in the cycle add up to", """
                     SELECT 'cycle ' || cycle_id || ', bank ' || bank || ': position ' || coalesce(q.net_amount, 0)
                            || ', payments ' || coalesce(o.total, 0)
-                      FROM (SELECT s.cycle_id, s.bank_code AS bank, s.net_amount FROM settlement_position s
-                             WHERE s.net_amount > 0) q
-                      FULL JOIN (SELECT settlement_cycle_id AS cycle_id, creditor_agent AS bank, sum(amount) AS total
-                                   FROM payment WHERE state = 'SETTLED' GROUP BY 1, 2) o USING (cycle_id, bank)
-                     WHERE q.net_amount IS DISTINCT FROM o.total
+                      FROM (SELECT s.cycle_id, s.bank_code AS bank, s.net_amount, s.incoming_amount, s.payment_count, s.incoming_count
+                              FROM settlement_position s WHERE EXISTS (SELECT 1 FROM participant p WHERE p.code = s.bank_code)) q
+                      FULL JOIN (SELECT cycle_id, bank, sum(sent - received) AS total, sum(received) AS received,
+                                        count(*) FILTER (WHERE sent > 0) AS sent_count, count(*) FILTER (WHERE received > 0) AS received_count
+                                   FROM (SELECT settlement_cycle_id AS cycle_id, creditor_agent AS bank, amount AS sent, 0 AS received
+                                           FROM payment WHERE state = 'SETTLED'
+                                         UNION ALL
+                                         SELECT settlement_cycle_id, participant_code, 0, amount
+                                           FROM incoming_payment WHERE state = 'SETTLED') moved
+                                  GROUP BY cycle_id, bank) o USING (cycle_id, bank)
+                     WHERE (q.net_amount, q.incoming_amount, q.payment_count, q.incoming_count)
+                           IS DISTINCT FROM (o.total, o.received, o.sent_count, o.received_count)
                     """),
             new Check("S2", "settlement cycle has more than one settlement entry", """
                     SELECT reference || ': ' || count(*) FROM journal_entry
@@ -256,24 +264,27 @@ public class InvariantChecker {
                     """),
             new Check("S2", "settlement entry uses the wrong account", """
                     SELECT 'entry ' || je.id || ' ' || CASE WHEN po.amount > 0 THEN 'debits ' ELSE 'credits ' END || a.code
-                           || ', expected ' || CASE WHEN po.amount > 0 THEN 'an amount due to a bank' ELSE 'SETTLEMENT-' || je.currency END
+                           || ', expected ' || CASE WHEN po.amount > 0 THEN 'an amount due to a bank' ELSE 'an amount due from a bank' END
+                           || ' or SETTLEMENT-' || je.currency
                       FROM journal_entry je
                       JOIN posting po ON po.journal_entry_id = je.id
                       JOIN account a ON a.id = po.account_id
                      WHERE je.entry_type = 'SETTLEMENT'
-                       AND CASE WHEN po.amount > 0 THEN a.code NOT LIKE 'DUE-TO-%' ELSE a.code <> 'SETTLEMENT-' || je.currency END
+                       AND a.code <> 'SETTLEMENT-' || je.currency
+                       AND a.code NOT LIKE CASE WHEN po.amount > 0 THEN 'DUE-TO-%' ELSE 'DUE-FROM-%' END
                     """),
             // A settled cycle with positions and no entry shows up here as well.
             new Check("S2", "settlement entry does not pay each bank its net position", """
                     SELECT 'cycle ' || cycle_id || ', bank ' || bank || ': position ' || coalesce(q.net_amount, 0)
                            || ', posted ' || coalesce(e.amount, 0)
                       FROM (SELECT s.cycle_id, s.bank_code AS bank, s.net_amount FROM settlement_position s
-                             WHERE s.net_amount > 0) q
-                      FULL JOIN (SELECT c.id AS cycle_id, substring(a.code FROM '^DUE-TO-(.+)-[A-Z]{3}$') AS bank, po.amount
+                             WHERE EXISTS (SELECT 1 FROM participant p WHERE p.code = s.bank_code)) q
+                      FULL JOIN (SELECT c.id AS cycle_id, substring(a.code FROM '^DUE-(?:TO|FROM)-(.+)-[A-Z]{3}$') AS bank,
+                                        sum(po.amount) AS amount
                                    FROM settlement_cycle c
                                    JOIN posting po ON po.journal_entry_id = c.journal_entry_id
                                    JOIN account a ON a.id = po.account_id
-                                  WHERE a.code LIKE 'DUE-TO-%') e USING (cycle_id, bank)
+                                  WHERE a.code LIKE 'DUE-%' GROUP BY 1, 2) e USING (cycle_id, bank)
                      WHERE q.net_amount IS DISTINCT FROM e.amount
                     """),
             new Check("S2", "what the ledger owes a bank is not its cleared, unsettled payments", """
@@ -283,6 +294,14 @@ public class InvariantChecker {
                       LEFT JOIN (SELECT 'DUE-TO-' || creditor_agent || '-' || currency AS code, sum(amount) AS total
                                    FROM payment WHERE state = 'CLEARED' GROUP BY 1) o ON o.code = a.code
                      WHERE a.code LIKE 'DUE-TO-%' AND -b.balance <> coalesce(o.total, 0)
+                    """),
+            new Check("S2", "what the ledger says a bank owes is not its credited, unsettled payments", """
+                    SELECT a.code || ': ledger ' || b.balance || ', incoming payments ' || coalesce(o.total, 0)
+                      FROM account a
+                      JOIN account_balance b ON b.account_id = a.id
+                      LEFT JOIN (SELECT 'DUE-FROM-' || participant_code || '-' || currency AS code, sum(amount) AS total
+                                   FROM incoming_payment WHERE state = 'CREDITED' GROUP BY 1) o ON o.code = a.code
+                     WHERE a.code LIKE 'DUE-FROM-%' AND b.balance <> coalesce(o.total, 0)
                     """),
             new Check("S3", "payment is outside the settlement cycle it was put in", """
                     SELECT 'payment ' || p.id || ' cleared at ' || p.cleared_at || ', cycle ' || c.id || ' is '
@@ -295,6 +314,44 @@ public class InvariantChecker {
                       FROM payment p LEFT JOIN settlement_cycle c ON c.id = p.settlement_cycle_id
                      WHERE p.state IN ('CLEARED', 'SETTLED')
                        AND c.status IS DISTINCT FROM CASE p.state WHEN 'SETTLED' THEN 'SETTLED' ELSE 'OPEN' END
+                    """),
+            new Check("S3", "incoming payment and its cycle do not belong together", """
+                    SELECT 'incoming payment ' || i.id || ' is ' || i.state || ' since ' || i.decided_at || ', cycle ' || c.id || ' is '
+                           || c.status || ', ' || c.opens_at || ' to ' || c.closes_at
+                      FROM incoming_payment i JOIN settlement_cycle c ON c.id = i.settlement_cycle_id
+                     WHERE i.decided_at < c.opens_at OR i.decided_at >= c.closes_at OR i.currency <> c.currency
+                        OR c.status <> CASE i.state WHEN 'SETTLED' THEN 'SETTLED' ELSE 'OPEN' END
+                    """),
+            new Check("I1", "a bank's reference was credited more than once", """
+                    SELECT participant_code || ' ' || end_to_end_id || ': ' || count(*)
+                      FROM incoming_payment WHERE state <> 'REJECTED'
+                     GROUP BY participant_code, end_to_end_id HAVING count(*) > 1
+                    """),
+            // Also finds a second entry for one payment, because a payment has room for one only.
+            new Check("I1", "ledger entry is not the credit of the incoming payment it names", """
+                    SELECT 'entry ' || je.id || ' references ' || je.reference
+                      FROM journal_entry je
+                     WHERE je.reference LIKE 'incoming:%'
+                       AND NOT EXISTS (SELECT 1 FROM incoming_payment i
+                                        WHERE 'incoming:' || i.id = je.reference AND i.journal_entry_id = je.id)
+                    """),
+            new Check("I2", "incoming payment and its ledger entry disagree", """
+                    SELECT 'incoming payment ' || i.id || ' is ' || i.state || ' ' || i.amount || ' for account ' || coalesce(i.account_id::text, 'nobody')
+                           || ', entry has ' || coalesce(e.lines, 'nothing')
+                      FROM incoming_payment i
+                      LEFT JOIN (SELECT po.journal_entry_id AS id,
+                                        string_agg(CASE WHEN a.code LIKE 'DUE-FROM-%' THEN a.code ELSE a.id::text END || ' ' || po.amount, ', '
+                                                   ORDER BY po.amount DESC) AS lines
+                                   FROM posting po JOIN account a ON a.id = po.account_id GROUP BY 1) e ON e.id = i.journal_entry_id
+                     WHERE e.lines IS DISTINCT FROM CASE WHEN i.state <> 'REJECTED' THEN
+                               'DUE-FROM-' || i.participant_code || '-' || i.currency || ' ' || i.amount || ', ' || i.account_id || ' ' || -i.amount END
+                    """),
+            new Check("I3", "history of an incoming payment does not lead to its state", """
+                    SELECT 'incoming payment ' || i.id || ' is ' || i.state || ', history says ' || coalesce(h.states, 'nothing')
+                      FROM incoming_payment i
+                      LEFT JOIN (SELECT incoming_payment_id AS id, string_agg(what, ',' ORDER BY id) AS states
+                                   FROM incoming_payment_event WHERE what <> 'REUSED_ID' GROUP BY 1) h ON h.id = i.id
+                     WHERE h.states IS DISTINCT FROM CASE i.state WHEN 'SETTLED' THEN 'CREDITED,SETTLED' ELSE i.state END
                     """),
             new Check("S3", "settlement cycles of a currency overlap or leave a gap", """
                     SELECT 'cycle ' || id || ' opens at ' || opens_at || ', the one before closes at ' || previous
@@ -314,6 +371,12 @@ public class InvariantChecker {
                       JOIN payment p ON p.settlement_cycle_id = s.cycle_id AND p.creditor_agent = s.participant_code
                      WHERE NOT EXISTS (SELECT 1 FROM reconciliation_item i
                                         WHERE i.payment_id = p.id AND i.result <> 'NOT_CLEARED_HERE')
+                    """),
+            new Check("V3", "incoming payment in a reconciled cycle was neither matched nor raised as an exception", """
+                    SELECT 'incoming payment ' || p.id || ' in statement ' || s.statement_id
+                      FROM participant_statement s
+                      JOIN incoming_payment p ON p.settlement_cycle_id = s.cycle_id AND p.participant_code = s.participant_code
+                     WHERE NOT EXISTS (SELECT 1 FROM reconciliation_item i WHERE i.incoming_payment_id = p.id)
                     """));
 
     static final List<Check> LIVENESS_CHECKS = List.of(
