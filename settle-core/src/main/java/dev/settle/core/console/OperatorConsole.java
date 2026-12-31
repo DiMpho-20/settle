@@ -4,14 +4,15 @@ import dev.settle.core.payments.PaymentState;
 import dev.settle.core.payments.ResolutionProperties;
 import dev.settle.core.payments.UnresolvedPayment;
 import dev.settle.core.payments.UnresolvedPayments;
-import dev.settle.core.paymentswitch.PaymentSwitch;
 import dev.settle.core.reconciliation.Reconciliation;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -26,18 +27,15 @@ public class OperatorConsole {
 
     private final JdbcClient jdbc;
     private final UnresolvedPayments unresolved;
-    private final PaymentSwitch paymentSwitch;
     private final Reconciliation reconciliation;
     private final LedgerEntries ledgerEntries;
     private final ResolutionProperties resolution;
     private final Clock clock;
 
-    OperatorConsole(JdbcClient jdbc, UnresolvedPayments unresolved, PaymentSwitch paymentSwitch,
-                    Reconciliation reconciliation, LedgerEntries ledgerEntries, ResolutionProperties resolution,
-                    Clock clock) {
+    OperatorConsole(JdbcClient jdbc, UnresolvedPayments unresolved, Reconciliation reconciliation,
+                    LedgerEntries ledgerEntries, ResolutionProperties resolution, Clock clock) {
         this.jdbc = jdbc;
         this.unresolved = unresolved;
-        this.paymentSwitch = paymentSwitch;
         this.reconciliation = reconciliation;
         this.ledgerEntries = ledgerEntries;
         this.resolution = resolution;
@@ -48,7 +46,7 @@ public class OperatorConsole {
     public Desk desk() {
         Instant now = clock.instant();
         List<Desk.Item> open = new ArrayList<>(conflicts());
-        unresolved.olderThan(Duration.ZERO, MAX_OPEN).forEach(payment -> inFlight(payment, now).ifPresent(open::add));
+        open.addAll(inFlight(now));
         return new Desk(now, inTransit(), open, reconciliation.refused(true, MAX_OPEN), finished());
     }
 
@@ -75,21 +73,29 @@ public class OperatorConsole {
                 .param(paymentId).query(Long.class).optional();
     }
 
-    private Optional<Desk.Item> inFlight(UnresolvedPayment open, Instant now) {
-        UUID id = open.payment().id();
-        Optional<Instant> expiry = paymentSwitch.expiryOf(id);
-        boolean unknown = open.payment().state() == PaymentState.UNKNOWN;
-        Instant resolvableFrom = unknown ? expiry.map(e -> e.plus(resolution.clockSkewMargin())).orElse(null) : null;
-        boolean canResolve = unknown && (resolvableFrom == null || !now.isBefore(resolvableFrom));
-        boolean canStillArrive = expiry.map(now::isBefore).orElse(true);
-        // Empty if the payment ended since it was listed; it is then among the finished ones.
-        return summary(id).map(payment -> new Desk.Item(payment, open.explanation(), open.nextCheckAt(), canResolve,
-                resolvableFrom, canStillArrive ? deadLetterOf(id).orElse(null) : null, null));
+    private List<Desk.Item> inFlight(Instant now) {
+        List<UnresolvedPayment> open = unresolved.olderThan(Duration.ZERO, MAX_OPEN);
+        Map<UUID, Listed> listed = new HashMap<>();
+        jdbc.sql("""
+                        SELECT s.*, e.id AS dead_letter FROM (%s) s
+                          LEFT JOIN outbox_event e ON e.payment_id = s.id AND e.status = 'DEAD'
+                         WHERE s.id = ANY(:ids)
+                        """.formatted(PaymentSummary.SELECT))
+                .param("ids", open.stream().map(o -> o.payment().id()).toArray(UUID[]::new))
+                .query((rs, row) -> new Listed(PaymentSummary.MAPPER.mapRow(rs, row), rs.getObject("dead_letter", Long.class)))
+                .list().forEach(l -> listed.put(l.payment().id(), l));
+        return open.stream().map(o -> inFlight(o, listed.get(o.payment().id()), now)).toList();
     }
 
-    private Optional<Long> deadLetterOf(UUID paymentId) {
-        return jdbc.sql("SELECT id FROM outbox_event WHERE payment_id = ? AND status = 'DEAD'")
-                .param(paymentId).query(Long.class).optional();
+    private record Listed(PaymentSummary payment, Long deadLetter) {}
+
+    private Desk.Item inFlight(UnresolvedPayment open, Listed listed, Instant now) {
+        boolean unknown = open.payment().state() == PaymentState.UNKNOWN;
+        Instant resolvableFrom = unknown && open.expiresAt() != null ? open.expiresAt().plus(resolution.clockSkewMargin()) : null;
+        boolean canResolve = unknown && (resolvableFrom == null || !now.isBefore(resolvableFrom));
+        boolean canStillArrive = open.expiresAt() == null || now.isBefore(open.expiresAt());
+        return new Desk.Item(listed.payment(), open.explanation(), open.nextCheckAt(), canResolve, resolvableFrom,
+                canStillArrive ? listed.deadLetter() : null, null);
     }
 
     private List<Desk.Item> conflicts() {

@@ -8,6 +8,7 @@ import dev.settle.core.support.Await;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.MutableClock;
 import dev.settle.core.support.SimulatedBankProcess;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 
 /** What the operator console reads, and the failure lab's control of a bank. */
@@ -37,6 +40,15 @@ class ConsoleApiTest {
 
     @Autowired
     HikariDataSource pool;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    TransactionTemplate tx;
+
+    @Autowired
+    MeterRegistry meters;
 
     RestClient http;
     EndToEndClient settle;
@@ -70,6 +82,35 @@ class ConsoleApiTest {
         assertThat(open(byPayment(payment))).isEmpty();
         assertThat(finished()).anySatisfy(row -> assertThat(row).containsEntry("id", payment)
                 .containsEntry("state", "REVERSED").containsEntry("payee", "DESKTEST X-1").containsEntry("amount", "4.00"));
+    }
+
+    /** R-18. It used to run about ten queries for each open payment. */
+    @Test
+    void theDeskNeedsNoMoreQueriesForMoreOpenPayments() {
+        unknownPayment();
+        get("/ops/desk");
+        long few = queriesOf(() -> get("/ops/desk"));
+        List<String> more = java.util.stream.IntStream.range(0, 8).mapToObj(i -> unknownPayment()).toList();
+
+        assertThat(queriesOf(() -> assertThat(open(item -> more.contains(((Map<?, ?>) item.get("payment")).get("id")))).hasSize(8)))
+                .isEqualTo(few);
+    }
+
+    /** Statements on the shared connections. Nothing runs in the background here once the payments have been sent. */
+    private long queriesOf(Runnable work) {
+        long before = meters.get("hikaricp.connections.usage").timer().count();
+        work.run();
+        return meters.get("hikaricp.connections.usage").timer().count() - before;
+    }
+
+    @Test
+    void theLastFinishedPaymentsAreReadFromAnIndex() {
+        List<String> plan = tx.execute(status -> {
+            jdbc.sql("SET LOCAL enable_seqscan = off").update();
+            return jdbc.sql("EXPLAIN SELECT id FROM payment p WHERE p.next_check_at IS NULL ORDER BY p.updated_at DESC, p.id LIMIT 20")
+                    .query(String.class).list();
+        });
+        assertThat(String.join("\n", plan)).contains("payment_finished_idx").doesNotContain("Sort");
     }
 
     @Test

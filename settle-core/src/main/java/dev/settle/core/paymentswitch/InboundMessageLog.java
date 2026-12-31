@@ -89,12 +89,6 @@ public class InboundMessageLog {
                 .update();
     }
 
-    /** Whether any message about this payment was ever received from its bank. */
-    public boolean anyAbout(UUID paymentId) {
-        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM inbound_message WHERE payment_id = ?)")
-                .param(paymentId).query(Boolean.class).single();
-    }
-
     /** Reports that need a person to look at them, newest first. */
     public List<Conflict> conflicts(int limit) {
         return jdbc.sql(SELECT_CONFLICTS + " ORDER BY received_at DESC, id DESC LIMIT ?").param(limit).query(CONFLICT).list();
