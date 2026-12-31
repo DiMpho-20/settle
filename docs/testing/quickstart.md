@@ -30,6 +30,8 @@ From the repository root, with Docker running:
 
 Break the rule on purpose, for example by removing a lock or a condition, and run the test again. If it still passes, it proves nothing yet. Put the code back afterwards.
 
+If the rule protects money, add it to the list in `scripts/check-safeguards.py`. The script then does this every night in a copy of the code. `scripts/check-safeguards.py outbox` runs only the entries with that word in their name.
+
 ## 4. Update the mapping
 
 If the test covers an invariant, add it to the [invariant-to-test mapping](strategy.md#invariant-to-test-mapping).
@@ -53,6 +55,16 @@ Property tests print their seed. Run the same case again with:
 ```bash
 ./mvnw verify -Dsettle.seed=<seed>
 ```
+
+## Browser tests
+
+They need a Chrome or Chromium, which they do not download:
+
+```bash
+SETTLE_BROWSER=/usr/bin/google-chrome ./mvnw -pl settle-core -am test -Pbrowser
+```
+
+Without the variable, Playwright looks for an installed Chrome. A picture of the page at the end of each test is in `settle-core/target/browser`.
 
 ## Chaos runs
 

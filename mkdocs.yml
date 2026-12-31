@@ -42,6 +42,11 @@ nav:
   - User Stories: project/user-stories.md
   - Third-Party Code: project/third-party.md
   - Deployment: deployment.md
+  - Backup and Restore: operations/backup-and-restore.md
+  - Implementation:
+      - Status: implementation/IMPLEMENTATION_STATUS.md
+      - Milestones: implementation/MILESTONES.md
+      - Audit: implementation/AUDIT.md
   - Reference:
       - Project Overview: project/overview.md
       - Domain Model: architecture/domain-model.md

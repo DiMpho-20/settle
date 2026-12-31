@@ -33,6 +33,7 @@ The Blueprint sets `SETTLE_SECURITY_ENABLED=true`. With that on:
   - Browsers sign in with a form and get a session protected by a CSRF token.
   - Scripts use HTTP Basic, for example `SETTLE_USER=… SETTLE_PASSWORD=… SETTLE_URL=https://… ./scripts/demo.sh`.
 - **Body limit.** Both applications refuse a request body larger than 64 KB with 413, counting it if its length is not declared.
+- **Slow guessing.** After five failed logins from one address, further ones are refused for a second, then for twice as long after each failure, up to a minute. Behind Render's proxy the address comes from the `X-Forwarded-For` header (`SERVER_FORWARD_HEADERS_STRATEGY=native`). This has not been tried on Render yet.
 - **Startup checks.** Settle refuses to start if the operator password is shorter than 12 characters or the shared token is missing.
 - **Shared token, both ways.** Render generates the token once and gives it to both services through the `settle-participants` environment group.
   - The bank must send it with status reports, or Settle answers 401. Without it, anyone could clear or reverse a payment.
@@ -108,5 +109,5 @@ Results:
 
 ## Known limits of the deployed demo
 
-- **One operator login.** It has no roles and no rate limiting on sign-in. That is enough for a portfolio demo, but a real operator console would use single sign-on.
+- **One operator login.** It has no roles. That is enough for a portfolio demo, but a real operator console would use single sign-on.
 - **Slow first visit.** The first visit after a quiet spell waits about a minute while Settle wakes up.

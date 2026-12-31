@@ -7,8 +7,9 @@ Weaknesses that were found and what became of them. **Resolved** means that the 
 | [A bank's answer can be very large](#large-answers) | P2 | Resolved |
 | [Many refunds to one locked customer](#many-refunds-to-one-locked-customer) | P3 | Resolved |
 | [Old idempotency keys](#old-idempotency-keys) | P3 | Resolved |
+| [Refused statements hold up later ones](#refused-statements) | P2, R-15 | Resolved |
 | [Vulnerable dependencies](#vulnerable-dependencies) | P1 | Partially resolved |
-| [Refused statements hold up later ones](#refused-statements) | P2, R-15 | Partially resolved |
+| [A bank that only answers with errors](#a-bank-that-only-answers-with-errors) | P3 | Still outstanding |
 | [Many locked customers at once](#many-locked-customers-at-once) | P3 | Still outstanding |
 | [Jobs that fail quickly](#jobs-that-fail-quickly) | P3 | Still outstanding |
 | [The keep-awake ping is not watched](#keep-awake-ping) | P3 | Still outstanding |
@@ -39,6 +40,14 @@ Weaknesses that were found and what became of them. **Resolved** means that the 
 
 **Tests:** `IdempotencyApiTest`.
 
+### Refused statements
+
+**Was:** a statement that cannot be used was refused, and only the log said so. That bank's later statements waited without anyone being told.
+
+**Now:** each refusal is stored with its reason and shown to operators. Later statements are fetched and compared meanwhile, and the refused one is asked for again at growing intervals ([how](../design/settlement.md#refused-statements)).
+
+**Tests:** `ReconciliationTest`, `StatementMatcherTest`, `MetricsTest`.
+
 ## Partially resolved
 
 ### Vulnerable dependencies
@@ -49,17 +58,11 @@ Weaknesses that were found and what became of them. **Resolved** means that the 
 
 **Remains:** findings without a fix, findings in images that others publish, and components that no scanner here can check.
 
-### Refused statements
-
-**Was:** a statement that cannot be used was refused, and only the log said so. That bank's later statements waited without anyone being told.
-
-**Now:** each refusal is stored with its reason and the beginning of the answer. It is shown on the operator desk, at `GET /ops/refused-statements` and in the metric `settle_reconciliation_refused_statements`, with the number of later cycles that wait. It disappears by itself when a usable statement arrives. Two faults that had never been reported as refusals are now: a statement that reuses the id of an earlier one, and one whose amounts add up to more than a number can hold.
-
-**Remains:** later statements still wait for the refused one. This is deliberate. Statements are matched in order, and skipping one would leave a cycle unchecked without anyone having decided so. An action that lets an operator skip a statement would need its own rules and is not built. The bank has to send a correct one.
-
-**Tests:** `ReconciliationTest`, `MetricsTest`.
-
 ## Still outstanding
+
+### A bank that only answers with errors
+
+A bank that sends no statement at all for a period, only errors, still holds up its own later statements. Settle cannot tell a bank that is down for a minute from one that will never answer. Other banks are not affected.
 
 ### Many locked customers at once
 

@@ -48,8 +48,11 @@ flowchart LR
 | 8 | `sprint-8` | Phase 9 observability and load | ~20 |
 | 9 | `sprint-9` | Findings of the pre-release audit, R-01 to R-09 | ~30 |
 | 10 | `sprint-10` | Settlement in the console, a seventh lab failure, documentation, R-10 to R-13 | ~30 |
+| 11 | `sprint-11` | Remaining findings of the audit, R-14 to R-21 | ~40 |
+| 12 | `sprint-12` | Several instances, guest access, retention | ~25 |
+| 13 | `sprint-13` | Several banks, incoming payments | ~40 |
 
-At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1 to 9 are merged. Sprints 9 and 10 follow an audit of the finished system and are described below.
+At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1 to 10 are merged. Sprints 9 to 13 follow an audit of the finished system and are described below.
 
 ## Sprint 9: findings of the audit
 
@@ -88,7 +91,20 @@ Why the limits have the values and the order they have is in [Limits explained](
 | R-12 | Documentation that matches the code, a licence and a security policy | This site, `LICENSE`, `SECURITY.md` |
 | R-13 | An introduction, a one-page tour and a demo | [Technical tour](../tour.md), [Demo](../demo.md) |
 
-Nothing is planned after Sprint 10. The remaining ideas from the audit need a decision of their own first.
+## Sprint 11: the rest of the findings
+
+| ID | Requirement | Main tests |
+|---|---|---|
+| R-14 | The database protects what a payment is for and how its state moves (V19) | `PaymentRowProtectionTest` |
+| R-15 | A refused statement does not hold up later ones | `ReconciliationTest`, `StatementMatcherTest` |
+| R-16 | Message ids are kept apart by bank, and a reused one reaches a person (V20) | `StatusReportTest`, `InboundMessageMigrationTest` |
+| R-17 | An action carries the name that signed in, and repeated failed logins are slowed down | `OperatorLoginTest`, `LoginThrottleTest` |
+| R-18 | The operator desk uses the same number of queries however many payments are open (V21) | `ConsoleApiTest` |
+| R-19 | The console is tested in a browser | `ConsoleBrowserTest` |
+| R-20 | Every safeguard of the money has a test that notices when it is gone | `scripts/check-safeguards.py` |
+| R-21 | Backups can be made, checked and put into use | `BackupAndRestoreTest`, [Backup and restore](../operations/backup-and-restore.md) |
+
+Sprints 12 and 13 are described in [Milestones](../implementation/MILESTONES.md), and what has been finished in [Implementation status](../implementation/IMPLEMENTATION_STATUS.md).
 
 ## Why this order
 

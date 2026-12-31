@@ -1,6 +1,8 @@
 # Settle
 
-**A payment ledger and bank-switch simulator that moves money exactly once, even when networks, banks and its own processes fail.**
+**A payment ledger and bank-switch simulator that books every payment once, even when networks, banks and its own processes fail.**
+
+Messages between banks are delivered *at least* once. Each side recognises a repeated one, so its effect on the books happens once.
 
 > Settle is a simulator. It does not connect to real banks or handle real money. All banks, customers and payments are synthetic. Its messages are simplified versions of ISO 20022 messages and claim no compliance.
 
@@ -68,6 +70,7 @@ The [demo](docs/demo.md) continues with settlement and reconciliation. The [setu
 - **489 automated tests** run against a real PostgreSQL. After every integration test, a checker compares the whole database with the invariants.
 - **Failure scenarios:** fourteen tests run Settle against a bank that loses, delays, repeats, contradicts, stalls or crashes, and compare both banks' books afterwards.
 - **[Chaos runs](docs/design/chaos-testing.md#results):** in eight minutes of random faults, Settle was killed 50 times and the bank 55 times while clients made 8,646 payments. Every payment ended once, and the bank had credited exactly what Settle cleared. The seeds are published.
+- **Every safeguard is needed:** a nightly job takes 16 protections of the money out of a copy of the code, one at a time, and a test has to fail each time.
 - **[Concurrency experiment](docs/design/concurrency-experiments.md):** with 32 writers on one account, ordered row locks completed all 800 transfers. Three alternatives stayed correct but gave up on more than 80% of them.
 - **[Load tests](docs/design/load-testing.md):** on a shared 4-core machine, 1,000 payments a second between Settle's own accounts, and 156 a second to the other bank and back. Every invariant held afterwards.
 
@@ -83,7 +86,7 @@ The [demo](docs/demo.md) continues with settlement and reconciliation. The [setu
 settle-core/             Settle itself: ledger, payments, switch, outbox, API and operator console
 participant-simulator/   a simulated bank, run as a separate application
 settle-messages/         the messages the two exchange
-scripts/                 demos and load tests to run against a running stack
+scripts/                 demos, load tests, backup and restore, and the check of the safeguards
 load/                    the k6 load scenarios
 monitoring/              Prometheus and Grafana configuration, with the dashboard
 docs/                    documentation, one folder per subject (see below)
@@ -95,7 +98,7 @@ docs/                    documentation, one folder per subject (see below)
 ./mvnw verify    # needs Docker and JDK 25
 ```
 
-The [testing quickstart](docs/testing/quickstart.md) shows how to run one test, and the [strategy](docs/testing/strategy.md) which test covers which rule. Chaos runs start with `./mvnw -pl settle-core -am test -Pchaos` ([options](docs/design/chaos-testing.md#a-chaos-run)).
+The [testing quickstart](docs/testing/quickstart.md) shows how to run one test, and the [strategy](docs/testing/strategy.md) which test covers which rule. Browser tests run with `-Pbrowser` ([how](docs/testing/quickstart.md#browser-tests)). Chaos runs start with `./mvnw -pl settle-core -am test -Pchaos` ([options](docs/design/chaos-testing.md#a-chaos-run)).
 
 ## Deployment
 
@@ -110,6 +113,8 @@ Grouped by subject in `docs/`. [docs/index.md](docs/index.md) is the map of the 
 | [docs/tour.md](docs/tour.md), [docs/demo.md](docs/demo.md) | The system on one page, and what to show |
 | [docs/setup.md](docs/setup.md) | Running Settle locally, configuration and troubleshooting |
 | [docs/deployment.md](docs/deployment.md) | Running Settle online on Render |
+| [docs/operations/](docs/operations/) | [Backup and restore](docs/operations/backup-and-restore.md) |
+| [docs/implementation/](docs/implementation/) | Audit, milestones and what has been finished |
 | [docs/architecture/](docs/architecture/) | Components and payment flow, domain model, invariants, technology stack |
 | [docs/api/reference.md](docs/api/reference.md) | Every endpoint with its request, response and errors |
 | [docs/testing/](docs/testing/) | Test strategy, invariant-to-test mapping and the quickstart |

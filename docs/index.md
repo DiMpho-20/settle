@@ -1,6 +1,6 @@
 # Settle — Project Documentation
 
-Welcome to the technical documentation for **Settle**, a payment ledger and switch simulator that moves money exactly once, even when networks, other banks and its own processes fail.
+Welcome to the technical documentation for **Settle**, a payment ledger and switch simulator that books every payment once, even when networks, other banks and its own processes fail.
 
 Everything is simulated. There are no real banks and no real money.
 
@@ -30,6 +30,8 @@ The pages are grouped by subject, one folder per group.
 | **[Testing](testing/strategy.md)** | [Strategy](testing/strategy.md): test layers, failure scenarios and the invariant-to-test mapping; [Quickstart](testing/quickstart.md): what to do when adding a feature; [Known gaps](testing/known-gaps.md); [Dependency security](testing/dependency-security.md) |
 | **[Project](project/overview.md)** | [Overview](project/overview.md): problem, objectives and scope; [Methodology](project/methodology.md): how the work is planned, reviewed and recorded; [User stories](project/user-stories.md): with acceptance tests; [Third-party code](project/third-party.md): what is used and why |
 | **[Design](design/roadmap.md)** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Chaos testing](design/chaos-testing.md); [Settlement and reconciliation](design/settlement.md); [Observability](design/observability.md); [Load testing](design/load-testing.md); [Limits explained](design/limits-explained.md) |
+| **[Operations](operations/backup-and-restore.md)** | [Backup and restore](operations/backup-and-restore.md) |
+| **[Implementation](implementation/IMPLEMENTATION_STATUS.md)** | [Status](implementation/IMPLEMENTATION_STATUS.md), [Milestones](implementation/MILESTONES.md), [Audit](implementation/AUDIT.md) |
 | **[Decisions](adr/README.md)** | [Architecture decision records](adr/README.md): each decision, its alternatives and its cost |
 
 ## Technical Stack Overview
@@ -135,13 +137,23 @@ Sprint 9 fixes what an audit of the finished system found ([PR 60](https://githu
 
 ## Sprint 10 Summary
 
-Sprint 10 makes the result easier to see and to check.
+Sprint 10 makes the result easier to see and to check ([PR 66](https://github.com/DiMpho-20/settle/pull/66)).
 
 - **Settlement in the console:** each cycle with what the banks say, and both records of every difference side by side.
 - **Ledger entries of a payment:** its debits and credits, next to its messages and states.
 - **A seventh failure in the lab:** the bank stops halfway through its answer.
 - **Documentation:** a [technical tour](tour.md), a [demo](demo.md), a licence and a security policy.
 
+## Sprint 11 Summary
+
+Sprint 11 closes the remaining findings of the audit.
+
+- **Protected payments:** the database refuses to change what a payment is for, or to move it in a way that is not allowed.
+- **Safer messages:** a bank that uses a message id twice for different things is noticed, and one bad statement no longer holds up the next.
+- **Safer login:** an action carries the name that signed in, and guessing passwords is slowed down.
+- **Backup and restore:** [scripts](operations/backup-and-restore.md) that are tested, up to running on the restored database.
+- **More evidence:** browser tests of the console, and a nightly check that a test notices each missing safeguard.
+
 ## What Comes Next
 
-Nothing further is planned. The [roadmap](design/roadmap.md#sprint-9-findings-of-the-audit) lists what the last two sprints covered. [Limits explained](design/limits-explained.md) says why the limits are as they are, and [Known gaps](testing/known-gaps.md) lists what is still open.
+Several instances, guest access, several banks and incoming payments are described in [Milestones](implementation/MILESTONES.md). [Implementation status](implementation/IMPLEMENTATION_STATUS.md) says what is finished. [Limits explained](design/limits-explained.md) says why the limits are as they are, and [Known gaps](testing/known-gaps.md) lists what is still open.
