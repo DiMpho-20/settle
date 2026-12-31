@@ -1,0 +1,288 @@
+package dev.settle.core.browser;
+
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.microsoft.playwright.Browser;
+import com.microsoft.playwright.BrowserContext;
+import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.assertions.PlaywrightAssertions;
+import com.microsoft.playwright.options.AriaRole;
+import dev.settle.core.SettleApplication;
+import dev.settle.core.api.EndToEndClient;
+import dev.settle.core.invariants.InvariantChecker;
+import dev.settle.core.paymentswitch.ParticipantRegistry;
+import dev.settle.core.support.Await;
+import dev.settle.core.support.IsolatedDatabase;
+import dev.settle.core.support.PostgresTestcontainer;
+import dev.settle.core.support.SimulatedBankProcess;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.http.MediaType;
+import org.springframework.web.client.RestClient;
+
+/**
+ * The console as a person uses it: a real browser, Settle with its background loops, and a simulated
+ * bank. One Settle has no login, as for a local demonstration, and one has it, as when deployed.
+ *
+ * <p>Runs with {@code -Pbrowser}. {@code SETTLE_BROWSER} names the Chrome or Chromium to use.
+ */
+@Tag("browser")
+class ConsoleBrowserTest {
+
+    static final Path SCREENSHOTS = Path.of("target/browser");
+
+    @TempDir static Path directory;
+    static IsolatedDatabase database;
+    static IsolatedDatabase databaseWithLogin;
+    static ConfigurableApplicationContext settle;
+    static ConfigurableApplicationContext settleWithLogin;
+    static SimulatedBankProcess bank;
+    static EndToEndClient client;
+    static RestClient http;
+    static String url;
+    static String urlWithLogin;
+    static Playwright playwright;
+    static Browser chrome;
+
+    BrowserContext context;
+    Page page;
+    final List<String> scriptErrors = new ArrayList<>();
+    String test;
+
+    @BeforeAll
+    static void start() {
+        database = IsolatedDatabase.create(2);
+        settle = run(database,
+                "--settle.settlement.cycle-length=2s",
+                "--settle.settlement.poll-interval=100ms",
+                "--settle.reconciliation.poll-interval=100ms",
+                "--settle.outbox.poll-interval=50ms",
+                "--settle.switch.request-timeout=400ms",
+                "--settle.resolution.sweep-interval=50ms",
+                "--settle.resolution.instruction-lifetime=6s",
+                "--settle.resolution.clock-skew-margin=400ms",
+                "--settle.resolution.report-deadline=700ms",
+                "--settle.resolution.first-enquiry-delay=100ms",
+                "--settle.resolution.max-enquiry-delay=300ms",
+                "--settle.switch.participants[0].code=SIMA",
+                "--settle.switch.participants[0].base-url=http://localhost:1");
+        url = address(settle);
+        bank = new SimulatedBankProcess("SIMA", List.of("B-200"), directory.resolve("bank.jsonl"), url).start();
+        settle.getBean(ParticipantRegistry.class).upsert("SIMA", "Simulated bank", bank.url());
+        settle.getBean(ParticipantRegistry.class).upsert("SILENT", "Unreachable bank", "http://localhost:1");
+        http = RestClient.create(url);
+        client = new EndToEndClient(http);
+
+        databaseWithLogin = IsolatedDatabase.create(2);
+        settleWithLogin = run(databaseWithLogin,
+                "--settle.security.enabled=true",
+                "--settle.security.operator-username=thandi",
+                "--settle.security.operator-password=correct horse battery",
+                "--settle.security.participant-token=bank-secret");
+        urlWithLogin = address(settleWithLogin);
+
+        playwright = Playwright.create(new Playwright.CreateOptions().setEnv(Map.of("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")));
+        String installed = System.getenv("SETTLE_BROWSER");
+        BrowserType.LaunchOptions options = new BrowserType.LaunchOptions();
+        chrome = playwright.chromium().launch(installed == null ? options.setChannel("chrome") : options.setExecutablePath(Path.of(installed)));
+        PlaywrightAssertions.setDefaultAssertionTimeout(15_000);
+    }
+
+    private static ConfigurableApplicationContext run(IsolatedDatabase database, String... settings) {
+        return new SpringApplicationBuilder(SettleApplication.class).run(Stream.concat(
+                Stream.of("--server.port=0", "--spring.datasource.url=" + PostgresTestcontainer.jdbcUrl(database.name())),
+                Stream.of(settings)).toArray(String[]::new));
+    }
+
+    private static String address(ConfigurableApplicationContext settle) {
+        return "http://localhost:" + settle.getEnvironment().getProperty("local.server.port");
+    }
+
+    @AfterAll
+    static void stop() {
+        Stream.<AutoCloseable>of(playwright, settle, settleWithLogin, bank, database, databaseWithLogin).forEach(open -> {
+            try {
+                open.close();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    @BeforeEach
+    void openBrowser(TestInfo info) {
+        test = info.getTestMethod().orElseThrow().getName();
+        open(new Browser.NewContextOptions().setViewportSize(1440, 1000));
+    }
+
+    private void open(Browser.NewContextOptions options) {
+        context = chrome.newContext(options);
+        page = context.newPage();
+        page.onPageError(scriptErrors::add);
+    }
+
+    @AfterEach
+    void nothingBroke() {
+        page.screenshot(new Page.ScreenshotOptions().setPath(SCREENSHOTS.resolve(test + ".png")).setFullPage(true));
+        context.close();
+        bank.behave(Map.of());
+        assertThat(scriptErrors).isEmpty();
+        assertThat(new InvariantChecker(database.jdbc()).check()).isEmpty();
+    }
+
+    @Test
+    void theLabLosesAnAnswerAndShowsThatTheMoneyWasPaidOnce() {
+        page.navigate(url + "/console/lab.html");
+        button("Lose the answer").click();
+
+        assertThat(page.locator("#verdict")).hasText("Paid once");
+        assertThat(page.locator("#books")).containsText("SIMA paid B-200once");
+        assertThat(page.locator("#books")).containsText("Thandi has nowR0.00");
+        assertThat(page.locator("#checks")).not().containsText("broken");
+        assertThat(page.locator("#chart")).containsText("Unknown. No refund yet.");
+        assertThat(button("Lose the answer")).isEnabled();
+    }
+
+    @Test
+    void anOperatorReviewsABankThatContradictedItself() {
+        page.navigate(url + "/console/lab.html");
+        button("Contradict itself").click();
+        assertThat(page.locator("#verdict")).hasText("Paid once");
+        page.locator("#to-desk").click();
+
+        assertThat(page.locator("#state")).hasText("Conflict");
+        assertThat(page.locator("#attention")).containsText("SIMA said it was paid, then said it was rejected.");
+        assertThat(page.locator("#submit")).isDisabled();
+        page.locator("#operator").fill("Naledi");
+        page.locator("#reason").fill("The bank withdrew its second report");
+        page.waitForTimeout(2_500); // the page refreshes every 2 seconds
+        assertThat(page.locator("#reason")).hasValue("The bank withdrew its second report");
+        button("Mark as reviewed").click();
+
+        assertThat(page.locator("#steps")).containsText("Reviewed by Naledi");
+        assertThat(page.locator("#action")).isHidden();
+        assertThat(page.locator("#attention")).not().containsText("then said it was rejected");
+    }
+
+    @Test
+    void anOperatorRefundsAPaymentOnlyOnceItCanNoLongerArrive() {
+        long payer = client.openAccount("250.00");
+        String payment = (String) client.payOffUs(payer, "SILENT", "X-1", "Bob", "40.00").get("id");
+        page.navigate(url + "/console/desk.html#payment-" + payment);
+
+        assertThat(page.locator("#state")).hasText("Unknown");
+        assertThat(page.locator("#info-title")).containsText("You can decide from");
+        assertThat(page.locator("#action")).isHidden();
+
+        assertThat(page.locator("#action-title")).hasText("What did the bank tell you?");
+        page.locator("#operator").fill("Naledi");
+        page.locator("#reason").fill("The bank confirmed it never paid");
+        assertThat(page.locator("#submit")).isDisabled();
+        page.locator("#choice button[value=REVERSED]").click();
+        button("Refund R40.00").click();
+
+        assertThat(page.locator("#state")).hasText("Reversed");
+        assertThat(page.locator("#steps")).containsText("Refunded by Naledi");
+        assertThat(page.locator("#entries")).containsText("Still in transit");
+        assertThat(client.balance(payer)).isEqualTo("250.00");
+    }
+
+    @Test
+    void aDifferenceWithTheBankIsExplainedByAPerson() {
+        // The bank gets the first line of its statement wrong, which must not be a payment of another test.
+        Await.until(Duration.ofSeconds(20), () -> database.jdbc()
+                .sql("SELECT count(*) FROM payment WHERE state = 'CLEARED'").query(Long.class).single() == 0);
+        bank.behave(Map.of("statementFault", "WRONG_AMOUNT"));
+        String payment = (String) client.payOffUs(client.openAccount("250.00"), "SIMA", "B-200", "Bob", "30.00").get("id");
+        Await.until(Duration.ofSeconds(20), () -> http.get().uri("/ops/reconciliation-exceptions").retrieve().body(List.class).stream()
+                .anyMatch(e -> payment.equals(((Map<?, ?>) e).get("paymentId"))));
+        page.navigate(url + "/console/desk.html#payment-" + payment);
+        page.locator("#to-cycle").click();
+
+        assertThat(page.locator("#state")).hasText("Difference");
+        assertThat(page.locator("#differences")).containsText("SIMA booked a different amount");
+        page.locator("#operator").fill("Naledi");
+        page.locator("#reason").fill("The bank corrected its books");
+        page.locator("#submit").click();
+
+        assertThat(page.locator("#differences")).containsText("Closed by Naledi: The bank corrected its books");
+        assertThat(page.locator("#state")).hasText("Explained");
+        assertThat(page.locator("#action")).isHidden();
+    }
+
+    @Test
+    void namesFromTheApiAreShownAsTextAndNeverRun() {
+        String hostile = "<img src=x onerror=\"document.title='owned'\">";
+        Map<?, ?> payer = http.post().uri("/sim/accounts").contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("name", hostile, "currency", "ZAR")).retrieve().body(Map.class);
+        long account = ((Number) payer.get("id")).longValue();
+        http.post().uri("/sim/accounts/{id}/deposits", account).contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("amount", "5.00")).retrieve().toBodilessEntity();
+        String payment = (String) client.payOffUs(account, "SIMA", "B-200", hostile, "5.00").get("id");
+        page.navigate(url + "/console/desk.html#payment-" + payment);
+
+        assertThat(page.locator("#parties")).containsText(hostile);
+        assertThat(page.locator("main img")).hasCount(0);
+        assertThat(page.title()).isNotEqualTo("owned");
+    }
+
+    @Test
+    void everyPageFitsAPhone() {
+        context.close();
+        open(new Browser.NewContextOptions().setViewportSize(390, 800));
+        for (String name : List.of("desk", "settlement", "lab")) {
+            page.navigate(url + "/console/" + name + ".html");
+            assertThat(page.locator("h1").first()).isVisible();
+            page.waitForTimeout(500);
+            assertThat(page.evaluate("document.documentElement.scrollWidth <= innerWidth")).as(name).isEqualTo(true);
+        }
+    }
+
+    @Test
+    void anOperatorSignsInActsUnderThatNameAndSignsOut() {
+        page.navigate(urlWithLogin + "/console/settlement.html");
+        assertThat(page).hasURL(Pattern.compile("/console/login\\.html$"));
+
+        signIn("a wrong guess");
+        assertThat(page.locator("#notice")).hasText("That user name and password did not match.");
+        signIn("correct horse battery");
+        assertThat(page).hasURL(Pattern.compile("/console/(desk|settlement)\\.html"));
+        assertThat(page.locator(".session")).containsText("Signed in as thandi");
+        assertThat(page.locator("#operator")).hasValue("thandi");
+        assertThat(page.locator("#operator")).hasAttribute("readonly", "");
+
+        button("Sign out").click();
+        assertThat(page.locator("#notice")).hasText("You are signed out.");
+        page.navigate(urlWithLogin + "/console/desk.html");
+        assertThat(page).hasURL(Pattern.compile("/console/login\\.html$"));
+    }
+
+    private void signIn(String password) {
+        page.locator("#username").fill("thandi");
+        page.locator("#password").fill(password);
+        page.locator("#login button").click();
+    }
+
+    private Locator button(String name) {
+        return page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName(name));
+    }
+}

@@ -37,6 +37,30 @@ jobs:
           name: test-reports
           path: "**/target/surefire-reports/"
 
+  browser:
+    name: Console in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Browser tests with the Chrome of the runner
+        run: ./mvnw -B -pl settle-core -am test -Pbrowser
+        env:
+          SETTLE_BROWSER: /usr/bin/google-chrome
+      - name: Upload screenshots of failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-tests
+          path: |
+            settle-core/target/browser/
+            settle-core/target/surefire-reports/
+
   chaos:
     name: Chaos run
     runs-on: ubuntu-latest

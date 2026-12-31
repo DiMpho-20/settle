@@ -118,11 +118,17 @@
             <artifactId>archunit-junit5</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <!-- Browser tests of the console, run with -Pbrowser. They use a browser that is already installed. -->
+            <groupId>com.microsoft.playwright</groupId>
+            <artifactId>playwright</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <properties>
-        <!-- Benchmarks and chaos runs are slow; run them explicitly with -Pbenchmark or -Pchaos. -->
-        <surefire.excludedGroups>benchmark,chaos</surefire.excludedGroups>
+        <!-- Benchmarks and chaos runs are slow, and browser tests need a browser. Run them with -Pbenchmark, -Pchaos or -Pbrowser. -->
+        <surefire.excludedGroups>benchmark,chaos,browser</surefire.excludedGroups>
         <surefire.groups></surefire.groups>
     </properties>
 
@@ -156,6 +162,13 @@
             <properties>
                 <surefire.excludedGroups></surefire.excludedGroups>
                 <surefire.groups>chaos</surefire.groups>
+            </properties>
+        </profile>
+        <profile>
+            <id>browser</id>
+            <properties>
+                <surefire.excludedGroups></surefire.excludedGroups>
+                <surefire.groups>browser</surefire.groups>
             </properties>
         </profile>
     </profiles>
