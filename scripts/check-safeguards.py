@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Takes one safeguard at a time out of a copy of the code and requires that a test fails.
+
+Coverage says that a line ran, not that a test would notice its absence. Each entry below removes
+or reverses one protection of the money. The tests named with it must pass on the unchanged code
+and fail without the protection. A change that no longer fits the code is an error, so the list has
+to be kept up to date.
+
+    scripts/check-safeguards.py            all of them, about 10 minutes
+    scripts/check-safeguards.py outbox     only the ones whose name contains "outbox"
+
+Needs Docker, as the tests do. The working copy is not touched.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPOSITORY = Path(__file__).resolve().parent.parent
+CORE = "settle-core/src/main/java/dev/settle/core/"
+MIGRATIONS = "settle-core/src/main/resources/db/migration/"
+
+# name, file, text to replace, replacement, tests that must notice
+SAFEGUARDS = [
+    ("balances are read without locking the rows", CORE + "ledger/LedgerRepository.java",
+     "                         ORDER BY b.account_id\n                           FOR UPDATE OF b\n",
+     "                         ORDER BY b.account_id\n",
+     "HotAccountConcurrencyTest,LedgerTest"),
+    ("the ledger does not check the floor of an account", CORE + "ledger/LedgerRepository.java",
+     "return holderFloor == null || ", "return true || holderFloor == null || ",
+     "PaymentServiceTest,OffUsAcceptanceTest,LedgerTest"),
+    ("the database accepts entries that do not balance", MIGRATIONS + "V3__ledger_integrity.sql",
+     "IF total <> 0 THEN", "IF false THEN", "BalancedEntryConstraintTest,LedgerSchemaTest"),
+    ("a used idempotency key is not compared with the request", CORE + "idempotency/IdempotencyService.java",
+     "if (!same) {", "if (false) {", "IdempotencyApiTest"),
+    ("a request is not claimed before its work", CORE + "idempotency/IdempotencyService.java",
+     "if (!claim(scope, key, fingerprint)) {", "if (!claim(scope, key, fingerprint) && false) {",
+     "IdempotencyApiTest,ConcurrentDuplicateRequestTest"),
+    ("two relays can claim the same outbox event", CORE + "outbox/Outbox.java",
+     "SET attempts = attempts + 1, next_attempt_at = :lease", "SET attempts = attempts + 1, next_attempt_at = LEAST(:now, CAST(:lease AS timestamptz))",
+     "DeliveryRetryTest,CrashBetweenStepsTest"),
+    ("a relay whose outbox claim ran out can still finish it", CORE + "outbox/Outbox.java",
+     "                         WHERE id = ? AND status = 'PENDING' AND attempts = ?\n                        \"\"\")\n                .params(status.name()",
+     "                         WHERE id = ? AND status = 'PENDING' AND attempts >= 0 * ?\n                        \"\"\")\n                .params(status.name()",
+     "DeliveryRetryTest"),
+    ("a payment is refunded before its instruction expired", CORE + "payments/PaymentResolver.java",
+     "if (conclusive.isEmpty() || askedAt.isBefore(conclusive.get())) {", "if (conclusive.isEmpty()) {",
+     "UnknownOutcomeTest"),
+    ("a bank that had the payment can deny it", CORE + "payments/PaymentResolver.java",
+     "if (paymentSwitch.wasReceived(paymentId)) {", "if (false) {", "UnknownOutcomeTest"),
+    ("an operator can refund while the instruction can arrive", CORE + "payments/PaymentRepairs.java",
+     "if (settled.isPresent() && clock.instant().isBefore(settled.get())) {", "if (false) {",
+     "DeliveryRetryTest,UnknownOutcomeTest,ConsoleApiTest"),
+    ("a report for another payment is applied", CORE + "payments/StatusReportHandler.java",
+     "if (!report.originalEndToEndId().equals(paymentId.toString())) {", "if (false) {", "StatusReportTest"),
+    ("a report is not recorded with the payment it changed", CORE + "payments/StatusReportHandler.java",
+     "        record(report, participantCode, payload, paymentId, Outcome.APPLIED, null, null);\n", "",
+     "StatusReportTest"),
+    ("a cycle can settle before its cut-off", CORE + "settlement/Settlement.java",
+     "if (now.isBefore(cycle.closesAt())) {", "if (false) {", "SettlementTest"),
+    ("a settled cycle is settled again", CORE + "settlement/Settlement.java",
+     "if (cycle.settled()) {", "if (false) {", "SettlementTest"),
+    ("failed logins are never slowed down", CORE + "security/LoginThrottle.java",
+     "if (failures == null || failures.count() < FREE_ATTEMPTS) {", "if (true) {",
+     "LoginThrottleTest,OperatorLoginTest"),
+    ("a payment's amount can be changed later", MIGRATIONS + "V19__payment_rows_protected.sql",
+     "BEFORE UPDATE", "BEFORE INSERT", "PaymentRowProtectionTest"),
+]
+
+
+def tests(copy, selection):
+    """Runs the tests. Returns 'passed', 'failed' or 'broken' (did not get as far as a test result)."""
+    maven = os.environ.get("MAVEN", "./mvnw")
+    run = subprocess.run([maven, "-B", "-pl", "settle-core", "-am", "test", f"-Dtest={selection}",
+                          "-Dsurefire.failIfNoSpecifiedTests=false"], cwd=copy, capture_output=True, text=True)
+    totals = re.findall(r"^\[\w+\] +Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: \d+\s*$", run.stdout, re.M)
+    if run.returncode == 0 and totals:
+        return "passed", ""
+    if totals and (int(totals[-1][1]) or int(totals[-1][2])):
+        first = re.search(r"^\[ERROR\] +(\w+(?:\.\w+)?[.:].*)$", run.stdout, re.M)
+        return "failed", first.group(1)[:150] if first else ""
+    return "broken", run.stdout[-3000:] + run.stderr[-1000:]
+
+
+def main():
+    wanted = " ".join(sys.argv[1:]).lower()
+    chosen = [s for s in SAFEGUARDS if wanted in s[0].lower()]
+    if not chosen:
+        sys.exit(f'No safeguard has "{wanted}" in its name.')
+    problems = []
+    with tempfile.TemporaryDirectory(prefix="settle-safeguards-") as directory:
+        copy = Path(directory) / "settle"
+        shutil.copytree(REPOSITORY, copy, ignore=shutil.ignore_patterns("target", ".git", "node_modules"))
+        every = ",".join(sorted({t for s in chosen for t in s[4].split(",")}))
+        result, output = tests(copy, every)
+        print(f"{result:7} unchanged code", flush=True)
+        if result != "passed":
+            sys.exit(f"The tests must pass before anything is taken out.\n{output}")
+        for name, file, old, new, selection in chosen:
+            path = copy / file
+            original = path.read_text()
+            if original.count(old) != 1:
+                problems.append(f"{name}: the code to change was found {original.count(old)} times in {file}")
+                print(f"{'stale':7} {name}", flush=True)
+                continue
+            path.write_text(original.replace(old, new))
+            result, output = tests(copy, selection)
+            path.write_text(original)
+            if result == "failed":
+                print(f"noticed {name}\n        {output}", flush=True)
+            else:
+                problems.append(f"{name}: " + ("no test noticed" if result == "passed" else "the changed code did not run\n" + output))
+                print(f"{'MISSED' if result == 'passed' else 'broken':7} {name}", flush=True)
+    print(f"{len(chosen) - len(problems)} of {len(chosen)} safeguards are protected by a test.")
+    if problems:
+        sys.exit("\n".join(problems))
+
+
+if __name__ == "__main__":
+    main()

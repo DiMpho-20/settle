@@ -10,9 +10,11 @@ import dev.settle.core.ledger.JournalEntryRequest;
 import dev.settle.core.ledger.Ledger;
 import dev.settle.core.ledger.LedgerException;
 import dev.settle.core.ledger.Money;
+import dev.settle.core.ledger.PostingResult;
 import dev.settle.core.support.IsolatedDatabase;
 import java.util.Currency;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -89,6 +91,29 @@ class HotAccountConcurrencyTest {
         assertThat(holder(payer)).isEqualTo(100);
         assertThat(holder(payee)).isEqualTo(9_900);
         assertThat(violations()).isEmpty();
+    }
+
+    /**
+     * The check for enough money must see what the others before it took. If it does not, the
+     * database's floor still protects the money, but the caller gets an error instead of an answer.
+     */
+    @Test
+    void whoeverComesTooLateIsAnsweredAndNotFailed() throws Exception {
+        Account payer = customer("PAYER", Money.of(0, ZAR), 10_000);
+        Account payee = customer("PAYEE", null, 0);
+        var rejected = new AtomicInteger();
+
+        var outcome = ConcurrentRunner.run(THREADS, i -> {
+            PostingResult result = ledger.tryPost(JournalEntryRequest.builder("TRANSFER", ZAR)
+                    .debit(payer.id(), 300).credit(payee.id(), 300).build());
+            if (result instanceof PostingResult.Rejected) {
+                rejected.incrementAndGet();
+            }
+        });
+
+        assertThat(outcome.failures()).isEmpty();
+        assertThat(rejected).hasValue(17);
+        assertThat(holder(payer)).isEqualTo(100);
     }
 
     @Test
