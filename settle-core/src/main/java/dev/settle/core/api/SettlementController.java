@@ -1,12 +1,14 @@
 package dev.settle.core.api;
 
-import dev.settle.core.payments.OperatorAction.Justification;
+import static dev.settle.core.api.Requests.justification;
+
 import dev.settle.core.payments.PaymentsInCycle;
 import dev.settle.core.reconciliation.Reconciliation;
 import dev.settle.core.reconciliation.ReconciliationException;
 import dev.settle.core.reconciliation.RefusedStatement;
 import dev.settle.core.settlement.SettlementCycle;
 import dev.settle.core.settlement.SettlementCycles;
+import java.security.Principal;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -97,8 +99,8 @@ class SettlementController {
 
     /** Records how a person dealt with an exception. Moves no money. 409 if it is already resolved. */
     @PostMapping("/reconciliation-exceptions/{id}/resolution")
-    ExceptionRow resolve(@PathVariable long id, @RequestBody ResolutionRequest request) {
-        return reconciliation.resolve(id, new Justification(request.operator(), request.reason())).map(ExceptionRow::from)
+    ExceptionRow resolve(@PathVariable long id, @RequestBody ResolutionRequest request, Principal login) {
+        return reconciliation.resolve(id, justification(login, request.operator(), request.reason())).map(ExceptionRow::from)
                 .orElseThrow(() -> new NotFoundException("no reconciliation exception " + id));
     }
 

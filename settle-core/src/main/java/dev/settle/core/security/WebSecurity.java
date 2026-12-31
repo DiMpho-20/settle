@@ -1,5 +1,7 @@
 package dev.settle.core.security;
 
+import java.time.Clock;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -12,6 +14,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 /**
@@ -33,12 +37,13 @@ class WebSecurity {
     };
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, SecuritySettings settings) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, SecuritySettings settings, LoginThrottleFilter throttle) throws Exception {
         if (!settings.enabled()) {
             http.authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
                     .csrf(csrf -> csrf.disable());
             return http.build();
         }
+        http.addFilterBefore(throttle, UsernamePasswordAuthenticationFilter.class);
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
                         .requestMatchers("/console/login.html", "/console/login.js", "/console/common.js", "/console/console.css",
@@ -62,6 +67,20 @@ class WebSecurity {
                         .ignoringRequestMatchers("/participants/**")
                         .ignoringRequestMatchers(BASIC_AUTH));
         return http.build();
+    }
+
+    @Bean
+    LoginThrottleFilter loginThrottle(Clock clock) {
+        return new LoginThrottleFilter(new LoginThrottle(clock), new OrRequestMatcher(BASIC_AUTH,
+                request -> "POST".equals(request.getMethod()) && "/login".equals(request.getServletPath())));
+    }
+
+    /** It belongs in the security filter chain only, not in front of every request a second time. */
+    @Bean
+    FilterRegistrationBean<LoginThrottleFilter> loginThrottleOnlyInTheChain(LoginThrottleFilter filter) {
+        var registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean

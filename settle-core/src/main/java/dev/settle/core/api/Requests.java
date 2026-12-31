@@ -1,6 +1,8 @@
 package dev.settle.core.api;
 
 import dev.settle.core.ledger.Money;
+import dev.settle.core.payments.OperatorAction.Justification;
+import java.security.Principal;
 import java.util.Currency;
 import java.util.regex.Pattern;
 
@@ -39,6 +41,20 @@ final class Requests {
         } catch (IllegalArgumentException | ArithmeticException e) {
             throw new BadRequestException(e.getMessage());
         }
+    }
+
+    /**
+     * Who is acting and why. With a login the name is the login's, because a name that the caller
+     * types proves nothing; without one it is all there is.
+     */
+    static Justification justification(Principal login, String typedName, String reason) {
+        if (login == null) {
+            return new Justification(typedName, reason);
+        }
+        if (typedName != null && !typedName.isBlank() && !typedName.trim().equals(login.getName())) {
+            throw new BadRequestException("operator is taken from the login, which is " + login.getName() + "; leave it out");
+        }
+        return new Justification(login.getName(), reason);
     }
 
     static long required(Long value, String field) {

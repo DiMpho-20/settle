@@ -1,11 +1,13 @@
 package dev.settle.core.api;
 
+import static dev.settle.core.api.Requests.justification;
+
 import dev.settle.core.payments.OperatorAction;
-import dev.settle.core.payments.OperatorAction.Justification;
 import dev.settle.core.payments.PaymentRepairs;
 import dev.settle.core.payments.PaymentRepairs.Resolution;
 import dev.settle.core.payments.UnresolvedPayment;
 import dev.settle.core.payments.UnresolvedPayments;
+import java.security.Principal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -66,12 +68,8 @@ class OperationsController {
         }
     }
 
-    record ActionRequest(String operator, String reason) {
-
-        Justification justification() {
-            return new Justification(operator, reason);
-        }
-    }
+    /** {@code operator} is needed only while Settle asks for no login. */
+    record ActionRequest(String operator, String reason) {}
 
     record ResolutionRequest(Resolution outcome, String operator, String reason) {}
 
@@ -102,19 +100,19 @@ class OperationsController {
 
     /** Queues a dead letter again. 409 if that could not help or would not be safe. */
     @PostMapping("/dead-letters/{eventId}/retry")
-    Queued retry(@PathVariable long eventId, @RequestBody ActionRequest request) {
-        return repairs.retryDelivery(eventId, request.justification())
+    Queued retry(@PathVariable long eventId, @RequestBody ActionRequest request, Principal login) {
+        return repairs.retryDelivery(eventId, justification(login, request.operator(), request.reason()))
                 .map(event -> new Queued(event.id(), event.status().name()))
                 .orElseThrow(() -> new NotFoundException("no outbox event " + eventId));
     }
 
     /** Ends an UNKNOWN payment on the operator's word. 409 while its instruction could still arrive. */
     @PostMapping("/payments/{id}/resolution")
-    PaymentResponse resolve(@PathVariable UUID id, @RequestBody ResolutionRequest request) {
+    PaymentResponse resolve(@PathVariable UUID id, @RequestBody ResolutionRequest request, Principal login) {
         if (request.outcome() == null) {
             throw new BadRequestException("outcome must be CLEARED or REVERSED");
         }
-        return repairs.resolve(id, request.outcome(), new Justification(request.operator(), request.reason()))
+        return repairs.resolve(id, request.outcome(), justification(login, request.operator(), request.reason()))
                 .map(PaymentResponse::from)
                 .orElseThrow(() -> new NotFoundException("No payment " + id));
     }
@@ -135,8 +133,8 @@ class OperationsController {
      * needed only if several reports have the same message id; 409 says so.
      */
     @PostMapping("/conflicting-reports/{messageId}/review")
-    OperatorAction review(@PathVariable String messageId, @RequestParam(required = false) Long reportId, @RequestBody ActionRequest request) {
-        return repairs.reviewConflict(messageId, reportId, request.justification())
+    OperatorAction review(@PathVariable String messageId, @RequestParam(required = false) Long reportId, @RequestBody ActionRequest request, Principal login) {
+        return repairs.reviewConflict(messageId, reportId, justification(login, request.operator(), request.reason()))
                 .orElseThrow(() -> new NotFoundException("no conflicting report " + messageId));
     }
 }
