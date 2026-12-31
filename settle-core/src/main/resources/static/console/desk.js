@@ -199,10 +199,13 @@ function actionFor(item, payment) {
         : 'The bank has to send the right report under a new id. Until then Settle goes by what it knew before.'}` };
   }
   if (item?.retryableEvent != null) {
+    if (item.neverSent) return { kind: 'unsent', title: 'It was never sent', text: 'Settle could not write the instruction, so no bank has heard of this payment. Send it once the cause is fixed, or give the money back.',
+      choices: [['RETRY', 'Send it now'], ['REVERSED', 'Refund it']] };
     return { kind: 'retry', title: 'Send it again?', text: 'Settle stopped trying to deliver it. The bank has not refused it, so it is safe to send again under the same id.' };
   }
   if (item?.canResolve) {
-    return { kind: 'resolve', title: 'What did the bank tell you?', text: 'Decide only once you know. If the bank did pay and you refund, the money is paid twice.' };
+    return { kind: 'resolve', title: 'What did the bank tell you?', text: 'Decide only once you know. If the bank did pay and you refund, the money is paid twice.',
+      choices: [['CLEARED', 'The bank paid it'], ['REVERSED', 'Refund it']] };
   }
   return null;
 }
@@ -225,11 +228,17 @@ function renderAction(item, payment) {
     outcome = null;
     $('reason').value = '';
     $('error').hidden = true;
+    $('choice').replaceChildren(...(action?.choices ?? []).map(([value, text]) => {
+      const button = el('button', '', text);
+      button.type = 'button';
+      button.value = value;
+      return button;
+    }));
   }
   if (!action) return;
   $('action-title').textContent = action.title;
   $('action-text').textContent = action.text;
-  $('choice').hidden = action.kind !== 'resolve';
+  $('choice').hidden = !action.choices;
   updateSubmit();
 }
 
@@ -238,9 +247,9 @@ function updateSubmit() {
   const kind = formKey?.split('/').pop();
   $('choice').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.value === outcome));
   const amount = money(history.payment.amount, history.payment.currency);
-  $('submit').textContent = kind === 'review' ? 'Mark as reviewed' : kind === 'retry' ? 'Send it again'
-    : outcome === 'CLEARED' ? 'Mark as paid' : outcome === 'REVERSED' ? `Refund ${amount}` : 'Choose what happened';
-  $('submit').disabled = busy || !$('operator').value.trim() || !$('reason').value.trim() || (kind === 'resolve' && !outcome);
+  $('submit').textContent = kind === 'review' ? 'Mark as reviewed' : kind === 'retry' || outcome === 'RETRY' ? 'Send it again'
+    : outcome === 'CLEARED' ? 'Mark as paid' : outcome === 'REVERSED' ? `Refund ${amount}` : kind === 'unsent' ? 'Choose what to do' : 'Choose what happened';
+  $('submit').disabled = busy || !$('operator').value.trim() || !$('reason').value.trim() || (!$('choice').hidden && !outcome);
 }
 
 async function submit(event) {
@@ -253,8 +262,8 @@ async function submit(event) {
   updateSubmit();
   try {
     if (action.kind === 'review') await api(`/ops/conflicting-reports/${encodeURIComponent(item.conflict.messageId)}/review?reportId=${item.conflict.reportId}`, 'POST', by);
-    if (action.kind === 'retry') await api(`/ops/dead-letters/${item.retryableEvent}/retry`, 'POST', by);
-    if (action.kind === 'resolve') await api(`/ops/payments/${item.payment.id}/resolution`, 'POST', { ...by, outcome });
+    if (action.kind === 'retry' || outcome === 'RETRY') await api(`/ops/dead-letters/${item.retryableEvent}/retry`, 'POST', by);
+    else if (action.choices) await api(`/ops/payments/${item.payment.id}/resolution`, 'POST', { ...by, outcome });
     $('error').hidden = true;
     await refresh();
   } catch (e) {

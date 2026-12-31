@@ -21,6 +21,10 @@ spring:
           -c lock_timeout=${SETTLE_DB_LOCK_TIMEOUT:2s}
           -c statement_timeout=${SETTLE_DB_STATEMENT_TIMEOUT:30s}
           -c idle_in_transaction_session_timeout=${SETTLE_DB_IDLE_TRANSACTION_TIMEOUT:30s}
+  session:
+    timeout: 30m   # without a request
+    jdbc:
+      initialize-schema: never   # V22 creates the tables
   flyway:
     # Migrations run as the schema owner.
     user: ${SETTLE_DB_OWNER:settle}

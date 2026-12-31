@@ -114,7 +114,8 @@ public class PaymentRepairs {
     /**
      * Ends a payment on a person's word, for example after calling the bank. Allowed only while it
      * is UNKNOWN and only once its instruction can no longer arrive, so the bank cannot act after
-     * the decision. Empty if there is no such payment.
+     * the decision. A payment that Settle gave up on before it wrote an instruction can be refunded
+     * at once, since no bank has heard of it. Empty if there is no such payment.
      */
     public Optional<Payment> resolve(UUID paymentId, Resolution to, Justification by) {
         Optional<Payment> found = payments.find(paymentId);
@@ -127,6 +128,11 @@ public class PaymentRepairs {
 
     private Optional<Payment> endByHand(UUID paymentId, Resolution to, Justification by) {
         return tx.run(status -> payments.lock(paymentId).map(payment -> {
+            if (to == Resolution.REVERSED && neverSent(payment)) {
+                payments.transition(paymentId, PaymentState.ACCEPTED, PaymentState.UNKNOWN,
+                        "given up without writing an instruction", null, null, clock.instant());
+                payment = payments.find(paymentId).orElseThrow();
+            }
             if (payment.state() != PaymentState.UNKNOWN) {
                 throw new RepairNotAllowedException("only an UNKNOWN payment can be resolved by hand; this one is "
                         + payment.state());
@@ -151,6 +157,12 @@ public class PaymentRepairs {
             }
             return payments.find(paymentId).orElseThrow();
         }));
+    }
+
+    /** The payment's row is locked, so no instruction can be written until this is decided (V22). */
+    private boolean neverSent(Payment payment) {
+        return payment.state() == PaymentState.ACCEPTED && !paymentSwitch.hasInstruction(payment.id())
+                && outbox.forPayment(payment.id()).map(OutboxEvent::status).filter(OutboxEvent.Status.DEAD::equals).isPresent();
     }
 
     /** Like {@link #reviewConflict(String, Long, Justification)}, for an id that only one conflicting report has. */

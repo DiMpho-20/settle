@@ -166,6 +166,39 @@ class DeliveryRetryTest {
         assertThat(repairs.actionsOn(payment.id())).as("a refused action is not recorded as done").hasSize(1);
     }
 
+    /** F-24. It could be sent again but never refunded, although no bank had ever heard of it. */
+    @Test
+    void aPaymentThatWasNeverSentCanBeRefundedAtOnceAndIsNeverSentAfterwards() {
+        Payment payment = neverSendable();
+        assertThatThrownBy(() -> repairs.resolve(payment.id(), Resolution.CLEARED, BY))
+                .as("no bank can have paid it").isInstanceOf(RepairNotAllowedException.class);
+
+        repairs.resolve(payment.id(), Resolution.REVERSED, BY);
+
+        assertThat(state(payment)).isEqualTo(PaymentState.REVERSED);
+        assertThat(fixtures.holderBalance(alice)).isEqualTo(10_000);
+        assertThatThrownBy(() -> repairs.retryDelivery(event(payment).id(), BY)).isInstanceOf(RepairNotAllowedException.class);
+        assertThatThrownBy(() -> jdbc.sql("""
+                        INSERT INTO payment_instruction (message_id, payment_id, participant_code, payload)
+                        VALUES (gen_random_uuid(), ?, ?, '{}')
+                        """).params(payment.id(), bank.code()).update())
+                .as("a relay that was slow to notice cannot send it either").hasMessageContaining("no instruction may be written");
+    }
+
+    @Test
+    void aPaymentThatIsStillBeingSentCannotBeRefunded() {
+        var pending = new AtomicReference<Payment>();
+        tx.run(status -> {
+            pending.set(submit());
+            participants.upsert(bank.code(), "Stub bank", "http://not a url");
+            return null;
+        });
+        Payment payment = pending.get();
+
+        assertThatThrownBy(() -> repairs.resolve(payment.id(), Resolution.REVERSED, BY))
+                .isInstanceOf(RepairNotAllowedException.class).hasMessageContaining("ACCEPTED");
+    }
+
     @Test
     void concurrentRelaysSendEachEventOnce() throws Exception {
         List<Payment> all = new ArrayList<>();

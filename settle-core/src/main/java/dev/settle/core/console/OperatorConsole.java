@@ -94,8 +94,10 @@ public class OperatorConsole {
         Instant resolvableFrom = unknown && open.expiresAt() != null ? open.expiresAt().plus(resolution.clockSkewMargin()) : null;
         boolean canResolve = unknown && (resolvableFrom == null || !now.isBefore(resolvableFrom));
         boolean canStillArrive = open.expiresAt() == null || now.isBefore(open.expiresAt());
+        // Given up before an instruction was written: no bank has heard of it, so it may be refunded at once.
+        boolean neverSent = open.payment().state() == PaymentState.ACCEPTED && open.expiresAt() == null && listed.deadLetter() != null;
         return new Desk.Item(listed.payment(), open.explanation(), open.nextCheckAt(), canResolve, resolvableFrom,
-                canStillArrive ? listed.deadLetter() : null, null);
+                canStillArrive ? listed.deadLetter() : null, neverSent, null);
     }
 
     private List<Desk.Item> conflicts() {
@@ -110,7 +112,7 @@ public class OperatorConsole {
                         """.formatted(PaymentSummary.SELECT))
                 .param(MAX_OPEN)
                 .query((rs, row) -> new Desk.Item(PaymentSummary.MAPPER.mapRow(rs, row), rs.getString("detail"), null,
-                        false, null, null, new Desk.Conflict(rs.getLong("report_id"),
+                        false, null, null, false, new Desk.Conflict(rs.getLong("report_id"),
                                 rs.getString("conflict_kind"), rs.getString("message_id"), rs.getString("participant_code"),
                                 rs.getString("reported_status"), rs.getTimestamp("received_at").toInstant())))
                 .list();
