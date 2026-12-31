@@ -98,6 +98,12 @@ jobs:
         run: ./scripts/demo.sh
       - name: Check the books
         run: docker compose exec -T settle-core java -jar /app/app.jar --check-invariants
+      - name: Back up, restore, put the restored database into use and pay again
+        run: |
+          ./scripts/backup.sh backups/ci.dump
+          ./scripts/restore.sh backups/ci.dump
+          ./scripts/use-restored.sh
+          ./scripts/demo.sh
       - name: Show the logs
         if: failure()
         run: docker compose ps -a && docker compose logs --no-color --tail=300

@@ -10,3 +10,4 @@ target/
 # Documentation site, built from docs/
 site/
 .venv/
+backups/
