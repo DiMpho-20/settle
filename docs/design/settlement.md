@@ -1,15 +1,19 @@
 # Settlement and reconciliation
 
-Phase 8 design: how Settle pays other banks for the payments they made, and how it checks its own records against theirs. The locking decision behind it is [ADR-0011](../adr/0011-payments-join-their-settlement-cycle-when-they-clear.md).
+How Settle and other banks pay each other for the payments they made for one another, and how it checks its own records against theirs. The locking decision behind it is [ADR-0011](../adr/0011-payments-join-their-settlement-cycle-when-they-clear.md).
 
 ## What settlement means here
 
-When a payment clears, the beneficiary has their money, but it came from their own bank. Settle still owes that bank. Those debts add up in one account per bank (`DUE-TO-SIMA-ZAR`). Once a day Settle pays each bank everything it is owed in one transfer from its account at the central bank (`SETTLEMENT-ZAR`, simulated).
+When a payment clears, the beneficiary has their money, but it came from their own bank. Settle still owes that bank. Those debts add up in one account per bank (`DUE-TO-SIMA-ZAR`). An [incoming payment](incoming-payments.md) is the reverse: Settle's customer has the money, and the bank owes it (`DUE-FROM-SIMA-ZAR`). Once a day only the difference moves, through Settle's account at the central bank (`SETTLEMENT-ZAR`, simulated).
 
 | | Debit | Credit |
 |---|---|---|
-| Each payment clears | Payments in transit | Due to the bank |
-| The cycle settles, one entry for all banks | Due to each bank, its total | Settlement account, the sum of them |
+| A payment to the bank clears | Payments in transit | Due to the bank |
+| A payment from the bank is credited | Due from the bank | Customer |
+| The cycle settles, one entry for all banks | Due to each bank | Due from each bank |
+| | Settlement account, if the banks owe more | Settlement account, if Settle owes more |
+
+For example, Settle sent SIMA R400 and received R250 from it. The entry clears both accounts and pays R150. A bank that sent more than it received pays Settle, and its net position is negative.
 
 ## Cycles
 
@@ -17,15 +21,15 @@ A cycle runs from one cut-off (included) to the next (not included). The default
 
 ```mermaid
 stateDiagram-v2
-    [*] --> OPEN: the first payment clears in it, or time reaches it
+    [*] --> OPEN: the first payment clears or is credited in it, or time reaches it
     OPEN --> SETTLED: after the cut-off
     SETTLED --> [*]
 ```
 
-A payment gets its clearing time and cycle in the transaction that clears it. Settling, in one transaction:
+A payment gets its time and cycle in the transaction that clears it, or credits it if it comes from another bank. Settling, in one transaction:
 
-1. locks the cycle, which waits for payments still clearing into it;
-2. adds up what each bank is owed and stores one position per bank, and one for Settle itself with the opposite sign (S1);
+1. locks the cycle, which waits for payments still clearing or being credited into it;
+2. adds up both directions for each bank and stores one position per bank, and one for Settle itself with the opposite sign (S1);
 3. posts one ledger entry (S2);
 4. moves the payments to `SETTLED` and marks the cycle settled.
 
@@ -35,9 +39,9 @@ Quiet days settle too, without an entry, so that a bank's statement for them is 
 
 ## Statements
 
-After a cycle settles, Settle asks every bank what it booked in that period: `GET /statements?currency=ZAR&from=...&to=...`. The answer is inspired by camt.053: a header with totals, and one entry per credit with the instruction it was for, the amount, the account and the booking time. The simulated bank writes it from its own books, which Settle never writes to.
+After a cycle settles, Settle asks every bank what it booked in that period: `GET /statements?currency=ZAR&from=...&to=...`. The answer is inspired by camt.053: a header with totals, and one entry per payment with the instruction it was for, the amount, the account at the receiving bank and the booking time. `creditDebitIndicator` says which way it went: `CRDT` for a payment from Settle, which the bank credited to its customer, and `DBIT` for one to Settle, which it took from its customer. The simulated bank writes it from its own books, which Settle never writes to.
 
-A bank refuses (`409`) while the period is not over by its own clock, because more could still be booked. Settle refuses a statement for another bank, currency or period, one whose text contains control characters, one whose entries do not add up to its totals, or one that reuses the id of an earlier statement. Either way it asks again. It asks for a bank's oldest missing statement first, except that one it refused does not hold up the next. The whole statement has to arrive within `settle.switch.request-timeout` (2 s) and may be at most `settle.switch.max-statement-size` (10 MB). A larger one is refused whole. Settle never reconciles part of a statement.
+A bank refuses (`409`) while the period is not over by its own clock, because more could still be booked. Settle refuses a statement for another bank, currency or period, one whose text contains control characters, one whose entries do not add up to its totals, or one that reuses the id of an earlier statement. Either way it asks again. All banks are asked at the same time. It asks for a bank's oldest missing statement first, except that one it refused does not hold up the next. The whole statement has to arrive within `settle.switch.request-timeout` (2 s) and may be at most `settle.switch.max-statement-size` (10 MB). A larger one is refused whole. Settle never reconciles part of a statement.
 
 ### Refused statements
 
@@ -51,16 +55,17 @@ Settling and reconciling are separate background jobs, and neither waits for the
 
 ## Matching
 
-A line and a payment are tied by the **instruction's message id**, or, if the bank did not give one Settle knows, by the **payment reference** (end-to-end id). Then the amount and the account must be equal; there is no tolerance. Every line and every payment of the cycle ends up with one of these results (V3), and a reason in words:
+A line and a payment are tied by the **instruction's message id**, or, if the bank did not give one Settle knows, by the **payment reference** (end-to-end id). The two directions are kept apart, because their ids come from different banks. Then the amount and the account must be equal; there is no tolerance. Every line and every payment of the cycle ends up with one of these results (V3), and a reason in words:
 
 | Result | Meaning |
 |---|---|
 | `MATCHED` | Same payment, amount and account |
-| `MISSING_FROM_STATEMENT` | Settle cleared and paid for it, but the bank does not list it |
-| `UNKNOWN_PAYMENT` | The bank booked something Settle never sent |
+| `MISSING_FROM_STATEMENT` | Settle cleared it, or credited it if it came from the bank, but the bank does not list it |
+| `UNKNOWN_PAYMENT` | The bank booked something Settle never sent, or never received |
 | `DUPLICATE_LINE` | The bank booked a payment again |
 | `AMOUNT_MISMATCH`, `WRONG_ACCOUNT` | The bank booked something other than what was instructed |
 | `REFUNDED_HERE` | The bank paid, but Settle gave the payer their money back |
+| `REJECTED_HERE` | The bank took the money from its customer, but Settle turned the payment away |
 | `NOT_CLEARED_HERE` | The bank paid, but Settle does not know the outcome yet |
 
 Everything but `MATCHED` is an exception and goes to the queue. Storing the statement, its lines and the results is one transaction, at most once per bank and cycle.
@@ -71,7 +76,7 @@ A bank books a payment a moment before Settle hears of it. Around a cut-off the 
 
 - The payment has already cleared, in the next cycle: matched at once, and the reason says so.
 - The payment has not cleared yet: `NOT_CLEARED_HERE` is raised. When the payment's own cycle is reconciled, its earlier line is matched and the exception is closed automatically, with a link to that match.
-- The payment is missing, and its line is on the next statement: closed in the same way.
+- The payment is missing, and its line is on the next statement: closed in the same way. This is the usual case for incoming payments near a cut-off, because the bank books a payment only once it has Settle's answer.
 
 ### Exceptions never correct the ledger
 
@@ -112,7 +117,8 @@ Use a fresh database for this (`docker compose down -v`), because an open daily 
 
 ## Limits
 
-- **Settle only sends payments**, so its positions are totals of what it owes. Netting against what banks owe Settle needs incoming payments, which do not exist yet.
-- **The central bank is an account, not a system.** The transfer always succeeds, and nothing checks that Settle has the funds.
+- **Netting is between Settle and each bank.** What two banks owe each other is not Settle's business.
+- **A bank always pays.** What one owes is taken as received at the cut-off, and nothing limits how much it can owe until then.
+- **The central bank is an account, not a system.** The transfer always succeeds, and nothing checks that Settle or a bank has the funds.
 - **Every day is a business day.** There are no weekends or holidays.
 - **A statement is accepted once.** If a bank corrects one, a person closes the exceptions.

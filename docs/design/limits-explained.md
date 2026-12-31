@@ -29,7 +29,7 @@ flowchart LR
 
 ## A payment to another bank
 
-It passes these in order. The order matters more than the numbers.
+It passes these in order, and so does a payment from another bank, whose shared row is what that bank owes. The order matters more than the numbers.
 
 | Step | Limit | Protects |
 |---|---|---|
@@ -48,6 +48,14 @@ It passes these in order. The order matters more than the numbers.
 
 A gate gives its place back in a `finally` block, so an error or an interruption cannot lose one. The semaphores are fair: whoever waits longest goes first.
 
+## Many requests at once
+
+Every open connection to Settle costs memory for its buffers and its request, also while it only waits for a turn. Without a limit, a caller that keeps sending while the database is away can use up the heap. Java then fails in places that do not recover, and the process stays broken after the database is back.
+
+So Settle holds at most 1,000 connections (`SETTLE_MAX_CONNECTIONS`). Further ones wait in the operating system's queue, where they cost Settle nothing, and are then turned away. The number suits a heap of 384 MB, which is what Settle gets on an instance with 512 MB. `FloodTest` runs 6,000 senders against a Settle without a database: before the limit it ended with `OutOfMemoryError` and never answered again.
+
+The gates below the connections stay the first line of defence. This limit only makes sure that there is always a process left to say `503`.
+
 ## Background jobs
 
 Each job has one thread of its own. That gives two properties at once: a job never overlaps itself, and it cannot delay another. Nothing stops a run that takes long. Settling a large cycle may rightly take long, and an interrupted run would only start again.
@@ -60,6 +68,7 @@ A new job needs a scheduler bean in `BackgroundJobs` and `@Scheduled(scheduler =
 |---|---|
 | `settle.switch.request-timeout` (2 s) | Shorter than `settle.outbox.claim-lease` (5 s) and at most `settle.resolution.clock-skew-margin` (5 s), or an instruction could be sent twice at once, or a refund decided too early |
 | `settle.switch.max-statement-size` (10 MB) | Small enough to arrive within the request timeout, and to be held in memory twice, as text and as objects |
+| `SETTLE_MAX_CONNECTIONS` (1000) | In proportion to the heap. Twice as many need about twice the memory |
 | `settle.payments.max-concurrent-in-transit` (6) | Well below the pool size (10) |
 | `SETTLE_DB_STATEMENT_TIMEOUT` (30 s) | Below `SETTLE_DB_SOCKET_TIMEOUT` (35 s), or the driver breaks connections that PostgreSQL would still answer |
 
@@ -84,6 +93,7 @@ A new job needs a scheduler bean in `BackgroundJobs` and `@Scheduled(scheduler =
 | Waiting without keeping | `Ledger.awaitUnlocked` | `LockContentionTest` |
 | Limits of a connection | `application.yaml` | `ConnectionLimitsTest`, `FrozenDatabaseTest` |
 | `503` or `409` | `ApiExceptionHandler` | `TemporaryFailureResponseTest` |
+| Connections | `application.yaml` | `FloodTest` |
 | Jobs | `BackgroundJobs` | `BackgroundJobsTest`, `ArchitectureTest` |
 | Refused statements | `Reconciliation` | `ReconciliationTest` |
 | Old keys | `IdempotencyService`, `PaymentController` | `IdempotencyApiTest` |

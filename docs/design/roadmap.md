@@ -116,7 +116,15 @@ Why the limits have the values and the order they have is in [Limits explained](
 
 R-25, splitting the in-transit account to raise throughput, is not planned: [measurements](load-testing.md) show where its limit is, and a simulator does not reach it.
 
-Sprint 13 is described in [Milestones](../implementation/MILESTONES.md), and what has been finished in [Implementation status](../implementation/IMPLEMENTATION_STATUS.md).
+## Sprint 13: several banks, both directions
+
+| ID | Requirement | Main tests |
+|---|---|---|
+| R-27 | Several banks, each with its own secret, behaviour and share of the work ([ADR-0017](../adr/0017-several-banks-by-configuration.md)) | `SeveralBanksTest`, `EveryBankGetsItsTurnTest`, `ParticipantTokenTest` |
+| R-27 | Payments from other banks, credited once, netted and reconciled (V23, [ADR-0018](../adr/0018-incoming-payments-decided-at-once.md)) | `ReceiveInstructionTest`, `IncomingPaymentRowProtectionTest`, `SettlementTest`, `ReconciliationTest`, `PaymentSenderTest`, `ChaosTest` |
+| | A flood of requests does not end the process | `FloodTest` |
+
+The milestones are described in [Milestones](../implementation/MILESTONES.md), and what has been finished in [Implementation status](../implementation/IMPLEMENTATION_STATUS.md).
 
 ## Why this order
 

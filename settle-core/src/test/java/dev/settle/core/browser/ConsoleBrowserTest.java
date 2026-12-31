@@ -301,6 +301,27 @@ class ConsoleBrowserTest {
         assertThat(page.locator("#action")).isHidden();
     }
 
+    /** A bank books a payment just before the cut-off, and Settle hears of it just after. */
+    @Test
+    void aPaymentThatWasOnTheStatementBeforeIsNotCalledNothing() {
+        String cycle = """
+                {"id":7,"currency":"ZAR","businessDate":"2027-01-01","opensAt":"2027-01-01T10:00:00Z","closesAt":"2027-01-01T10:00:20Z",
+                 "status":"SETTLED","settledAt":"2027-01-01T10:00:21Z","journalEntryId":null,"positions":[
+                 {"bankCode":"SIMA","own":false,"payments":1,"outgoing":"250.00","incomingPayments":0,"incoming":"0.00","net":"250.00"},
+                 {"bankCode":"SIMB","own":false,"payments":0,"outgoing":"0.00","incomingPayments":1,"incoming":"30.00","net":"-30.00"}],
+                 "statements":[{"bankCode":"SIMA","receivedAt":"2027-01-01T10:00:30Z","lines":0,"total":"0.00","matched":0,"exceptions":0,"openExceptions":0},
+                 {"bankCode":"SIMB","receivedAt":"2027-01-01T10:00:30Z","lines":1,"total":"30.00","matched":1,"exceptions":0,"openExceptions":0}]}""";
+        page.route("**/ops/settlement-cycles", route -> route.fulfill(
+                new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json").setBody("[" + cycle + "]")));
+        page.route("**/ops/settlement-cycles/7", route -> route.fulfill(
+                new com.microsoft.playwright.Route.FulfillOptions().setContentType("application/json").setBody(cycle)));
+
+        page.navigate(url + "/console/settlement.html#cycle-7");
+
+        assertThat(page.locator("#banks")).containsText("SIMA booked R0.00 in 0 lines: nothing new, its statement before had everything.");
+        assertThat(page.locator("#parties")).containsText("paid in the end, with 2 banks, for 2 payments");
+    }
+
     @Test
     void namesFromTheApiAreShownAsTextAndNeverRun() {
         String hostile = "<img src=x onerror=\"document.title='owned'\">";

@@ -62,6 +62,7 @@ nav:
       - Concurrency Experiment: design/concurrency-experiments.md
       - Off-us Payments: design/off-us-payments.md
       - Failure Handling: design/failure-handling.md
+      - Incoming Payments: design/incoming-payments.md
       - Outbox: design/outbox.md
       - Settlement and Reconciliation: design/settlement.md
       - Operator Console: design/operator-console.md
@@ -87,3 +88,5 @@ nav:
       - "0014 Waits for the database are bounded, and one locked account cannot use every connection": adr/0014-every-wait-for-the-database-is-bounded.md
       - "0015 Several instances share only the database": adr/0015-several-instances-share-only-the-database.md
       - "0016 Guests see the console without names and can change nothing": adr/0016-guest-access.md
+      - "0017 Banks are configuration, and one bank's trouble stays its own": adr/0017-several-banks-by-configuration.md
+      - "0018 An incoming payment is decided at once, and expiry makes silence safe": adr/0018-incoming-payments-decided-at-once.md

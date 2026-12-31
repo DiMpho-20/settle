@@ -40,8 +40,12 @@ function stateOf(cycle) {
 }
 
 /** What one bank's statement came to, in words. */
-function verdict(statement) {
-  if (statement.lines === 0 && statement.exceptions === 0) return 'booked nothing, and nothing cleared';
+function verdict(statement, cycle) {
+  if (statement.lines === 0 && statement.exceptions === 0) {
+    // A payment just before the cut-off can be on the statement for the cycle before.
+    return banksIn(cycle).some(p => p.bankCode === statement.bankCode) ? 'nothing new, its statement before had everything'
+      : 'booked nothing, and nothing cleared';
+  }
   if (statement.exceptions === 0) return statement.matched === 1 ? 'the only payment matches' : `all ${statement.matched} payments match`;
   const explained = statement.exceptions - statement.openExceptions;
   return [`${count(statement.matched, 'payment matches', 'payments match')}`,
@@ -53,7 +57,7 @@ function summary(cycle) {
     const closes = Date.parse(cycle.closesAt) > Date.now() ? `Closes at ${clock(cycle.closesAt).slice(0, 5)}` : 'Closing now';
     return `${count(paymentsIn(cycle), 'payment')} so far. ${closes}.`;
   }
-  return [...cycle.statements.map(s => `${s.bankCode}: ${verdict(s)}`),
+  return [...cycle.statements.map(s => `${s.bankCode}: ${verdict(s, cycle)}`),
     ...refusedOf(cycle).map(r => `${r.bankCode} sent a statement Settle cannot use`),
     ...waitingFor(cycle).map(code => `${code} has sent no statement yet`)].join('. ') || 'Nothing cleared. No bank has sent a statement yet';
 }
@@ -152,7 +156,7 @@ function bankRow(name, text) {
 function bankRows(cycle) {
   if (cycle.status === 'OPEN') return [el('li', 'muted', 'Settle asks for statements once the cycle has closed.')];
   const rows = [
-    ...cycle.statements.map(s => bankRow(s.bankCode, `booked ${money(s.total, cycle.currency)} in ${count(s.lines, 'line')}: ${verdict(s)}.`)),
+    ...cycle.statements.map(s => bankRow(s.bankCode, `booked ${money(s.total, cycle.currency)} in ${count(s.lines, 'line')}: ${verdict(s, cycle)}.`)),
     ...refusedOf(cycle).map(r => bankRow(r.bankCode, `sent a statement Settle cannot use, ${r.times === 1 ? 'once' : r.times + ' times'}${r.reason ? ': ' + r.reason : ''}. Settle keeps asking.`)),
     ...waitingFor(cycle).map(code => bankRow(code, 'has sent no statement yet. Settle keeps asking.'))];
   return rows.length ? rows : [el('li', 'muted', 'No bank has sent a statement yet. Settle keeps asking.')];
@@ -179,9 +183,9 @@ function renderDetail() {
   const fromBanks = net(cycle).startsWith('-');
   pill($('state'), stateOf(cycle));
   $('amount').textContent = money(moved(cycle), cycle.currency);
-  const to = banks.length === 1 ? banks[0].bankCode : count(banks.length, 'bank');
   $('parties').textContent = banks.length === 0 ? `nothing ${isOpen ? 'has cleared yet' : 'to pay'}, ${period(cycle)}`
-    : `${fromBanks ? isOpen ? 'owed by' : 'received from' : isOpen ? 'owed to' : 'paid to'} ${to} for ${count(paymentsIn(cycle), 'payment')}, ${period(cycle)}`;
+    : `${banks.length === 1 ? `${isOpen ? 'owed' : fromBanks ? 'received' : 'paid'} ${fromBanks ? isOpen ? 'by' : 'from' : 'to'} ${banks[0].bankCode}`
+      : `${isOpen ? 'owed' : fromBanks ? 'received' : 'paid'} in the end, with ${count(banks.length, 'bank')},`} for ${count(paymentsIn(cycle), 'payment')}, ${period(cycle)}`;
   $('positions-section').hidden = banks.length === 0;
   $('positions').replaceChildren(...positionRows(banks, cycle.currency));
   $('banks').replaceChildren(...bankRows(cycle));

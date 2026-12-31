@@ -20,6 +20,7 @@ flowchart TB
         direction TB
         API[HTTP API<br/>payments, inbound callbacks, ops]
         Payments[Payments<br/>lifecycle + state machine]
+        Incoming[Incoming<br/>payments from other banks]
         Ledger[Ledger<br/>accounts, journal, postings]
         Switch[Switch<br/>routing, participant adapters]
         Settlement[Settlement<br/>cut-off, net positions]
@@ -28,15 +29,18 @@ flowchart TB
         Checker[Invariant checker]
     end
     DB[(PostgreSQL)]
-    Sim[Simulated bank]
+    Sim[Simulated banks<br/>one process each]
 
     Client --> API
     Operator --> API
     API --> Payments
+    API --> Incoming
     Payments --> Ledger
+    Incoming --> Ledger
     Payments --> Switch
     Settlement --> Ledger
     Settlement --> Payments
+    Settlement --> Incoming
     Recon --> Payments
     Recon --> Settlement
     Recon -- "asks for statements" --> Switch
@@ -46,10 +50,10 @@ flowchart TB
     SettleCore --> DB
     Checker -.reads.-> DB
     Switch -- "instruction / enquiry / statement request (HTTP)" --> Sim
-    Sim -- "status report callback (HTTP)" --> API
+    Sim -- "status reports, payments to Settle's customers (HTTP)" --> API
 ```
 
-The diagram shows one bank, as Docker Compose runs it. The switch routes by bank code, so further banks are a matter of configuration. Tests use several.
+Docker Compose runs two banks. The switch routes by bank code, so further ones are a matter of configuration ([ADR-0017](../adr/0017-several-banks-by-configuration.md)).
 
 ## Components
 
@@ -57,6 +61,7 @@ The diagram shows one bank, as Docker Compose runs it. The switch routes by bank
 |---|---|---|
 | **HTTP API** | Validates requests, enforces idempotency keys, exposes payment status, receives participant callbacks, exposes operator endpoints | Contain business rules |
 | **Payments** | Owns the payment lifecycle and its state machine; decides which ledger entries to post at each transition | Compute balances or talk to participants directly |
+| **Incoming** | Receives payments from other banks: decides each once, credits the customer and stores the answer in one transaction ([design](../design/incoming-payments.md)) | Send anything. The sending bank asks |
 | **Ledger** | Owns accounts, journal entries and postings; enforces balance, currency and overdraft rules; exposes balances | Know what a "payment" is (it records entries with a reference) |
 | **Switch** | Chooses the destination participant, builds instructions, sends them, handles enquiries and maps participant responses | Write ledger entries |
 | **Settlement** | Decides which cycle a payment clears in, settles a cycle after its cut-off: net positions per participant, one settlement entry, payments to `SETTLED` ([design](../design/settlement.md)) | Change what a payment did |
@@ -64,7 +69,7 @@ The diagram shows one bank, as Docker Compose runs it. The switch routes by bank
 | **Workers** | Background loops that claim work from PostgreSQL (`FOR UPDATE SKIP LOCKED`): outbox relay, timeout and enquiry sweeper, settlement scheduler | Hold state in memory that is not also in the database |
 | **Invariant checker** | Runs the SQL checks in [the invariants specification](invariants.md) against any database, live or after tests | Modify data |
 | **Console** | Read-only views for the [operator console](../design/operator-console.md), whose pages Settle serves itself | Change anything, or decide what is safe |
-| **Simulated banks** | Separate processes that hold their own small ledger of beneficiary accounts, respond to instructions and enquiries, emit statements, and misbehave on command (delay, duplicate, reorder, reject, time out, crash) | Share Settle's database |
+| **Simulated banks** | Separate processes that hold their own small ledger of beneficiary accounts, respond to instructions and enquiries, send payments of their own customers, emit statements, and misbehave on command (delay, duplicate, reorder, reject, time out, crash) | Share Settle's database |
 
 Workers run inside every Settle process. They only coordinate through PostgreSQL, so [several instances](#several-instances) share the work.
 
@@ -75,6 +80,10 @@ flowchart LR
     api --> payments
     api --> ops
     api --> console[console: read-only views]
+    api --> incoming
+    incoming --> payments
+    incoming --> ledger
+    settlement --> incoming
     payments --> ledger
     payments --> switch_api[switch: API]
     payments --> outbox
@@ -88,13 +97,13 @@ flowchart LR
 Rules. `ArchitectureTest` checks on every build which packages may use which. That no module reads another's tables is checked in review, because the test cannot see inside SQL:
 
 - `ledger` depends on nothing else in Settle.
-- Only `payments` and `settlement` may write ledger entries, and only through the ledger's public interface.
+- Only `payments`, `incoming` and `settlement` may write ledger entries, and only through the ledger's public interface.
 - `switch` never touches ledger tables.
 - `outbox` stores and hands out events and knows nothing about payments or banks. The relay that acts on them lives in `payments`, because the result of a send is a payment transition.
 - `payments` does not know `settlement`. It declares what it needs when a payment clears (`ClearingCycles`), and `settlement` implements it.
 - `reconciliation` never uses the ledger. It can report a difference, not correct one.
 - `jobs` gives each background job a scheduler of its own and knows the jobs only by name ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
-- No module reads another module's tables directly. Three read-only exceptions exist: the invariant checker, `reconciliation`, which joins payments and their instructions with statement lines, and `console`, whose views join payments with their deliveries and enquiries. Only the API uses `console` ([ADR-0010](../adr/0010-operator-console-as-static-pages.md)).
+- No module reads another module's tables directly. Three read-only exceptions exist: the invariant checker, `reconciliation`, which joins payments of both directions with statement lines, and `console`, whose views join payments with their deliveries and enquiries. Only the API uses `console` ([ADR-0010](../adr/0010-operator-console-as-static-pages.md)).
 
 ## Payment flow (off-us, happy path)
 
@@ -132,6 +141,10 @@ sequenceDiagram
 
 The client gets `202 Accepted` once the payment is durably accepted and funds are moved to in-transit. It never waits on the participant.
 
+## Payment flow (from another bank)
+
+One request, one transaction, one answer. The bank repeats the request until it has the answer, and asks once the instruction has expired. The sequence, and what happens in each failure, is in [Incoming payments](../design/incoming-payments.md#success).
+
 ## Failure handling
 
 Each failure below has a defined response. The full list, with tests, is in [the testing strategy](../testing/strategy.md).
@@ -145,6 +158,7 @@ Each failure below has a defined response. The full list, with tests, is in [the
 | Participant times out, drops the connection or returns an error | Payment → `UNKNOWN`; the relay resends the same instruction until it expires, and the resolver sends status enquiries and acts only on evidence. Never reverse on timeout alone ([design](../design/failure-handling.md)) |
 | Participant sends the same report twice | Inbound message id dedup; the second is acknowledged with no effect |
 | Reports arrive out of order | State machine rejects illegal transitions; late reports for terminal payments are recorded and ignored, and flagged as conflicts if they contradict the outcome |
+| A bank gets no answer for a payment it sent | It sends the same message again and gets the first decision; after the expiry it asks, and "never received" is final |
 | Participant definitively rejects | Explicit reversal entry: debit in-transit, credit customer; payment → `REVERSED` |
 | Serialization failure or deadlock | Transaction retried with bounded backoff; lock ordering minimises deadlocks |
 | Something holds a lock for long, or the database is overloaded | Waits end after seconds with `503` and `Retry-After`. Payments in transit can use at most six of the ten connections, so the rest of Settle goes on ([ADR-0014](../adr/0014-every-wait-for-the-database-is-bounded.md)) |
@@ -171,7 +185,7 @@ What keeps two instances from doing the same thing twice, kind of work by kind o
 |---|---|---|
 | Operator | Password, then a session or HTTP Basic | Everything |
 | Guest, if allowed | Nothing. It gets a session of its own | Read the console's pages, without names ([ADR-0016](../adr/0016-guest-access.md)) |
-| Bank | Shared token | Send status reports |
+| Bank | Its own token, or a shared one | Send payments and status reports in its own name, and ask about its payments |
 | Anybody | Nothing | The health check and the sign-in page |
 
 This holds where the login is switched on. Local runs have none and are reachable from the same computer only.
@@ -186,10 +200,11 @@ flowchart LR
         pg[(postgres)]
         core[settle-core]
         a[sim-bank-a]
+        b[sim-bank-b]
     end
     core --> pg
-    core --> a
-    a --> core
+    core <--> a
+    core <--> b
 ```
 
 `compose.instances.yaml` adds a second instance and a gateway. A third file adds Prometheus, Grafana and Jaeger ([observability](../design/observability.md)). Chaos runs do not use Compose: they start the same applications as plain processes and put a proxy between them that can break connections ([chaos testing](../design/chaos-testing.md)).

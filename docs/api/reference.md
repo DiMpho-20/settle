@@ -8,7 +8,7 @@ This page documents every endpoint of Settle, and of the simulated bank it talks
 
 - every endpoint needs the operator login, except the health check and the reports from other banks. Scripts send it with HTTP Basic;
 - a [guest](#post-loginguest), if guests are let in, may read what the console shows, without names. Everything else answers `403`;
-- a bank's report needs the `Settle-Participant-Token` header.
+- what a bank sends needs the `Settle-Participant-Token` header, with that bank's own secret if it has one.
 
 Without them the answer is `401`, or the sign-in page for a browser.
 
@@ -34,7 +34,7 @@ Errors are RFC 9457 problem details, with content type `application/problem+json
 | `type` ends in | Status | Meaning |
 |---|---|---|
 | `invalid-request` | `400` | A header or field is missing or malformed |
-| `unauthorized` | `401` | A bank's report came without the right token |
+| `unauthorized` | `401` | A bank's message came without the right token |
 | `request-too-large` | `413` | The body is larger than 64 KB (`settle.http.max-request-size`) |
 | `not-found` | `404` | No such payment, account, bank, event or report |
 | `idempotency-request-in-progress` | `409` | The first request with this key is still running. Try again after `Retry-After` seconds |
@@ -42,6 +42,7 @@ Errors are RFC 9457 problem details, with content type `application/problem+json
 | `repair-not-allowed` | `409` | The operator action would be unsafe or pointless. Nothing changed |
 | `invalid-payment` | `422` | The request is well formed but cannot be accepted |
 | `idempotency-key-reused` | `422` | The key was used before with a different request |
+| `message-id-reused` | `409` | A bank used the id of an earlier instruction for a different one. Nothing was credited |
 | `amount-out-of-range` | `422` | The amount would take a balance past what the ledger can hold (about 92 quadrillion rand) |
 | `internal-error` | `500` | A bug. The log has the details under the response's `Correlation-Id` |
 | `temporarily-unavailable` | `503` | Settle could not do it just now, for example because a lock or a database connection did not become free in time. Send the same request again after `Retry-After` seconds, with the same `Idempotency-Key` if it had one |
@@ -173,6 +174,91 @@ Called by a bank to say what happened to an instruction. Safe to repeat: a `mess
 | `UNMATCHED` | Settle sent this bank no such instruction |
 
 **Errors:** `400` (invalid report), `401` (missing or wrong token, when deployed; the body is not read), `404` (unknown bank)
+
+---
+
+## Payments from other banks
+
+How they work, and what a bank should do without an answer, is in [Incoming payments](../design/incoming-payments.md).
+
+### `POST /participants/{code}/instructions`
+
+A bank asks Settle to credit one of its customers. Safe to repeat: the same message gets the same answer, and one reference is credited once.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `messageId` | string | Yes | Names the message. At most 100 characters. Repeat it when sending again |
+| `creationDateTime` | string | No | ISO 8601 time |
+| `endToEndId` | string | Yes | The bank's reference for the payment. At most 100 characters |
+| `amount`, `currency` | string | Yes | A decimal string such as `"10.00"`, and an ISO 4217 code |
+| `debtorAccount`, `debtorName` | string | No | Who pays. At most 100 and 140 characters |
+| `debtorAgent` | string | Yes | The sending bank. Has to be `{code}` |
+| `creditorAccount` | string | Yes | The customer's account code, such as `CUST-D24CCDBE` |
+| `creditorName` | string | No | |
+| `creditorAgent` | string | Yes | `SETTLE` |
+| `remittanceInformation` | string | No | At most 140 characters |
+| `expiryDateTime` | string | No | Settle credits nothing that arrives at or after this time. Without it, the bank can never rely on "never received" |
+
+**Response `200`**, a status report with Settle's decision:
+
+```json
+{
+  "messageId": "RPT-0c0e3f6e-4c0f-4b51-9d56-5d2f3b3e0f7e",
+  "creationDateTime": "2026-12-31T20:00:01.204518Z",
+  "originalMessageId": "M-1",
+  "originalEndToEndId": "INV-1",
+  "transactionStatus": "ACSC",
+  "statusReason": null,
+  "additionalInformation": null
+}
+```
+
+`transactionStatus` is `ACSC` (credited) or `RJCT`, with the [reason](../design/incoming-payments.md#rejection) in `statusReason`.
+
+**Errors:** `400` (not an instruction to Settle; nothing is stored), `401`, `404` (unknown bank), `409` `message-id-reused`, `413`, `503` (nothing was decided; send the same message again)
+
+### `GET /participants/{code}/instructions/{messageId}`
+
+What became of an instruction. Needs the bank's token as well.
+
+**Response `200`:** the same status report as before.
+
+**Response `404`:** `{ "originalMessageId": "M-1" }`. Settle never received it. After its expiry that is final.
+
+### `GET /ops/incoming-payments`
+
+For operators: the last 50 incoming payments, newest first. `?reference=` finds those with this message id or end-to-end id.
+
+**Response `200`:**
+
+```json
+[
+  {
+    "id": "6b2c5a0e-5a0b-4d7e-9a35-3f0d8a1c7e21",
+    "bankCode": "SIMA",
+    "state": "CREDITED",
+    "amount": "10.00",
+    "currency": "ZAR",
+    "debtorName": "Lerato",
+    "creditor": "Sipho",
+    "creditorAccount": "CUST-D24CCDBE",
+    "reference": null,
+    "messageId": "M-1",
+    "endToEndId": "INV-1",
+    "reasonCode": null,
+    "reason": null,
+    "expiresAt": "2030-01-01T00:00:00Z",
+    "decidedAt": "2026-12-31T20:00:01.204518Z",
+    "settlementCycleId": 4
+  }
+]
+```
+
+### `GET /ops/incoming-payments/{id}`
+
+One of them: the `payment` as above; `events`, its history with `at`, `what` (`CREDITED`, `REJECTED`, `SETTLED` or `REUSED_ID`) and `detail`; and `entries`, the [ledger entry](#get-opsledger-entriesid) that credited it.
+
+**Errors:** `404`
 
 ---
 
@@ -325,16 +411,16 @@ One cycle: what each bank is paid, and how its statement compares.
   "settledAt": "2026-12-23T09:25:01.611771Z",
   "journalEntryId": 4,
   "positions": [
-    { "bankCode": "SETTLE", "payments": 1, "net": "-40.00" },
-    { "bankCode": "SIMA", "payments": 1, "net": "40.00" }
+    { "bankCode": "SETTLE", "own": true, "payments": 1, "outgoing": "40.00", "incomingPayments": 1, "incoming": "25.00", "net": "-15.00" },
+    { "bankCode": "SIMA", "own": false, "payments": 1, "outgoing": "40.00", "incomingPayments": 1, "incoming": "25.00", "net": "15.00" }
   ],
   "statements": [
     {
       "bankCode": "SIMA",
       "receivedAt": "2026-12-23T09:25:11.630505Z",
-      "lines": 1,
-      "total": "40.01",
-      "matched": 0,
+      "lines": 2,
+      "total": "65.01",
+      "matched": 1,
       "exceptions": 1,
       "openExceptions": 1
     }
@@ -342,7 +428,7 @@ One cycle: what each bank is paid, and how its statement compares.
 }
 ```
 
-A positive `net` is money the bank receives. While a cycle is `OPEN`, the positions are what has cleared so far, without a line for Settle. A bank missing from `statements` has not delivered a usable one yet.
+`outgoing` is what Settle's customers paid to the bank's in `payments`, and `incoming` what came back in `incomingPayments`. A positive `net` is money the bank receives, a negative one what it pays. `total` adds up all lines of a statement, whatever their direction. While a cycle is `OPEN`, the positions are what has cleared so far, without a line for Settle. A bank missing from `statements` has not delivered a usable one yet.
 
 **Errors:** `404`
 
@@ -361,6 +447,7 @@ Differences between a bank's statement and Settle's payments, at most 100. Only 
     "bankCode": "SIMA",
     "cycleId": 1,
     "paymentId": "f3c33b72-e07f-4954-9889-917c1fc6e18b",
+    "incomingPaymentId": null,
     "paymentState": "SETTLED",
     "paymentAmount": "40.00",
     "entryReference": "SIMA-1",
@@ -375,7 +462,7 @@ Differences between a bank's statement and Settle's payments, at most 100. Only 
 ]
 ```
 
-Every `kind` is explained under [Matching](../design/settlement.md#matching). `resolvedBy` is `Settle` when a later statement explained the difference.
+Every `kind` is explained under [Matching](../design/settlement.md#matching). A difference about a payment from the bank has an `incomingPaymentId` instead of a `paymentId`. `resolvedBy` is `Settle` when a later statement explained the difference.
 
 ### `POST /ops/reconciliation-exceptions/{id}/resolution`
 
@@ -493,7 +580,7 @@ Starts a session as a guest ([what it may do](../adr/0016-guest-access.md)). It 
 
 **Errors:** `403` without the CSRF token, `404` if guests are not let in, `429` with `Retry-After` while there are too many guests
 
-A guest may then send `GET` to `/session`, `/ops/desk`, `/ops/payments/{id}/history`, `/ops/ledger-entries/{id}`, `/ops/settlement-cycles`, `/ops/settlement-cycles/{id}`, `/ops/reconciliation-exceptions` and `/ops/refused-statements`. Customers appear as `A customer`, operators as `an operator`, and reasons, details and texts from banks are `null`.
+A guest may then send `GET` to `/session`, `/ops/desk`, `/ops/payments/{id}/history`, `/ops/ledger-entries/{id}`, `/ops/settlement-cycles`, `/ops/settlement-cycles/{id}`, `/ops/reconciliation-exceptions`, `/ops/refused-statements`, `/ops/incoming-payments` and `/ops/incoming-payments/{id}`. Customers appear as `A customer`, operators as `an operator`, and reasons, details and texts from banks are `null`.
 
 ### `GET /login/options`
 
@@ -537,6 +624,10 @@ Adds synthetic money. Takes `amount` and answers `204`.
 
 **Errors:** `400`, `404`
 
+### `GET /sim/banks`
+
+The simulated banks: `[{ "code": "SIMA", "name": "Simulated Bank A" }, ...]`
+
 ### `PUT /sim/banks/{code}/scenario`
 
 Makes a simulated bank fail in a named way until it is changed. Takes `scenario` and answers `204`.
@@ -566,17 +657,46 @@ What the bank's own books say. The balance is in cents.
 
 **Errors:** `404` (unknown bank), `503` (also for an account the bank does not have)
 
+### `POST /sim/banks/{code}/payments`
+
+Makes a simulated bank send a payment to a customer of Settle. It goes on by itself until it knows the outcome.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `creditorAccount` | string | Yes | Such as `CUST-D24CCDBE` |
+| `amount` | string | Yes | |
+| `debtorName`, `reference` | string | No | |
+| `endToEndId` | string | No | The bank's reference. Use one twice to ask for the same payment again |
+| `copies` | number | No | How often the message is sent at once, 1 to 20 |
+| `answersLost` | number | No | How many of Settle's answers never reach the bank |
+| `lifetimeMillis` | number | No | How long until it expires. `0` makes it arrive too late |
+
+**Response `202`:**
+
+```json
+{ "messageId": "MSG-7d1f...", "endToEndId": "E2E-7d1f...", "state": "SENT", "reason": null }
+```
+
+**Errors:** `400`, `404` (unknown bank), `503`
+
+### `GET /sim/banks/{code}/payments/{messageId}`
+
+What that bank knows about it: `state` is `SENT`, `CREDITED`, `REJECTED` (with a `reason`) or `NOT_RECEIVED`.
+
+**Errors:** `404`, `503`
+
 ---
 
 ## Simulated bank
 
-A separate application at `http://localhost:8090`. When a token is set, everything but its health check needs the `Settle-Participant-Token` header. Bodies larger than 64 KB (`sim.max-request-size`) get `413`.
+A separate application, at `http://localhost:8090` for Bank A and `http://localhost:8091` for Bank B. When a token is set, everything but its health check needs the `Settle-Participant-Token` header. Bodies larger than 64 KB (`sim.max-request-size`) get `413`.
 
 | Method and path | Purpose |
 |---|---|
 | `POST /instructions` | Receives a payment instruction and answers `202`. The outcome follows as a status report. Message fields are in [Off-us payments](../design/off-us-payments.md#messages) |
 | `GET /instructions/{messageId}` | Status enquiry: the report, or `404` naming an instruction it never received |
-| `GET /statements?currency=&from=&to=` | What the bank booked in a period. `409` while the period is not over |
+| `POST /payments`, `GET /payments/{messageId}` | Sends a payment to Settle, and says what became of it |
+| `GET /statements?currency=&from=&to=` | What the bank booked in a period, in both directions. `409` while the period is not over |
 | `GET /accounts/{account}` | An account's balance in cents. `B-100`, `B-200` and `B-300` exist |
 | `PUT /admin/settings` | Changes `settleUrl` and `reportDelayMillis` |
 | `PUT /admin/behaviour` | Chooses how it fails. The fields are in [Failure handling](../design/failure-handling.md#making-the-bank-misbehave) |

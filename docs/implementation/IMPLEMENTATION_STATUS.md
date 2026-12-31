@@ -39,10 +39,10 @@ Progress of the [milestones](MILESTONES.md). Only what is in the repository coun
 | Item | Built | Tests |
 |---|---|---|
 | R-22 | Sessions in the database, so that two instances share a login (V22, [ADR-0015](../adr/0015-several-instances-share-only-the-database.md)); two instances behind a gateway in Compose | `TwoInstancesTest`, `SharedSessionTest`, the chaos run with two instances |
-| R-23 | The application role's password is set at every start and can be changed | `RolePasswordTest` |
+| R-26 | The application role's password is set at every start and can be changed | `RolePasswordTest` |
 | R-24 | Decided against: every row is evidence ([known gaps](../testing/known-gaps.md#nothing-is-ever-deleted)) | |
-| R-26 | Guest login, off by default ([ADR-0016](../adr/0016-guest-access.md)) | `GuestAccessTest`, `GuestsNotLetInTest`, `ConsoleBrowserTest` |
-| F-24 | A payment that was never sent can be refunded | `ConsoleBrowserTest`, repair tests |
+| R-23 | Guest login, off by default ([ADR-0016](../adr/0016-guest-access.md)) | `GuestAccessTest`, `GuestsNotLetInTest`, `ConsoleBrowserTest` |
+| R-26 (F-24) | A payment that was never sent can be refunded | `ConsoleBrowserTest`, repair tests |
 
 **Found on the way:**
 

@@ -95,7 +95,9 @@ jobs:
       - name: Start the stack
         run: docker compose up -d
       - name: Run the demo, and fail on an unexpected result
-        run: ./scripts/demo.sh
+        run: |
+          ./scripts/demo.sh
+          ./scripts/demo-incoming.sh
       - name: Check the books
         run: docker compose exec -T settle-core java -jar /app/app.jar --check-invariants
       - name: Back up, restore, put the restored database into use and pay again
