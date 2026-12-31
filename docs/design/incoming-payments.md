@@ -127,7 +127,7 @@ curl -X POST http://localhost:8080/participants/SIMA/instructions -H 'Content-Ty
   "creditorAccount": "CUST-D24CCDBE", "creditorAgent": "SETTLE", "expiryDateTime": "2030-01-01T00:00:00Z"}'
 ```
 
-Send it twice: the answers are equal and the money arrives once.
+Send it twice: the answers are equal and the money arrives once. The simulated bank knows nothing of this message, so its next statement does not list it, and [Settlement](settlement.md#matching) shows the difference.
 
 ## Limits
 
