@@ -102,9 +102,9 @@ Two Settles share one database behind a gateway. The script sends one request te
 
 ## Evidence
 
-- **547 automated tests** run against a real PostgreSQL. After every integration test, a checker compares the whole database with the invariants.
+- **623 automated tests** run against a real PostgreSQL. After every integration test, a checker compares the whole database with the invariants.
 - **Failure scenarios:** fourteen tests run Settle against a bank that loses, delays, repeats, contradicts, stalls or crashes, and compare both banks' books afterwards.
-- **[Chaos runs](docs/design/chaos-testing.md#results):** in eight minutes of random faults, Settle was killed 50 times and the bank 55 times while clients made 8,646 payments. Every payment ended once, and the bank had credited exactly what Settle cleared. The seeds are published.
+- **[Chaos runs](docs/design/chaos-testing.md#results):** in eight minutes of random faults, Settle was killed 50 times and the bank 55 times while clients made 8,646 payments. Later runs with two instances and payments in both directions ended the same way. Every payment ended once, and the bank had credited exactly what Settle cleared. The seeds are published.
 - **Every safeguard is needed:** a nightly job takes 26 protections of the money out of a copy of the code, one at a time, and a test has to fail each time.
 - **[Concurrency experiment](docs/design/concurrency-experiments.md):** with 32 writers on one account, ordered row locks completed all 800 transfers. Three alternatives stayed correct but gave up on more than 80% of them.
 - **[Load tests](docs/design/load-testing.md):** on a shared 4-core machine, 1,000 payments a second between Settle's own accounts, and 156 a second to the other bank and back. Every invariant held afterwards.

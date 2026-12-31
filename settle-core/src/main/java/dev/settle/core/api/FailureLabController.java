@@ -26,9 +26,9 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
- * Simulation-only controls for the failure lab: make a simulated bank fail in a named way or send
- * a payment, and read
- * its books to see what it really paid. Payments never use this; they know only what the bank says.
+ * Simulation-only controls for the console: make a simulated bank fail in a named way or send a
+ * payment, and read its books to see what it really did. Payments never use this; they know only
+ * what the bank says.
  */
 @RestController
 @RequestMapping("/sim/banks")
