@@ -67,7 +67,7 @@ The [demo](docs/demo.md) continues with settlement and reconciliation. The [setu
 
 ## Evidence
 
-- **489 automated tests** run against a real PostgreSQL. After every integration test, a checker compares the whole database with the invariants.
+- **530 automated tests** run against a real PostgreSQL. After every integration test, a checker compares the whole database with the invariants.
 - **Failure scenarios:** fourteen tests run Settle against a bank that loses, delays, repeats, contradicts, stalls or crashes, and compare both banks' books afterwards.
 - **[Chaos runs](docs/design/chaos-testing.md#results):** in eight minutes of random faults, Settle was killed 50 times and the bank 55 times while clients made 8,646 payments. Every payment ended once, and the bank had credited exactly what Settle cleared. The seeds are published.
 - **Every safeguard is needed:** a nightly job takes 16 protections of the money out of a copy of the code, one at a time, and a test has to fail each time.

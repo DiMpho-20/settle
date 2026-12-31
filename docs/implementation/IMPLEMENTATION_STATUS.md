@@ -30,6 +30,6 @@ Progress of the [milestones](MILESTONES.md). Only what is in the repository coun
 
 **Found on the way:** the check of the safeguards showed that no test noticed when balances were read without locking them. The database's own floor still protected the money, but a late payment would have failed with an error instead of being rejected. `HotAccountConcurrencyTest` now covers it.
 
-**Results (31 December 2026):** RESULTS
+**Results (31 December 2026):** `./mvnw clean verify` ran 530 tests, all of which passed, on Java 25 and PostgreSQL 18. The 7 browser tests passed. All 16 safeguards are noticed by a test. Two chaos runs of 30 seconds of faults (seeds 1798740200481 and 1798740200482, 2,261 payments) ended without a violation. The Compose stack was upgraded from Sprint 10 with data in it, backed up, restored, switched to the restored database and used again.
 
 **Open risks:** the address used to slow down failed logins comes from the proxy in a deployment, and that has not been tried on the real host. Backups are not encrypted and not scheduled.
