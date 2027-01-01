@@ -264,11 +264,10 @@ class HomepageBrowserTest {
     }
 
     @Test
-    void theLinksLeadSomewhereAndNoneLeadsToSignUp() {
+    void theLinksLeadSomewhere() {
         page.route("**/login/options", route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json").setBody("{\"guest\":false}")));
         visit();
-        assertThat(page.locator(".turn a >> visible=true")).hasText(new String[] {"Run it yourself"});
-        assertThat(page.getByText(Pattern.compile("sign up|create an account", Pattern.CASE_INSENSITIVE))).hasCount(0);
+        assertThat(page.locator(".turn a >> visible=true")).hasText(new String[] {"Create an account", "Run it yourself"});
         assertThat(page.getByText("See how it was tested")).hasAttribute("href", "https://settle-docs.netlify.app/design/chaos-testing/#results");
         page.unroute("**/login/options");
 
@@ -278,6 +277,12 @@ class HomepageBrowserTest {
         page.navigate(url + "/");
         page.getByText("Log in", new Page.GetByTextOptions().setExact(true)).click();
         assertThat(page).hasURL(url + "/console/login.html");
+        for (String way : List.of("Sign up", "Create an account")) {
+            page.navigate(url + "/");
+            page.getByText(way, new Page.GetByTextOptions().setExact(true)).click();
+            assertThat(page).hasURL(url + "/home/sign-up.html");
+            assertThat(page.locator("h1:visible")).hasText("Plant your first R1,000.");
+        }
     }
 
     @Test
@@ -298,7 +303,7 @@ class HomepageBrowserTest {
         assertThat(status()).containsText("SIMB");
         assertThat(reached).contains("Log in", "Kill SIMA", "Kill SIMB", "Kill Settle", "Send one payment 5 times", "Pause",
                 "See how it was tested", "Failure lab", "Run it yourself", "Look around as a guest", "Documentation", "Source code");
-        assertThat(reached.subList(0, 2)).as("what the page offers first").containsExactly("Settle", "Log in");
+        assertThat(reached.subList(0, 3)).as("what the page offers first").containsExactly("Settle", "Log in", "Sign up");
     }
 
     @Test
@@ -329,7 +334,7 @@ class HomepageBrowserTest {
         page.navigate(url + "/console/login.html");
         assertThat((int) page.evaluate("document.documentElement.scrollWidth")).isEqualTo(360);
         button("Log in").click();
-        assertThat(page.locator("#notice")).hasText("Enter your user name.");
+        assertThat(page.locator("#notice")).hasText("Enter your email or user name.");
         assertThat(page.locator("#username")).isFocused();
         page.locator("#username").fill("thandi");
         button("Log in").click();
@@ -341,7 +346,7 @@ class HomepageBrowserTest {
         button("Hide password").click();
         assertThat(page.locator("#password")).hasAttribute("type", "password");
         button("Log in").click();
-        assertThat(page.locator("#notice")).hasText("That user name and password did not match.");
+        assertThat(page.locator("#notice")).hasText("That name and password did not match.");
 
         page.route("**/login", route -> route.fulfill(new Route.FulfillOptions().setStatus(429).setHeaders(Map.of("Retry-After", "4"))));
         button("Log in").click();
