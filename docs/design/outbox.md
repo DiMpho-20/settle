@@ -62,7 +62,7 @@ An event becomes a dead letter (`DEAD`) when:
 - its instruction has expired, or would before the next attempt. The bank would refuse it. A fresh instruction with a later expiry could be paid as well as the first one, so Settle never makes one. The payment is then resolved by enquiry and normally refunded;
 - it failed 10 times. With the default settings expiry comes first, so this catches instructions that cannot be built or sent at all, such as an unusable bank address.
 
-A payment that was never sent stays `ACCEPTED`: nothing is unknown about it, and once the cause is fixed it can be retried.
+A payment that was never sent stays `ACCEPTED`: nothing is unknown about it. Once the cause is fixed it can be retried. If no instruction was ever written for it, an operator can also refund it at once.
 
 ## What operators can do
 
@@ -78,7 +78,7 @@ A payment that was never sent stays `ACCEPTED`: nothing is unknown about it, and
 Every `POST` needs an `operator` and a `reason`. They are stored in the append-only `operator_action` table, in the transaction that performs the action. An action that would be unsafe is refused with `409` and changes nothing:
 
 - a retry, if the instruction has expired or the payment has already ended;
-- a resolution, unless the payment is `UNKNOWN` and its instruction can no longer arrive (expiry plus the clock margin). Refunding earlier could pay the money twice. For the same reason a payment that is still `ACCEPTED` can only be retried.
+- a resolution, unless the payment is `UNKNOWN` and its instruction can no longer arrive (expiry plus the clock margin). Refunding earlier could pay the money twice. The exception is a payment that Settle gave up on before it wrote an instruction: no bank has heard of it, so `REVERSED` is allowed at once and `CLEARED` never. From then on the database refuses an instruction for it.
 
 A resolution posts the same ledger entries as an automatic one. Reviewing a conflict moves no money: the payment already has a final outcome, and correcting it takes a new payment, which is a later extension.
 
@@ -88,8 +88,7 @@ Under `settle.outbox`: `poll-interval`, `claim-lease`, `first-retry-delay`, `max
 
 ## Limits
 
-- **The operator name is not verified.** The `operator` field is what the caller claims, even when the [deployment's login](../deployment.md) is on. A real system would take it from the login and require a second person for a refund.
+- **One person decides.** With a [login](../deployment.md) the operator's name is the one that signed in. Without one it is what the caller claims. A real system would also require a second person for a refund.
 - **An operator can be wrong.** If they refund a payment the bank did credit, the bank's later report is stored as a conflict, but the money has been paid twice.
 - **One slow bank delays retries to others.** A poll waits for its whole batch, so it can take up to the request timeout. New payments are not affected, because their first send does not wait for a poll. Neither are enquiries, settlement and reconciliation, which have schedulers of their own ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
 - Events are kept forever. Dead letters and the outbox lag are [metrics](observability.md#metrics), but nothing raises an alert yet.
-- Settle is tested with several relays competing in one process, not with several Settle instances.

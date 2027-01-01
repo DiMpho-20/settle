@@ -49,7 +49,7 @@ flowchart LR
 | 9 | `sprint-9` | Findings of the pre-release audit, R-01 to R-09 | ~30 |
 | 10 | `sprint-10` | Settlement in the console, a seventh lab failure, documentation, R-10 to R-13 | ~30 |
 | 11 | `sprint-11` | Remaining findings of the audit, R-14 to R-21 | ~40 |
-| 12 | `sprint-12` | Several instances, guest access, retention | ~25 |
+| 12 | `sprint-12` | Several instances and guest access, R-22 to R-26 | ~25 |
 | 13 | `sprint-13` | Several banks, incoming payments | ~40 |
 
 At this pace the first demonstrable milestone (end of Phase 3) lands after Sprint 2, and the priority phases (0–7) after about Sprint 6. Each sprint is broken into issues when it starts; later sprints are epics until then. Sprints 1 to 10 are merged. Sprints 9 to 13 follow an audit of the finished system and are described below.
@@ -104,7 +104,19 @@ Why the limits have the values and the order they have is in [Limits explained](
 | R-20 | Every safeguard of the money has a test that notices when it is gone | `scripts/check-safeguards.py` |
 | R-21 | Backups can be made, checked and put into use | `BackupAndRestoreTest`, [Backup and restore](../operations/backup-and-restore.md) |
 
-Sprints 12 and 13 are described in [Milestones](../implementation/MILESTONES.md), and what has been finished in [Implementation status](../implementation/IMPLEMENTATION_STATUS.md).
+## Sprint 12: more than one Settle, more than one kind of user
+
+| ID | Requirement | Main tests |
+|---|---|---|
+| R-22 | Several instances work on one database, with sessions in PostgreSQL (V22, [ADR-0015](../adr/0015-several-instances-share-only-the-database.md)) | `TwoInstancesTest`, `SharedSessionTest`, `ChaosTest` |
+| R-23 | Guests can look around and change nothing ([ADR-0016](../adr/0016-guest-access.md)) | `GuestAccessTest`, `ConsoleBrowserTest` |
+| R-24 | Deleting old rows was decided against: [what is kept](../testing/known-gaps.md#nothing-is-ever-deleted) | |
+| R-26 | A changed database password of the application takes effect at the next start | `RolePasswordTest` |
+| | A payment that was never sent can be refunded at once | `DeliveryRetryTest`, `ConsoleBrowserTest` |
+
+R-25, splitting the in-transit account to raise throughput, is not planned: [measurements](load-testing.md) show where its limit is, and a simulator does not reach it.
+
+Sprint 13 is described in [Milestones](../implementation/MILESTONES.md), and what has been finished in [Implementation status](../implementation/IMPLEMENTATION_STATUS.md).
 
 ## Why this order
 

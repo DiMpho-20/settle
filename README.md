@@ -23,6 +23,7 @@ Settle is one bank and its payment switch, built around that question. It never 
 | Simultaneous payments never corrupt a balance | Row locks in a fixed order. A naive version fails the same test | [`HotAccountConcurrencyTest`](settle-core/src/test/java/dev/settle/core/concurrency/HotAccountConcurrencyTest.java) |
 | A crash loses no committed payment | Transactional outbox: the intent to send commits with the payment | [`CrashBetweenStepsTest`](settle-core/src/test/java/dev/settle/core/payments/CrashBetweenStepsTest.java) |
 | Silence from a bank never causes a refund | `UNKNOWN` state, status enquiries, and expiry of instructions | [`FailureScenariosTest`](settle-core/src/test/java/dev/settle/core/FailureScenariosTest.java) |
+| Two Settles on one database behave like one | Nothing that matters is kept in memory | [`TwoInstancesTest`](settle-core/src/test/java/dev/settle/core/instances/TwoInstancesTest.java) |
 | Settling twice pays once, and every difference with a bank is found | One entry per cycle; statements matched line by line | [`SettlementTest`](settle-core/src/test/java/dev/settle/core/settlement/SettlementTest.java), [`StatementMatcherTest`](settle-core/src/test/java/dev/settle/core/reconciliation/StatementMatcherTest.java) |
 
 All 19 rules are in the [invariants specification](docs/architecture/invariants.md), each with what enforces it.
@@ -65,19 +66,28 @@ The first build takes several minutes. Once the log shows `Started SettleApplica
 
 The [demo](docs/demo.md) continues with settlement and reconciliation. The [setup guide](docs/setup.md) covers ports, configuration and problems. Interactive API documentation is at <http://localhost:8080/swagger-ui.html>.
 
+### Several instances
+
+```bash
+docker compose -f compose.yaml -f compose.instances.yaml up --build
+./scripts/demo-instances.sh    # in a second terminal
+```
+
+Two Settles share one database behind a gateway. The script sends one request ten times at once, then kills an instance while payments are being made, and checks that every payment was taken once ([how it works](docs/operations/several-instances.md)).
+
 ## Evidence
 
-- **530 automated tests** run against a real PostgreSQL. After every integration test, a checker compares the whole database with the invariants.
+- **547 automated tests** run against a real PostgreSQL. After every integration test, a checker compares the whole database with the invariants.
 - **Failure scenarios:** fourteen tests run Settle against a bank that loses, delays, repeats, contradicts, stalls or crashes, and compare both banks' books afterwards.
 - **[Chaos runs](docs/design/chaos-testing.md#results):** in eight minutes of random faults, Settle was killed 50 times and the bank 55 times while clients made 8,646 payments. Every payment ended once, and the bank had credited exactly what Settle cleared. The seeds are published.
-- **Every safeguard is needed:** a nightly job takes 16 protections of the money out of a copy of the code, one at a time, and a test has to fail each time.
+- **Every safeguard is needed:** a nightly job takes 19 protections of the money out of a copy of the code, one at a time, and a test has to fail each time.
 - **[Concurrency experiment](docs/design/concurrency-experiments.md):** with 32 writers on one account, ordered row locks completed all 800 transfers. Three alternatives stayed correct but gave up on more than 80% of them.
 - **[Load tests](docs/design/load-testing.md):** on a shared 4-core machine, 1,000 payments a second between Settle's own accounts, and 156 a second to the other bank and back. Every invariant held afterwards.
 
 ## What it does not do
 
 - It receives no payments from other banks, so settlement goes in one direction.
-- It is not ready for production. There is one operator login without roles, and [Known gaps](docs/testing/known-gaps.md) lists open weaknesses.
+- It is not ready for production. There is one operator login, besides guests who may only look, and [Known gaps](docs/testing/known-gaps.md) lists open weaknesses.
 - It does not convert currencies.
 
 ## Repository layout
@@ -86,6 +96,7 @@ The [demo](docs/demo.md) continues with settlement and reconciliation. The [setu
 settle-core/             Settle itself: ledger, payments, switch, outbox, API and operator console
 participant-simulator/   a simulated bank, run as a separate application
 settle-messages/         the messages the two exchange
+gateway/                 the gateway in front of two instances
 scripts/                 demos, load tests, backup and restore, and the check of the safeguards
 load/                    the k6 load scenarios
 monitoring/              Prometheus and Grafana configuration, with the dashboard
@@ -113,7 +124,7 @@ Grouped by subject in `docs/`. [docs/index.md](docs/index.md) is the map of the 
 | [docs/tour.md](docs/tour.md), [docs/demo.md](docs/demo.md) | The system on one page, and what to show |
 | [docs/setup.md](docs/setup.md) | Running Settle locally, configuration and troubleshooting |
 | [docs/deployment.md](docs/deployment.md) | Running Settle online on Render |
-| [docs/operations/](docs/operations/) | [Backup and restore](docs/operations/backup-and-restore.md) |
+| [docs/operations/](docs/operations/) | [Backup and restore](docs/operations/backup-and-restore.md), [several instances](docs/operations/several-instances.md) |
 | [docs/implementation/](docs/implementation/) | Audit, milestones and what has been finished |
 | [docs/architecture/](docs/architecture/) | Components and payment flow, domain model, invariants, technology stack |
 | [docs/api/reference.md](docs/api/reference.md) | Every endpoint with its request, response and errors |

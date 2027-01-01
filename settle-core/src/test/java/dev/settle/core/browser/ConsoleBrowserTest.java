@@ -9,11 +9,18 @@ import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.Route;
 import com.microsoft.playwright.assertions.PlaywrightAssertions;
 import com.microsoft.playwright.options.AriaRole;
 import dev.settle.core.SettleApplication;
 import dev.settle.core.api.EndToEndClient;
+import dev.settle.core.db.TransactionRunner;
 import dev.settle.core.invariants.InvariantChecker;
+import dev.settle.core.ledger.AccountId;
+import dev.settle.core.ledger.Money;
+import dev.settle.core.payments.Beneficiary;
+import dev.settle.core.payments.PaymentService;
+import dev.settle.core.payments.SubmitPayment;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.support.Await;
 import dev.settle.core.support.IsolatedDatabase;
@@ -22,8 +29,10 @@ import dev.settle.core.support.SimulatedBankProcess;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Currency;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -97,7 +106,11 @@ class ConsoleBrowserTest {
                 "--settle.security.enabled=true",
                 "--settle.security.operator-username=thandi",
                 "--settle.security.operator-password=correct horse battery",
-                "--settle.security.participant-token=bank-secret");
+                "--settle.security.participant-token=bank-secret",
+                "--settle.security.guest.enabled=true",
+                "--settle.outbox.poll-interval=50ms",
+                "--settle.switch.request-timeout=400ms");
+        settleWithLogin.getBean(ParticipantRegistry.class).upsert("SILENT", "Unreachable bank", "http://localhost:1");
         urlWithLogin = address(settleWithLogin);
 
         playwright = Playwright.create(new Playwright.CreateOptions().setEnv(Map.of("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")));
@@ -270,16 +283,79 @@ class ConsoleBrowserTest {
         assertThat(page.locator("#operator")).hasValue("thandi");
         assertThat(page.locator("#operator")).hasAttribute("readonly", "");
 
+        // The page keeps asking meanwhile and is told that nobody is signed in, which used to lead away from the notice.
+        page.route("**/logout", route -> {
+            var answer = route.fetch();
+            page.waitForTimeout(5_000);
+            route.fulfill(new Route.FulfillOptions().setResponse(answer));
+        });
         button("Sign out").click();
         assertThat(page.locator("#notice")).hasText("You are signed out.");
         page.navigate(urlWithLogin + "/console/desk.html");
         assertThat(page).hasURL(Pattern.compile("/console/login\\.html$"));
     }
 
+    @Test
+    void aGuestLooksAroundWithoutNamesAndCannotChangeAnything() {
+        EndToEndClient operator = new EndToEndClient(RestClient.builder().baseUrl(urlWithLogin)
+                .defaultHeaders(headers -> headers.setBasicAuth("thandi", "correct horse battery")).build());
+        String payment = (String) operator.payOffUs(operator.openAccount("250.00"), "SILENT", "X-77", "Bob", "40.00").get("id");
+        // As if Settle had given up on it, which it otherwise does only after hours.
+        databaseWithLogin.jdbc().sql("UPDATE outbox_event SET status = 'DEAD', last_error = 'gave up', finished_at = now(), next_attempt_at = NULL WHERE payment_id = ?::uuid").param(payment).update();
+        page.navigate(urlWithLogin + "/console/login.html");
+        button("Look around as a guest").click();
+
+        assertThat(page).hasURL(Pattern.compile("/console/desk\\.html"));
+        assertThat(page.locator(".session")).containsText("Looking around as a guest");
+        assertThat(page.locator("#parties")).hasText("A customer to a customer of SILENT");
+        assertThat(page.locator("#info-title")).hasText("Waits for an operator");
+        assertThat(page.locator("#action")).isHidden();
+        assertThat(page.locator("body")).not().containsText("X-77");
+
+        page.locator("a[href='settlement.html']").click();
+        assertThat(page.locator("#heading")).hasText("No difference to explain");
+        page.locator("a[href='lab.html']").click();
+        assertThat(page.locator("#title")).hasText("Only an operator can run a failure");
+        assertThat(button("Lose the answer")).isDisabled();
+        assertThat(page.locator("a[href='/swagger-ui.html']")).hasCount(0);
+
+        button("Sign in").click();
+        signIn("correct horse battery");
+        assertThat(page.locator(".session")).containsText("Signed in as thandi");
+        assertThat(page.locator("#parties")).containsText("SILENT X-77");
+        assertThat(page.locator("#action-title")).hasText("Send it again?");
+    }
+
+    /** F-24. No bank has heard of the payment, so it can go back to the payer at once. */
+    @Test
+    void anOperatorRefundsAPaymentThatWasNeverSent() {
+        ParticipantRegistry participants = settle.getBean(ParticipantRegistry.class);
+        participants.upsert("BROKEN", "Bank that left", "http://localhost:1");
+        long payer = client.openAccount("250.00");
+        UUID payment = settle.getBean(TransactionRunner.class).run(status -> {
+            UUID accepted = settle.getBean(PaymentService.class).submit(SubmitPayment.offUs(new AccountId(payer),
+                    new Beneficiary("BROKEN", "X-1", "Bob"), Money.of(4_000, Currency.getInstance("ZAR")), null)).id();
+            participants.upsert("BROKEN", "Bank that left", "http://not a url"); // no instruction can be written for it
+            return accepted;
+        });
+        database.jdbc().sql("UPDATE outbox_event SET status = 'DEAD', last_error = 'gave up', finished_at = now(), next_attempt_at = NULL WHERE payment_id = ?::uuid").param(payment).update();
+        page.navigate(url + "/console/desk.html#payment-" + payment);
+
+        assertThat(page.locator("#action-title")).hasText("It was never sent");
+        page.locator("#operator").fill("Naledi");
+        page.locator("#reason").fill("The bank left the scheme");
+        assertThat(page.locator("#submit")).isDisabled();
+        page.locator("#choice button[value=REVERSED]").click();
+        button("Refund R40.00").click();
+
+        assertThat(page.locator("#state")).hasText("Reversed");
+        assertThat(client.balance(payer)).isEqualTo("250.00");
+    }
+
     private void signIn(String password) {
         page.locator("#username").fill("thandi");
         page.locator("#password").fill(password);
-        page.locator("#login button").click();
+        page.locator("#login button[type=submit]").click();
     }
 
     private Locator button(String name) {

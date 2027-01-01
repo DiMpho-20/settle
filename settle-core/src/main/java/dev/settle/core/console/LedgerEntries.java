@@ -1,5 +1,6 @@
 package dev.settle.core.console;
 
+import dev.settle.core.payments.PaymentService;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -15,7 +16,7 @@ import org.springframework.stereotype.Component;
 class LedgerEntries {
 
     private static final String SELECT = """
-            SELECT e.id, e.entry_type, e.currency, e.created_at, a.name, p.amount
+            SELECT e.id, e.entry_type, e.currency, e.created_at, a.name, a.code, p.amount
               FROM journal_entry e
               JOIN posting p ON p.journal_entry_id = e.id
               JOIN account a ON a.id = p.account_id
@@ -53,6 +54,7 @@ class LedgerEntries {
     private static LedgerEntry.Line line(ResultSet rs) throws SQLException {
         long amount = rs.getLong("amount");
         String shown = PaymentSummary.major(Math.absExact(amount), rs.getString("currency"));
-        return new LedgerEntry.Line(rs.getString("name"), amount > 0 ? shown : null, amount < 0 ? shown : null);
+        return new LedgerEntry.Line(rs.getString("name"), amount > 0 ? shown : null, amount < 0 ? shown : null,
+                rs.getString("code").startsWith(PaymentService.CUSTOMER_ACCOUNT_PREFIX));
     }
 }

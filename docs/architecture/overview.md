@@ -66,7 +66,7 @@ The diagram shows one bank, as Docker Compose runs it. The switch routes by bank
 | **Console** | Read-only views for the [operator console](../design/operator-console.md), whose pages Settle serves itself | Change anything, or decide what is safe |
 | **Simulated banks** | Separate processes that hold their own small ledger of beneficiary accounts, respond to instructions and enquiries, emit statements, and misbehave on command (delay, duplicate, reorder, reject, time out, crash) | Share Settle's database |
 
-Workers run inside the core process at first. Because they only coordinate through PostgreSQL, they can be started as a separate process from the same codebase (a different profile) without design changes.
+Workers run inside every Settle process. They only coordinate through PostgreSQL, so [several instances](#several-instances) share the work.
 
 ### Module boundaries
 
@@ -150,6 +150,32 @@ Each failure below has a defined response. The full list, with tests, is in [the
 | Something holds a lock for long, or the database is overloaded | Waits end after seconds with `503` and `Retry-After`. Payments in transit can use at most six of the ten connections, so the rest of Settle goes on ([ADR-0014](../adr/0014-every-wait-for-the-database-is-bounded.md)) |
 | Message cannot be delivered after N attempts or before it expires | Event moves to dead letter; operator repair action is itself audited |
 
+## Several instances
+
+Any number of Settle processes can run on one database. They share nothing else and have no leader: each serves every request and runs every background job, and row locks, leases and unique indexes in PostgreSQL divide the work.
+
+```mermaid
+flowchart LR
+    C[Clients, console, banks] --> G[Gateway]
+    G --> A[Settle 1<br/>API + background jobs]
+    G --> B[Settle 2<br/>API + background jobs]
+    A --> DB[(PostgreSQL<br/>ledger, payments, outbox,<br/>idempotency keys, sessions)]
+    B --> DB
+```
+
+What keeps two instances from doing the same thing twice, kind of work by kind of work, is in [ADR-0015](../adr/0015-several-instances-share-only-the-database.md). How to run it is in [Several instances](../operations/several-instances.md).
+
+## Who may do what
+
+| Caller | Proves it with | May |
+|---|---|---|
+| Operator | Password, then a session or HTTP Basic | Everything |
+| Guest, if allowed | Nothing. It gets a session of its own | Read the console's pages, without names ([ADR-0016](../adr/0016-guest-access.md)) |
+| Bank | Shared token | Send status reports |
+| Anybody | Nothing | The health check and the sign-in page |
+
+This holds where the login is switched on. Local runs have none and are reachable from the same computer only.
+
 ## Deployment view
 
 Local and CI runs use Docker Compose:
@@ -166,4 +192,4 @@ flowchart LR
     a --> core
 ```
 
-A second file adds Prometheus, Grafana and Jaeger ([observability](../design/observability.md)). Chaos runs do not use Compose: they start the same applications as plain processes and put a proxy between them that can break connections ([chaos testing](../design/chaos-testing.md)).
+`compose.instances.yaml` adds a second instance and a gateway. A third file adds Prometheus, Grafana and Jaeger ([observability](../design/observability.md)). Chaos runs do not use Compose: they start the same applications as plain processes and put a proxy between them that can break connections ([chaos testing](../design/chaos-testing.md)).

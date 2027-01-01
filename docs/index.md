@@ -30,7 +30,7 @@ The pages are grouped by subject, one folder per group.
 | **[Testing](testing/strategy.md)** | [Strategy](testing/strategy.md): test layers, failure scenarios and the invariant-to-test mapping; [Quickstart](testing/quickstart.md): what to do when adding a feature; [Known gaps](testing/known-gaps.md); [Dependency security](testing/dependency-security.md) |
 | **[Project](project/overview.md)** | [Overview](project/overview.md): problem, objectives and scope; [Methodology](project/methodology.md): how the work is planned, reviewed and recorded; [User stories](project/user-stories.md): with acceptance tests; [Third-party code](project/third-party.md): what is used and why |
 | **[Design](design/roadmap.md)** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Chaos testing](design/chaos-testing.md); [Settlement and reconciliation](design/settlement.md); [Observability](design/observability.md); [Load testing](design/load-testing.md); [Limits explained](design/limits-explained.md) |
-| **[Operations](operations/backup-and-restore.md)** | [Backup and restore](operations/backup-and-restore.md) |
+| **[Operations](operations/backup-and-restore.md)** | [Backup and restore](operations/backup-and-restore.md), [several instances](operations/several-instances.md) |
 | **[Implementation](implementation/IMPLEMENTATION_STATUS.md)** | [Status](implementation/IMPLEMENTATION_STATUS.md), [Milestones](implementation/MILESTONES.md), [Audit](implementation/AUDIT.md) |
 | **[Decisions](adr/README.md)** | [Architecture decision records](adr/README.md): each decision, its alternatives and its cost |
 
@@ -146,7 +146,7 @@ Sprint 10 makes the result easier to see and to check ([PR 66](https://github.co
 
 ## Sprint 11 Summary
 
-Sprint 11 closes the remaining findings of the audit.
+Sprint 11 closes the remaining findings of the audit ([PR 67](https://github.com/DiMpho-20/settle/pull/67)).
 
 - **Protected payments:** the database refuses to change what a payment is for, or to move it in a way that is not allowed.
 - **Safer messages:** a bank that uses a message id twice for different things is noticed, and one bad statement no longer holds up the next.
@@ -154,6 +154,14 @@ Sprint 11 closes the remaining findings of the audit.
 - **Backup and restore:** [scripts](operations/backup-and-restore.md) that are tested, up to running on the restored database.
 - **More evidence:** browser tests of the console, and a nightly check that a test notices each missing safeguard.
 
+## Sprint 12 Summary
+
+Sprint 12 lets several Settles work together, and lets visitors look at one.
+
+- **Several instances:** [two or more processes](operations/several-instances.md) on one database behave like one, also when one of them is killed.
+- **Guests:** a visitor can look at the console without an account. Names are left out, and nothing can be changed.
+- **Refund of a payment that was never sent:** an operator can give the money back at once, since no bank has heard of it.
+
 ## What Comes Next
 
-Several instances, guest access, several banks and incoming payments are described in [Milestones](implementation/MILESTONES.md). [Implementation status](implementation/IMPLEMENTATION_STATUS.md) says what is finished. [Limits explained](design/limits-explained.md) says why the limits are as they are, and [Known gaps](testing/known-gaps.md) lists what is still open.
+Several banks and incoming payments are described in [Milestones](implementation/MILESTONES.md). [Implementation status](implementation/IMPLEMENTATION_STATUS.md) says what is finished. [Limits explained](design/limits-explained.md) says why the limits are as they are, and [Known gaps](testing/known-gaps.md) lists what is still open.

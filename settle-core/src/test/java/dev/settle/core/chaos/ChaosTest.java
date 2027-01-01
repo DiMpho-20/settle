@@ -7,6 +7,7 @@ import dev.settle.core.faults.FaultPoints;
 import dev.settle.core.invariants.InvariantChecker;
 import dev.settle.core.invariants.Violation;
 import dev.settle.core.support.IsolatedDatabase;
+import dev.settle.core.support.JvmProcess;
 import dev.settle.core.support.PostgresTestcontainer;
 import dev.settle.core.support.SimulatedBankProcess;
 import dev.settle.simulator.ParticipantSimulatorApplication;
@@ -32,7 +33,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
 
 /**
- * Everything failing at random. Settle and a simulated bank run as separate processes, clients
+ * Everything failing at random. Two Settles on one database and a simulated bank run as separate processes, clients
  * keep paying, and a schedule drawn from a seed kills both processes, halts Settle between two
  * steps, breaks the network to the bank and to the database, and makes the bank misbehave. Then
  * the faults stop, Settle gets a bounded time to finish, and every record has to agree: the
@@ -69,28 +70,32 @@ class ChaosTest {
         Files.deleteIfExists(directory.resolve("bank.jsonl"));
         URI database = URI.create(PostgresTestcontainer.jdbcUrl().substring("jdbc:".length()));
         int settlePort = freePort();
+        int otherPort = freePort();
         int bankPort = freePort();
 
         try (IsolatedDatabase isolated = IsolatedDatabase.create(4);
              FlakyLink databaseLink = new FlakyLink(database.getHost(), database.getPort());
              FlakyLink bankLink = new FlakyLink("localhost", bankPort);
              JvmProcess bank = bank(bankPort, settlePort, directory);
-             JvmProcess settle = settle(settlePort, databaseLink, bankLink, isolated.name(), directory)) {
+             JvmProcess settle = settle(settlePort, databaseLink, bankLink, isolated.name(), directory, "settle.log");
+             JvmProcess other = settle(otherPort, databaseLink, bankLink, isolated.name(), directory, "settle-2.log")) {
             bank.start(Map.of());
             settle.start(crashPoint(new Random(~seed)));
+            other.start(crashPoint(new Random(~seed * 31)));
             assertThat(bank.awaitReady(Duration.ofSeconds(60))).as("the bank starts").isTrue();
             assertThat(settle.awaitReady(Duration.ofSeconds(60))).as("Settle starts").isTrue();
+            assertThat(other.awaitReady(Duration.ofSeconds(60))).as("the second Settle starts").isTrue();
             EndToEndClient client = new EndToEndClient(RestClient.create(settle.url()));
             List<Long> payers = new ArrayList<>();
             for (int i = 0; i < PAYERS; i++) {
                 payers.add(client.openAccount("2000.00"));
             }
 
-            try (Workload workload = new Workload(settle.url(), BANK, payers, BANK_ACCOUNTS)) {
+            try (Workload workload = new Workload(List.of(settle.url(), other.url()), BANK, payers, BANK_ACCOUNTS)) {
                 workload.start(seed);
-                breakThings(new Random(seed), settle, bank, databaseLink, bankLink);
+                breakThings(new Random(seed), settle, other, bank, databaseLink, bankLink);
 
-                Duration recovery = recover(isolated.jdbc(), workload, settle, bank, databaseLink, bankLink);
+                Duration recovery = recover(isolated.jdbc(), workload, List.of(settle, other), bank, databaseLink, bankLink);
 
                 List<String> wrong = whatIsWrong(isolated.jdbc(), workload, payers, bank);
                 report(seed, isolated.jdbc(), workload, recovery, wrong);
@@ -100,8 +105,8 @@ class ChaosTest {
         }
     }
 
-    private void breakThings(Random random, JvmProcess settle, JvmProcess bank, FlakyLink databaseLink,
-                             FlakyLink bankLink) throws InterruptedException {
+    private void breakThings(Random random, JvmProcess first, JvmProcess second, JvmProcess bank,
+                             FlakyLink databaseLink, FlakyLink bankLink) throws InterruptedException {
         long end = System.nanoTime() + FAULTS.toNanos();
         while (System.nanoTime() < end) {
             Thread.sleep(300 + random.nextInt(1_000));
@@ -109,6 +114,7 @@ class ChaosTest {
             int fault = random.nextInt(12);
             long pause = 100 + random.nextInt(900);
             Map<String, String> crashPoint = crashPoint(random);
+            JvmProcess settle = random.nextBoolean() ? first : second;
             Map<String, Object> behaviour = behaviour(random);
             // Start-up is interrupted too, but not every time: then Settle would hardly ever run.
             boolean interruptStart = random.nextInt(4) == 0;
@@ -167,11 +173,14 @@ class ChaosTest {
                 }
                 bank.start(Map.of());
             }
-            if (!settle.isAlive()) {
-                if (settle.exitCode() == CrashingSettle.EXIT_CODE) {
-                    count("Settle halted between two steps");
+            for (JvmProcess dead : List.of(first, second)) {
+                // Not always at once, so that one of them also has to carry on alone for a while.
+                if (!dead.isAlive() && (dead == settle || random.nextInt(3) == 0)) {
+                    if (dead.exitCode() == CrashingSettle.EXIT_CODE) {
+                        count("Settle halted between two steps");
+                    }
+                    dead.start(crashPoint);
                 }
-                settle.start(crashPoint);
             }
         }
     }
@@ -204,19 +213,21 @@ class ChaosTest {
     }
 
     /** Stops the faults and waits until nothing is in flight. Returns how long that took. */
-    private Duration recover(JdbcClient jdbc, Workload workload, JvmProcess settle, JvmProcess bank,
+    private Duration recover(JdbcClient jdbc, Workload workload, List<JvmProcess> settles, JvmProcess bank,
                              FlakyLink databaseLink, FlakyLink bankLink) throws InterruptedException {
         long start = System.nanoTime();
         databaseLink.heal();
         bankLink.heal();
         // Restarted without a crash point; whatever it was doing is interrupted once more.
-        settle.kill();
-        settle.start(Map.of());
+        settles.forEach(settle -> {
+            settle.kill();
+            settle.start(Map.of());
+        });
         if (!behave(bank, Map.of())) {
             bank.kill();
             bank.start(Map.of());
         }
-        assertThat(settle.awaitReady(Duration.ofSeconds(60))).as("Settle comes back").isTrue();
+        settles.forEach(settle -> assertThat(settle.awaitReady(Duration.ofSeconds(60))).as("Settle comes back").isTrue());
         assertThat(bank.awaitReady(Duration.ofSeconds(60))).as("the bank comes back").isTrue();
         workload.finish(QUIET);
         while (System.nanoTime() - start < QUIET.toNanos() && unfinished(jdbc) > 0) {
@@ -357,7 +368,7 @@ class ChaosTest {
     }
 
     /** Short deadlines, so that a run passes through many of them. */
-    private static JvmProcess settle(int port, FlakyLink database, FlakyLink bank, String databaseName, Path directory) {
+    private static JvmProcess settle(int port, FlakyLink database, FlakyLink bank, String databaseName, Path directory, String log) {
         Map<String, String> settings = new HashMap<>();
         settings.put("spring.datasource.url", "jdbc:postgresql://localhost:" + database.port() + "/" + databaseName
                 + "?currentSchema=settle");
@@ -379,7 +390,7 @@ class ChaosTest {
         settings.put("settle.settlement.cycle-length", "3s");
         settings.put("settle.settlement.poll-interval", "200ms");
         settings.put("settle.reconciliation.poll-interval", "200ms");
-        return new JvmProcess(CrashingSettle.class, port, settings, directory.resolve("settle.log"));
+        return new JvmProcess(CrashingSettle.class, port, settings, directory.resolve(log));
     }
 
     private static int freePort() throws IOException {

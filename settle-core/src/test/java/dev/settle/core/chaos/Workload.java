@@ -10,6 +10,7 @@ import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.http.HttpStatusCode;
@@ -21,7 +22,7 @@ import org.springframework.web.client.RestClientException;
 
 /**
  * Clients that keep paying while things break. Each payment has one idempotency key, and a client
- * repeats its request until it gets a definite answer, as a careful real client would. Some
+ * repeats its request, each time to another Settle, until it gets a definite answer, as a careful real client would. Some
  * requests are repeated even after an answer.
  */
 final class Workload implements AutoCloseable {
@@ -31,7 +32,7 @@ final class Workload implements AutoCloseable {
 
     static final int CLIENTS = 8;
 
-    private final RestClient http;
+    private final List<RestClient> settles;
     private final String bankCode;
     private final List<Long> accounts;
     private final List<String> bankAccounts;
@@ -41,12 +42,12 @@ final class Workload implements AutoCloseable {
     private final AtomicLong retries = new AtomicLong();
     private volatile boolean stopping;
 
-    Workload(String settleUrl, String bankCode, List<Long> accounts, List<String> bankAccounts) {
+    Workload(List<String> settleUrls, String bankCode, List<Long> accounts, List<String> bankAccounts) {
         var requests = new SimpleClientHttpRequestFactory();
         requests.setConnectTimeout(Duration.ofSeconds(1));
         requests.setReadTimeout(Duration.ofSeconds(3));
-        this.http = RestClient.builder().baseUrl(settleUrl).requestFactory(requests)
-                .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {}).build();
+        this.settles = settleUrls.stream().map(url -> RestClient.builder().baseUrl(url).requestFactory(requests)
+                .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {}).build()).toList();
         this.bankCode = bankCode;
         this.accounts = accounts;
         this.bankAccounts = bankAccounts;
@@ -97,9 +98,9 @@ final class Workload implements AutoCloseable {
 
     /** Repeats the request until Settle answers it. Anything unclear is simply asked again. */
     private String submit(String key, Map<String, Object> body) throws InterruptedException {
-        while (true) {
+        for (int attempt = ThreadLocalRandom.current().nextInt(settles.size()); ; attempt++) {
             try {
-                ResponseEntity<Map> response = http.post().uri("/payments").header("Idempotency-Key", key)
+                ResponseEntity<Map> response = settles.get(attempt % settles.size()).post().uri("/payments").header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).body(body).retrieve().toEntity(Map.class);
                 int status = response.getStatusCode().value();
                 if (status == 201 || status == 202) {

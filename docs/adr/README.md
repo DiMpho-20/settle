@@ -18,5 +18,7 @@ Each ADR records one significant decision: its context, the decision, the altern
 | [0012](0012-trace-context-stored-with-the-payment.md) | The trace context is stored with the payment | Proposed |
 | [0013](0013-one-deadline-per-bank-call-one-scheduler-per-job.md) | One deadline for a whole call to a bank, and one scheduler for each background job | Accepted |
 | [0014](0014-every-wait-for-the-database-is-bounded.md) | Waits for the database are bounded, and one locked account cannot use every connection | Accepted |
+| [0015](0015-several-instances-share-only-the-database.md) | Several instances share only the database | Accepted |
+| [0016](0016-guest-access.md) | Guests see the console without names and can change nothing | Accepted |
 
 "Proposed" ADRs become "Accepted" once reviewed. The status is about the decision. A line "Implementation" says how far the code is. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.

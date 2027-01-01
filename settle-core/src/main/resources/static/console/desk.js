@@ -1,6 +1,8 @@
-import { $, api, clock, duration, el, entryRows, fill, money, notice, pill, total } from './common.js';
+import { $, api, clock, duration, el, entryRows, fill, guest, money, notice, pill, total } from './common.js';
 
 const REFRESH_MS = 2000;
+
+const looksOnly = await guest;
 
 let desk;
 let selected;      // { key, paymentId }; a payment can be open more than once, e.g. two conflicts
@@ -17,6 +19,7 @@ const sinceNow = iso => Date.parse(iso) - Date.parse(desk.now);
 const capital = text => text[0].toUpperCase() + text.slice(1);
 
 function nextStep(item) {
+  if (looksOnly && needsAttention(item) && !item.nextCheckAt) return 'Waits for an operator';
   if (item.conflict) return 'Needs review';
   if (item.retryableEvent != null) return 'You can retry';
   if (item.canResolve) return 'You can decide';
@@ -73,7 +76,7 @@ function statementRow(statement) {
     el('span', 'who', `${statement.bankCode}, ${statement.currency}, ${statement.businessDate}`),
     el('span', 'amount', statement.times === 1 ? 'Once' : `${statement.times} times`),
     el('span', 'age small muted', duration(-sinceNow(statement.firstRefusedAt))),
-    el('span', 'muted', capital(statement.reason) + '.'),
+    el('span', 'muted', statement.reason ? capital(statement.reason) + '.' : 'Settle keeps asking for a good one.'),
     el('span', 'when small muted', statement.laterWaiting === 0 ? 'No later one waits'
       : statement.laterWaiting === 1 ? '1 later one waits' : `${statement.laterWaiting} later ones wait`));
   return row;
@@ -126,7 +129,7 @@ function describe(event, payment) {
     case 'DELIVERY': { const [tone, text] = DELIVERIES[event.what]; return [tone, 'Sent to the bank', capital(text) + '.']; }
     case 'ENQUIRY': { const [tone, text] = ENQUIRIES[event.what]; return [tone, 'Asked the bank', capital(text) + '.']; }
     case 'REPORT': return event.outcome === 'CONFLICT'
-      ? ['bad', REPORTS[event.what], 'Settle did not use it: ' + event.detail + '.']
+      ? ['bad', REPORTS[event.what], event.detail ? 'Settle did not use it: ' + event.detail + '.' : 'Settle did not use it.']
       : ['', REPORTS[event.what] ?? 'The bank reported', event.outcome === 'IGNORED' ? 'Nothing left to do.' : null];
     case 'OPERATOR': return ['', `${OPERATOR_ACTIONS[event.what]} ${event.operator}`, event.detail];
   }
@@ -199,10 +202,13 @@ function actionFor(item, payment) {
         : 'The bank has to send the right report under a new id. Until then Settle goes by what it knew before.'}` };
   }
   if (item?.retryableEvent != null) {
+    if (item.neverSent) return { kind: 'unsent', title: 'It was never sent', text: 'Settle could not write the instruction, so no bank has heard of this payment. Send it once the cause is fixed, or give the money back.',
+      choices: [['RETRY', 'Send it now'], ['REVERSED', 'Refund it']] };
     return { kind: 'retry', title: 'Send it again?', text: 'Settle stopped trying to deliver it. The bank has not refused it, so it is safe to send again under the same id.' };
   }
   if (item?.canResolve) {
-    return { kind: 'resolve', title: 'What did the bank tell you?', text: 'Decide only once you know. If the bank did pay and you refund, the money is paid twice.' };
+    return { kind: 'resolve', title: 'What did the bank tell you?', text: 'Decide only once you know. If the bank did pay and you refund, the money is paid twice.',
+      choices: [['CLEARED', 'The bank paid it'], ['REVERSED', 'Refund it']] };
   }
   return null;
 }
@@ -214,8 +220,9 @@ function infoFor(item) {
 }
 
 function renderAction(item, payment) {
-  const action = actionFor(item, payment);
-  const info = action ? null : infoFor(item);
+  const wanted = actionFor(item, payment);
+  const action = looksOnly ? null : wanted;
+  const info = action ? null : wanted ? ['Waits for an operator', wanted.text] : infoFor(item);
   $('info').hidden = !info;
   if (info) [$('info-title').textContent, $('info-text').textContent] = info;
   $('action').hidden = !action;
@@ -225,11 +232,17 @@ function renderAction(item, payment) {
     outcome = null;
     $('reason').value = '';
     $('error').hidden = true;
+    $('choice').replaceChildren(...(action?.choices ?? []).map(([value, text]) => {
+      const button = el('button', '', text);
+      button.type = 'button';
+      button.value = value;
+      return button;
+    }));
   }
   if (!action) return;
   $('action-title').textContent = action.title;
   $('action-text').textContent = action.text;
-  $('choice').hidden = action.kind !== 'resolve';
+  $('choice').hidden = !action.choices;
   updateSubmit();
 }
 
@@ -238,9 +251,9 @@ function updateSubmit() {
   const kind = formKey?.split('/').pop();
   $('choice').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.value === outcome));
   const amount = money(history.payment.amount, history.payment.currency);
-  $('submit').textContent = kind === 'review' ? 'Mark as reviewed' : kind === 'retry' ? 'Send it again'
-    : outcome === 'CLEARED' ? 'Mark as paid' : outcome === 'REVERSED' ? `Refund ${amount}` : 'Choose what happened';
-  $('submit').disabled = busy || !$('operator').value.trim() || !$('reason').value.trim() || (kind === 'resolve' && !outcome);
+  $('submit').textContent = kind === 'review' ? 'Mark as reviewed' : kind === 'retry' || outcome === 'RETRY' ? 'Send it again'
+    : outcome === 'CLEARED' ? 'Mark as paid' : outcome === 'REVERSED' ? `Refund ${amount}` : kind === 'unsent' ? 'Choose what to do' : 'Choose what happened';
+  $('submit').disabled = busy || !$('operator').value.trim() || !$('reason').value.trim() || (!$('choice').hidden && !outcome);
 }
 
 async function submit(event) {
@@ -253,8 +266,8 @@ async function submit(event) {
   updateSubmit();
   try {
     if (action.kind === 'review') await api(`/ops/conflicting-reports/${encodeURIComponent(item.conflict.messageId)}/review?reportId=${item.conflict.reportId}`, 'POST', by);
-    if (action.kind === 'retry') await api(`/ops/dead-letters/${item.retryableEvent}/retry`, 'POST', by);
-    if (action.kind === 'resolve') await api(`/ops/payments/${item.payment.id}/resolution`, 'POST', { ...by, outcome });
+    if (action.kind === 'retry' || outcome === 'RETRY') await api(`/ops/dead-letters/${item.retryableEvent}/retry`, 'POST', by);
+    else if (action.choices) await api(`/ops/payments/${item.payment.id}/resolution`, 'POST', { ...by, outcome });
     $('error').hidden = true;
     await refresh();
   } catch (e) {

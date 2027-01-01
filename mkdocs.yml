@@ -43,6 +43,7 @@ nav:
   - Third-Party Code: project/third-party.md
   - Deployment: deployment.md
   - Backup and Restore: operations/backup-and-restore.md
+  - Several Instances: operations/several-instances.md
   - Implementation:
       - Status: implementation/IMPLEMENTATION_STATUS.md
       - Milestones: implementation/MILESTONES.md
@@ -84,3 +85,5 @@ nav:
       - "0012 The trace context is stored with the payment": adr/0012-trace-context-stored-with-the-payment.md
       - "0013 One deadline for a whole call to a bank, and one scheduler for each background job": adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md
       - "0014 Waits for the database are bounded, and one locked account cannot use every connection": adr/0014-every-wait-for-the-database-is-bounded.md
+      - "0015 Several instances share only the database": adr/0015-several-instances-share-only-the-database.md
+      - "0016 Guests see the console without names and can change nothing": adr/0016-guest-access.md

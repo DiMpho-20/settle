@@ -6,7 +6,7 @@ Two kinds of random test do different jobs:
 
 | | `ChaosTest` | `PaymentLifecyclePropertyTest` |
 |---|---|---|
-| Runs | Settle and the bank as separate processes, eight clients at once | One payment at a time inside the test |
+| Runs | Two Settles on one database and the bank as separate processes, eight clients at once | One payment at a time inside the test |
 | Finds | Problems that need real kills, real networks and real concurrency | Wrong decisions after an unusual order of events |
 | A seed repeats | The requests and the order of faults, not how threads interleave | The whole run, step by step |
 | Takes | A minute or more; every push (two short runs) and nightly (ten longer ones) | About 15 seconds for 100 payments, on every build |
@@ -15,7 +15,7 @@ Two kinds of random test do different jobs:
 
 Eight clients make on-us and off-us payments without pause. A client that gets no clear answer repeats its request with the same idempotency key until it does. Meanwhile a schedule drawn from the seed picks a fault about once a second:
 
-- **Processes:** Settle or the bank is killed with `kill -9`. Settle is also restarted with a random [fault point](../testing/strategy.md#fault-injection-inside-settle) at which it halts by itself, so it dies exactly between two steps.
+- **Processes:** a Settle or the bank is killed with `kill -9`. A Settle is also restarted with a random [fault point](../testing/strategy.md#fault-injection-inside-settle) at which it halts by itself, so it dies exactly between two steps.
 - **Network:** connections to the bank or to PostgreSQL are cut in mid-use, refused for a while, or slowed down. Answers from the bank stop after their headers and first byte, with the connection left open. (Added after the runs below: a seed now draws other faults than it did for them.)
 - **The bank:** loses, holds or delays instructions, crashes before or after crediting, sends each report zero to three times or out of order, rejects payments, or stops answering enquiries.
 
@@ -57,6 +57,15 @@ Eight runs with 60 seconds of faults each, on 2026-12-22 (4 virtual CPUs, two ru
 In total Settle died 50 times (28 of them exactly between two steps) and the bank 55 times. Clients repeated 23,403 requests that got no clear answer. 5,098 instructions were sent more than once. "Finished after" counts from the last fault, including restarting both programs.
 
 Most payments to the bank were refunded. That is expected here: instructions expire after 4 seconds in these runs, and the bank was often down for longer.
+
+### With two instances
+
+Since Sprint 12 every run has two Settles on one database. A client that gets no answer repeats its request at the other one, and one of them sometimes has to carry on alone. Two runs with 30 seconds of faults each, on 2026-12-31 on a machine with 4 virtual CPUs, one after the other. No violations.
+
+| Seed | Payments | Settled | Refunded | Within Settle | Finished after |
+|---|---|---|---|---|---|
+| 1798740657914 | 829 | 154 | 429 | 246 | 15.3 s |
+| 1798740657915 | 684 | 232 | 241 | 211 | 13.2 s |
 
 ### With settlement
 
@@ -103,6 +112,6 @@ With Compose: `docker compose exec settle-core java -jar /app/app.jar --check-in
 
 ## Limits
 
-- The runs use one Settle process and one bank. PostgreSQL itself is never killed, only the connections to it.
+- The runs use one bank. PostgreSQL itself is never killed, only the connections to it.
 - Clocks are not skewed, since everything runs on one machine.
 - A green run shows that these faults, in this order, did no harm. It does not prove that none can.

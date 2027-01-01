@@ -1,7 +1,9 @@
-import { $, api, clock, el, entryRows, fill, money, notice, pill, total } from './common.js';
+import { $, api, clock, el, entryRows, fill, guest, money, notice, pill, total } from './common.js';
 
 const REFRESH_MS = 4000;
 const MOST_DIFFERENCES = 100; // what the API returns at most
+
+const looksOnly = await guest;
 
 let cycles;            // newest first
 let refused;           // statements Settle cannot use, of any cycle
@@ -102,20 +104,20 @@ function card(difference) {
   const node = el('div', 'difference-card');
   node.classList.toggle('chosen', difference.id === chosen);
   node.append(el('strong', '', title(difference.bankCode)), el('p', 'muted', meaning));
-  if (difference.kind === 'WRONG_ACCOUNT') node.append(el('p', 'small', difference.reason[0].toUpperCase() + difference.reason.slice(1) + '.'));
+  if (difference.kind === 'WRONG_ACCOUNT' && difference.reason) node.append(el('p', 'small', difference.reason[0].toUpperCase() + difference.reason.slice(1) + '.'));
   const both = el('div', 'both');
   both.append(
     side('Settle has', difference.paymentAmount, difference.currency, difference.paymentState ? `payment ${difference.paymentState.toLowerCase()}` : 'no such payment'),
     side(`${difference.bankCode}'s statement says`, difference.bookedAmount, difference.currency,
-      difference.bookedAt ? `${difference.entryReference}, booked ${clock(difference.bookedAt)}` : 'not listed'));
+      difference.bookedAt ? `${difference.entryReference ? difference.entryReference + ', ' : ''}booked ${clock(difference.bookedAt)}` : 'not listed'));
   node.append(both);
-  if (difference.resolvedAt) node.append(el('p', '', `Closed by ${difference.resolvedBy}: ${difference.resolution}`));
+  if (difference.resolvedAt) node.append(el('p', '', `Closed by ${difference.resolvedBy}${difference.resolution ? ': ' + difference.resolution : ''}`));
   if (difference.paymentId) {
     const link = el('a', '', 'See the payment and its entries');
     link.href = 'desk.html#payment-' + difference.paymentId;
     node.append(link);
   }
-  if (!difference.resolvedAt && difference.id !== chosen) {
+  if (!looksOnly && !difference.resolvedAt && difference.id !== chosen) {
     const explain = el('button', 'link', 'Explain this one');
     explain.type = 'button';
     explain.dataset.key = difference.id;
@@ -135,7 +137,7 @@ function bankRows(cycle) {
   if (cycle.status === 'OPEN') return [el('li', 'muted', 'Settle asks for statements once the cycle has closed.')];
   const rows = [
     ...cycle.statements.map(s => bankRow(s.bankCode, `booked ${money(s.total, cycle.currency)} in ${count(s.lines, 'line')}: ${verdict(s)}.`)),
-    ...refusedOf(cycle).map(r => bankRow(r.bankCode, `sent a statement Settle cannot use, ${r.times === 1 ? 'once' : r.times + ' times'}: ${r.reason}. Settle keeps asking.`)),
+    ...refusedOf(cycle).map(r => bankRow(r.bankCode, `sent a statement Settle cannot use, ${r.times === 1 ? 'once' : r.times + ' times'}${r.reason ? ': ' + r.reason : ''}. Settle keeps asking.`)),
     ...waitingFor(cycle).map(code => bankRow(code, 'has sent no statement yet. Settle keeps asking.'))];
   return rows.length ? rows : [el('li', 'muted', 'No bank has sent a statement yet. Settle keeps asking.')];
 }
@@ -161,7 +163,7 @@ function renderDetail() {
   }
   $('differences-section').hidden = differences.length === 0;
   fill($('differences'), [...unexplained, ...differences.filter(d => d.resolvedAt)].map(card));
-  $('action').hidden = !chosen;
+  $('action').hidden = looksOnly || !chosen;
   $('action-text').textContent = unexplained.length > 1 ? 'This is about the outlined difference. Closing it moves no money. A correction would be a new payment.'
     : 'Closing this moves no money. A correction would be a new payment.';
   updateSubmit();

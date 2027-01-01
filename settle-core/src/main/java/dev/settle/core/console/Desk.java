@@ -22,10 +22,11 @@ public record Desk(Instant now, List<Amount> inTransit, List<Item> open, List<Re
      * @param canResolve whether an operator may end the payment now
      * @param resolvableFrom when that becomes possible, because the instruction can no longer arrive
      * @param retryableEvent the dead letter that may safely be sent again, if there is one
+     * @param neverSent whether Settle gave up before it wrote an instruction, so that a refund is safe at once
      * @param conflict the conflicting report nobody has reviewed yet, if this is one
      */
     public record Item(PaymentSummary payment, String explanation, Instant nextCheckAt, boolean canResolve,
-                       Instant resolvableFrom, Long retryableEvent, Conflict conflict) {}
+                       Instant resolvableFrom, Long retryableEvent, boolean neverSent, Conflict conflict) {}
 
     /** @param kind what is wrong with the report: OUTCOME, REUSED_ID or TWO_PAYMENTS */
     public record Conflict(long reportId, String kind, String messageId, String bankCode, String reportedStatus, Instant receivedAt) {}

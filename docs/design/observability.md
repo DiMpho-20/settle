@@ -121,5 +121,5 @@ It shows a run that does not end. It does not show a job that ends quickly but f
 - SQL statements are not traced one by one.
 - A bank that restarts before reporting starts a new trace for that report. Settle still logs the report under the payment's own correlation id.
 - A repeated request with the same idempotency key keeps the payment's first correlation id. The repeat has its own id in the response header.
-- With several Settle instances, each would report the same backlog. Take the maximum, not the sum.
+- With [several Settle instances](../operations/several-instances.md), each reports the same backlog. The dashboard takes the maximum, not the sum.
 - Jaeger keeps traces in memory and loses them when it stops.

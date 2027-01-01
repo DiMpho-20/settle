@@ -64,9 +64,9 @@ flowchart LR
 
 - **Objective:** two or more Settle processes on one database behave like one.
 - **Why it matters:** without it, every deployment or crash is an outage, and any hidden reliance on memory stays hidden.
-- **Scope:** requests, idempotency, outbox, resolver, settlement, reconciliation, restarts, sessions; removal of old operational rows; password change of the application's role. Not: automatic scaling.
+- **Scope:** requests, idempotency, outbox, resolver, settlement, reconciliation, restarts, sessions; password change of the application's role. Not: automatic scaling.
 - **Depends on:** 2.
-- **Tasks:** list everything kept in memory and justify or move it; run background work from several instances; a Compose profile with two instances behind a proxy; chaos runs with two; retention; role password.
+- **Tasks:** list everything kept in memory and justify or move it; run background work from several instances; a Compose profile with two instances behind a proxy; chaos runs with two; role password. Deleting old rows was planned and then [decided against](../testing/known-gaps.md#nothing-is-ever-deleted).
 - **Changes:** Compose, configuration, chaos test, a decision record.
 - **Acceptance criteria:** simultaneous duplicates sent to different instances make one payment and get the same answer; killing an instance loses nothing; each cycle settles once.
 - **Tests:** a test with two real processes on one database; the chaos run with two instances.

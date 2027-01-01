@@ -4,6 +4,7 @@ import java.time.Clock;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -22,11 +23,19 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * One operator login guards everything except the health check, the login page and the
  * participant callback (which has its own token). Browsers sign in with a form and get a
  * session protected by a CSRF token; scripts such as {@code demo.sh} use HTTP Basic.
+ *
+ * <p>If guests are let in, they may send exactly the {@code GET} requests in {@link #GUEST_MAY_READ}.
+ * Everything that is not listed is for the operator, so a new endpoint is closed to guests by itself.
  */
 @Configuration
 class WebSecurity {
 
     static final String ROLE = "OPERATOR";
+
+    /** What the console's pages load. {@link Guests} says what is left out of the answers. */
+    static final String[] GUEST_MAY_READ = {"/", "/console/*", "/session", "/ops/desk", "/ops/payments/*/history",
+            "/ops/ledger-entries/*", "/ops/settlement-cycles", "/ops/settlement-cycles/*",
+            "/ops/reconciliation-exceptions", "/ops/refused-statements"};
 
     /** Requests made by the console's own JavaScript get a plain 401 instead of a redirect. */
     private static final RequestMatcher CONSOLE_FETCH = request -> "fetch".equals(request.getHeader("X-Requested-With"));
@@ -37,20 +46,27 @@ class WebSecurity {
     };
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, SecuritySettings settings, LoginThrottleFilter throttle) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, SecuritySettings settings, GuestSettings guests,
+                                            LoginThrottleFilter throttle) throws Exception {
         if (!settings.enabled()) {
             http.authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
                     .csrf(csrf -> csrf.disable());
             return http.build();
         }
         http.addFilterBefore(throttle, UsernamePasswordAuthenticationFilter.class);
+        String[] mayRead = guests.enabled() ? new String[] {ROLE, Guests.ROLE} : new String[] {ROLE};
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
                         .requestMatchers("/console/login.html", "/console/login.js", "/console/common.js", "/console/console.css",
                                 "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt").permitAll()
                         // Checked by ParticipantAuthentication: banks have a token, not a login.
                         .requestMatchers("/participants/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/login/options").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/login/guest").permitAll()
+                        .requestMatchers(HttpMethod.GET, GUEST_MAY_READ).hasAnyRole(mayRead)
                         .anyRequest().hasRole(ROLE))
+                // A new session at every login, so that nothing of a guest's session outlives it.
+                .sessionManagement(session -> session.sessionFixation(fixation -> fixation.newSession()))
                 .formLogin(form -> form
                         .loginPage("/console/login.html")
                         .loginProcessingUrl("/login")

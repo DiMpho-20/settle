@@ -48,6 +48,8 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
 .login label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
 .login input { font: inherit; padding: 10px 12px; border: 1px solid #9bb; border-radius: 8px; min-height: 44px; }
 .login button { font: inherit; font-weight: 700; min-height: 44px; border: 0; border-radius: 8px; background: var(--teal); color: #fff; cursor: pointer; }
+.login #guest { padding-top: 14px; border-top: 1px solid var(--line); }
+.login #guest .link { background: none; color: var(--teal); text-decoration: underline; min-height: 44px; }
 .login .notice { margin: 0; }
 .menu p { margin-top: auto; padding: 24px 14px 0; font-size: 14px; color: #bfe3dc; }
 

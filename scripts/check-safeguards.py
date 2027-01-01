@@ -66,6 +66,12 @@ SAFEGUARDS = [
     ("failed logins are never slowed down", CORE + "security/LoginThrottle.java",
      "if (failures == null || failures.count() < FREE_ATTEMPTS) {", "if (true) {",
      "LoginThrottleTest,OperatorLoginTest"),
+    ("a guest may read every endpoint", CORE + "security/WebSecurity.java",
+     ".anyRequest().hasRole(ROLE))", ".anyRequest().hasAnyRole(mayRead))", "GuestAccessTest"),
+    ("a guest sees who the customers are", CORE + "security/Guests.java",
+     "return caller != null && !(", "return false && caller != null && !(", "GuestAccessTest"),
+    ("an instruction is written for a payment that was refunded", MIGRATIONS + "V22__several_instances.sql",
+     "IF current_state <> 'ACCEPTED' THEN", "IF false THEN", "DeliveryRetryTest"),
     ("a payment's amount can be changed later", MIGRATIONS + "V19__payment_rows_protected.sql",
      "BEFORE UPDATE", "BEFORE INSERT", "PaymentRowProtectionTest"),
 ]

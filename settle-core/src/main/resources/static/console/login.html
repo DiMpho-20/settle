@@ -17,6 +17,10 @@
     <label>User name <input id="username" name="username" autocomplete="username" required></label>
     <label>Password <input id="password" name="password" type="password" autocomplete="current-password" required></label>
     <button type="submit">Sign in</button>
+    <section id="guest" hidden>
+      <p class="muted">No account? A guest can look at everything here except names and account numbers, and cannot change anything.</p>
+      <button type="button" class="link" id="enter">Look around as a guest</button>
+    </section>
   </form>
 </main>
 <script type="module" src="login.js"></script>
