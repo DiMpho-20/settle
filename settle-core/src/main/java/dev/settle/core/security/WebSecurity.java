@@ -20,8 +20,8 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 /**
- * One operator login guards everything except the health check, the login page and the
- * participant callback (which has its own token). Browsers sign in with a form and get a
+ * One operator login guards everything except the health check, the homepage, the login page
+ * and the participant callback (which has its own token). Browsers sign in with a form and get a
  * session protected by a CSRF token; scripts such as {@code demo.sh} use HTTP Basic.
  *
  * <p>If guests are let in, they may send exactly the {@code GET} requests in {@link #GUEST_MAY_READ}.
@@ -32,8 +32,11 @@ class WebSecurity {
 
     static final String ROLE = "OPERATOR";
 
+    /** The homepage. Each file is named, so that one added later is not public by accident. */
+    static final String[] HOMEPAGE = {"/", "/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js"};
+
     /** What the console's pages load. {@link Guests} says what is left out of the answers. */
-    static final String[] GUEST_MAY_READ = {"/", "/console/*", "/session", "/ops/desk", "/ops/payments/*/history",
+    static final String[] GUEST_MAY_READ = {"/console/*", "/session", "/ops/desk", "/ops/payments/*/history",
             "/ops/incoming-payments", "/ops/incoming-payments/*", "/ops/ledger-entries/*", "/ops/settlement-cycles", "/ops/settlement-cycles/*",
             "/ops/reconciliation-exceptions", "/ops/refused-statements"};
 
@@ -59,6 +62,7 @@ class WebSecurity {
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
                         .requestMatchers("/console/login.html", "/console/login.js", "/console/common.js", "/console/console.css",
                                 "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt").permitAll()
+                        .requestMatchers(HttpMethod.GET, HOMEPAGE).permitAll()
                         // Checked by ParticipantTokenCheck: banks have a token, not a login.
                         .requestMatchers("/participants/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/login/options").permitAll()
