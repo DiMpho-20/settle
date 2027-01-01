@@ -29,7 +29,8 @@ const FAULTS = [
     naive: 'It believes the last message and refunds money SIMA may have paid.' },
 ];
 
-const CHECKS = [['L1', 'Every entry balances'], ['L5', 'No money created or lost'], ['L4', 'Balances add up from entries'],
+/** What Settle checks about this payment and its customers after a run. */
+const CHECKS = [['L1', 'Every entry adds up to zero'], ['L4', 'Balances add up from entries'], ['L6', 'Nobody is below their limit'],
   ['P1', 'No payment applied twice'], ['P5', 'No refund without evidence']];
 
 const isGuest = await guest;

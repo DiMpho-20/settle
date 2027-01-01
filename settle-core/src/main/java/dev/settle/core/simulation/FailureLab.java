@@ -134,7 +134,7 @@ public class FailureLab {
                         banks.timesCredited(bankOf.apply(payment.beneficiary().bankCode()).orElseThrow(), paymentId.toString()),
                         payment.amount().toMajorUnits().toPlainString(),
                         ledger.balance(payment.payer()).holderAmount().toMajorUnits().toPlainString(),
-                        invariants.check()));
+                        invariants.check(payment.id())));
     }
 
     private static Optional<String> noCrash(Participant bank, Boolean keepsBooks, boolean mayStopTheBank) {

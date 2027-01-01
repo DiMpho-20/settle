@@ -36,6 +36,7 @@ public class SettlementCycles implements ClearingCycles {
             rs.getTimestamp("opens_at").toInstant(),
             rs.getTimestamp("closes_at").toInstant(),
             SettlementCycle.Status.valueOf(rs.getString("status")),
+            rs.getTimestamp("closed_at") == null ? null : rs.getTimestamp("closed_at").toInstant(),
             rs.getObject("journal_entry_id", Long.class),
             rs.getTimestamp("settled_at") == null ? null : rs.getTimestamp("settled_at").toInstant());
 
@@ -52,16 +53,20 @@ public class SettlementCycles implements ClearingCycles {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Clearing clearNow(Currency currency) {
+        Instant earliest = Instant.MIN;
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             // PostgreSQL keeps microseconds and would round up, which at a cut-off is the next cycle.
             Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            now = now.isBefore(earliest) ? earliest : now;
             Optional<SettlementCycle> cycle = containing(currency, now, "FOR SHARE");
             if (cycle.isEmpty()) {
                 open(currency, now);
-            } else if (!cycle.get().settled()) {
+            } else if (!cycle.get().settled() && !cycle.get().closed()) {
                 return new Clearing(cycle.get().id(), now);
             }
-            // Otherwise the cycle settled while this waited for the lock: the time has moved on too.
+            // Otherwise it is being settled, so its cut-off has passed. If this instance's clock says that it has
+            // not, that clock is behind the one of the instance that closed it, and the cut-off is what both agree on.
+            earliest = cycle.map(SettlementCycle::closesAt).orElse(earliest);
         }
         throw new IllegalStateException("no open settlement cycle for the current time in " + currency
                 + "; did the clock go back?");
@@ -109,10 +114,14 @@ public class SettlementCycles implements ClearingCycles {
                 .query(CYCLE).optional();
     }
 
-    /** Open cycles whose cut-off has passed, oldest first. */
+    /** Open cycles whose cut-off has passed, oldest first, without those for which the central bank is to be asked later. */
     List<Long> due(Instant now) {
-        return jdbc.sql("SELECT id FROM settlement_cycle WHERE status = 'OPEN' AND closes_at <= ? ORDER BY closes_at, id")
-                .param(Timestamp.from(now.truncatedTo(ChronoUnit.MICROS))).query(Long.class).list();
+        return jdbc.sql("""
+                        SELECT c.id FROM settlement_cycle c LEFT JOIN settlement_instruction i ON i.cycle_id = c.id
+                         WHERE c.status = 'OPEN' AND c.closes_at <= :now AND coalesce(i.next_attempt_at, c.closes_at) <= :now
+                         ORDER BY c.closes_at, c.id
+                        """)
+                .param("now", Timestamp.from(now.truncatedTo(ChronoUnit.MICROS))).query(Long.class).list();
     }
 
     /** Waits for every payment that is still clearing into the cycle, then keeps others out. */
@@ -151,6 +160,10 @@ public class SettlementCycles implements ClearingCycles {
                 .params(cycleId, position.bankCode(), position.payments(), position.incoming(), position.incomingMinorUnits(),
                         position.netMinorUnits())
                 .update();
+    }
+
+    void markClosed(long cycleId, Instant now) {
+        jdbc.sql("UPDATE settlement_cycle SET closed_at = ? WHERE id = ?").params(Timestamp.from(now), cycleId).update();
     }
 
     void markSettled(long cycleId, JournalEntryId entry, Instant now) {

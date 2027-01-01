@@ -2,6 +2,7 @@ package dev.settle.core.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.settle.core.invariants.InvariantChecker;
 import dev.settle.core.payments.PaymentState;
 import dev.settle.core.support.IsolatedDatabase;
 import java.util.HashSet;
@@ -92,6 +93,24 @@ class BrowsingLargeDataTest {
         assertThat(plan("SELECT * FROM payment WHERE lower(reference) LIKE 'order 1234%'")).contains("payment_reference_idx").doesNotContain("Seq Scan");
         assertThat(plan("SELECT id, sum(amount) OVER (ORDER BY id DESC) FROM posting WHERE account_id = " + busy + " AND id >= 1000"))
                 .contains("posting_account_amount_idx").doesNotContain("Seq Scan");
+    }
+
+    /** A-16. The failure lab asks for it after each run, so it must not become slower with every payment ever made. */
+    @Test
+    void checkingOnePaymentDoesNotReadAllOfThem() {
+        InvariantChecker checker = new InvariantChecker(jdbc);
+        UUID payment = jdbc.sql("""
+                SELECT p.id FROM payment p WHERE payer_account_id = (SELECT id FROM account WHERE code = 'CUST-QUIET') LIMIT 1
+                """).query(UUID.class).single();
+        checker.check(payment);
+        long started = System.nanoTime();
+        checker.check(payment);
+        long one = System.nanoTime() - started;
+        started = System.nanoTime();
+        checker.check();
+        long all = System.nanoTime() - started;
+        System.out.printf("Invariant checks with %,d payments: one payment %d ms, everything %d ms%n", PAYMENTS, one / 1_000_000, all / 1_000_000);
+        assertThat(one).isLessThan(all / 3);
     }
 
     private static PaymentBrowser.Filter filter(Long payer, Set<PaymentState> states) {

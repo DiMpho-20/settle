@@ -29,7 +29,7 @@ class BacklogMetrics implements MeterBinder {
 
     private record Backlog(Map<String, Long> inFlight, double oldestInFlightSeconds, long outboxPending,
                            double outboxLagSeconds, long deadLetters, long unreviewedConflicts, long openExceptions,
-                           long refusedStatements) {}
+                           long refusedStatements, long unconfirmedCycles) {}
 
     private final JdbcClient jdbc;
     private final TransactionRunner tx;
@@ -60,6 +60,8 @@ class BacklogMetrics implements MeterBinder {
                 Backlog::openExceptions);
         gauge(registry, "settle.reconciliation.refused.statements", null, "Statements that could not be used, with no good one since",
                 Backlog::refusedStatements);
+        gauge(registry, "settle.settlement.unconfirmed.cycles", null, "Closed cycles that the central bank has not confirmed",
+                Backlog::unconfirmedCycles);
         FunctionCounter.builder("settle.db.transaction.retries", tx, TransactionRunner::retryCount)
                 .description("Transactions run again after a deadlock or serialization failure").register(registry);
     }
@@ -108,11 +110,12 @@ class BacklogMetrics implements MeterBinder {
                                    AND NOT EXISTS (SELECT 1 FROM reconciliation_resolution r WHERE r.item_id = i.id)) AS exceptions,
                                (SELECT count(*) FROM refused_statement r
                                  WHERE NOT EXISTS (SELECT 1 FROM participant_statement s
-                                                    WHERE s.cycle_id = r.cycle_id AND s.participant_code = r.participant_code)) AS refused
+                                                    WHERE s.cycle_id = r.cycle_id AND s.participant_code = r.participant_code)) AS refused,
+                               (SELECT count(*) FROM settlement_cycle c WHERE c.status = 'OPEN' AND c.closed_at IS NOT NULL) AS unconfirmed
                         """)
                 .query((rs, row) -> new Backlog(inFlight, Math.max(0, rs.getDouble("oldest")), rs.getLong("pending"),
                         Math.max(0, rs.getDouble("lag")), rs.getLong("dead"), rs.getLong("conflicts"), rs.getLong("exceptions"),
-                        rs.getLong("refused")))
+                        rs.getLong("refused"), rs.getLong("unconfirmed")))
                 .single();
     }
 }

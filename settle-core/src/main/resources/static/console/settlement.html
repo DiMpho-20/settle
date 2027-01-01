@@ -31,6 +31,19 @@
     <h1 id="heading">Loading</h1>
     <p class="muted">After each cut-off Settle and every bank pay each other the difference, then compares the bank's statement with its own payments.</p>
     <div class="queue" id="cycles"></div>
+    <form class="action" id="central-bank" hidden>
+      <h2>Make the central bank fail</h2>
+      <p>A cycle is settled when the central bank confirms it. Choose what becomes of the next request. Settle has to ask again, and the money must move once.</p>
+      <label for="scenario">The next request</label>
+      <select id="scenario">
+        <option value="REFUSE">is refused, because Settle has too little money there</option>
+        <option value="LOSE_ANSWER">is carried out, but its answer is lost</option>
+        <option value="STAY_SILENT">gets no answer, and nothing is moved</option>
+        <option value="NORMAL">is confirmed as usual</option>
+      </select>
+      <button class="submit" id="use-scenario">Use for the next request</button>
+      <p class="small" id="scenario-now" role="status"></p>
+    </form>
   </main>
   <section class="detail" aria-label="Selected settlement cycle">
     <button type="button" class="back" id="back">Back to the list</button>
@@ -42,6 +55,10 @@
       <section id="positions-section">
         <h2>What was netted</h2>
         <table class="ledger" id="positions"></table>
+      </section>
+      <section id="central-bank-section" hidden>
+        <h2>What the central bank says</h2>
+        <p id="confirmation"></p>
       </section>
       <h2>What the banks say</h2>
       <ul class="banks" id="banks"></ul>

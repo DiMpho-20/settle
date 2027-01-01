@@ -350,6 +350,28 @@ class ConsoleBrowserTest {
         assertThat(page.locator("#action")).isHidden();
     }
 
+    @Test
+    void anOperatorMakesTheCentralBankRefuseAndSeesTheCycleSettleLater() {
+        page.navigate(url + "/console/settlement.html");
+        assertThat(page.locator("#scenario-now")).hasText("The central bank works as usual.");
+        page.locator("#scenario").selectOption("REFUSE");
+        page.locator("#use-scenario").click();
+        assertThat(page.locator("#scenario-now")).hasText("The next request will be refused.");
+
+        client.payOffUs(client.openAccount("50.00"), "SIMA", "B-200", "Refused payee", "12.34");
+        com.microsoft.playwright.Locator cycle = page.locator("#cycles .item").filter(new com.microsoft.playwright.Locator.FilterOptions().setHasText("The central bank refused to settle it"));
+        cycle.click();
+        String address = page.url();
+
+        assertThat(page.locator("#state")).hasText("Refused");
+        assertThat(page.locator("#confirmation")).containsText("It refused: SETTLE does not have enough money at the central bank. Settle asked once without a confirmation");
+        assertThat(page.locator("#no-entry")).hasText("It is posted when the central bank confirms.");
+
+        assertThat(page.locator("#confirmation")).containsText("Before that, Settle asked once without a confirmation. The money moved once.");
+        assertThat(page.locator("#entry")).containsText("12.34");
+        assertThat(page).hasURL(address);
+    }
+
     /** A bank books a payment just before the cut-off, and Settle hears of it just after. */
     @Test
     void aPaymentThatWasOnTheStatementBeforeIsNotCalledNothing() {

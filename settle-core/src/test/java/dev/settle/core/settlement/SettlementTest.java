@@ -372,7 +372,7 @@ class SettlementTest {
 
         long before = meters.get("hikaricp.connections.usage").timer().count();
         http.get().uri("/ops/settlement-cycles").retrieve().toBodilessEntity();
-        assertThat(meters.get("hikaricp.connections.usage").timer().count() - before).isEqualTo(3 + 2 * open);
+        assertThat(meters.get("hikaricp.connections.usage").timer().count() - before).isEqualTo(4 + 2 * open);
     }
 
     /** Settle was down for days: the next cycle starts where the last one ended, so nothing falls between. */

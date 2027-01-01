@@ -32,6 +32,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 /** What a visitor without an account may do, and above all what not. */
 @IntegrationTest
 @TestPropertySource(properties = {
+        "settle.http.limits.enabled=false", // all its requests come from one address; RequestLimitTest is about them
         "settle.security.enabled=true",
         "settle.security.operator-username=operator",
         "settle.security.operator-password=correct horse battery",

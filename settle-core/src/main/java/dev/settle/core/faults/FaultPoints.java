@@ -24,6 +24,8 @@ public class FaultPoints {
         BEFORE_REPORT_COMMIT,
         /** A customer is credited for an incoming payment; the transaction has not committed. */
         BEFORE_INCOMING_COMMIT,
+        /** The central bank has answered; Settle has recorded nothing of it. */
+        AFTER_CENTRAL_BANK_ANSWER,
         /** A cycle's settlement entry is posted; its transaction has not committed. */
         BEFORE_SETTLEMENT_COMMIT,
         /** A bank statement is matched; its transaction has not committed. */
