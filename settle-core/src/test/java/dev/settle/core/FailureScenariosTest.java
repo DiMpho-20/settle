@@ -6,6 +6,7 @@ import dev.settle.core.api.EndToEndClient;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.support.Await;
 import dev.settle.core.support.IntegrationTest;
+import dev.settle.core.support.PostgresTestcontainer;
 import dev.settle.core.support.SimulatedBankProcess;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -30,6 +31,7 @@ import org.springframework.web.client.RestClient;
  */
 @IntegrationTest
 @TestPropertySource(properties = {
+        PostgresTestcontainer.OWN_DATABASE, // it reads lists that hold at most 100 items
         "settle.resolution.enabled=true",
         "settle.outbox.enabled=true",
         "settle.outbox.poll-interval=50ms",
