@@ -19,6 +19,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -78,6 +79,12 @@ class CustomerAccountsTest {
         unique = UUID.randomUUID().toString().substring(0, 8);
         email = "Thandi." + unique + "@example.com";
         visitor = new Visitor(port);
+    }
+
+    /** All tests share one address, and wrong passwords of several would add up to a pause. A right one ends the count. */
+    @AfterEach
+    void forgetFailedLogins() throws Exception {
+        assertThat(new Visitor(port).logIn("operator", "correct horse battery")).isEqualTo("/console/desk.html");
     }
 
     @Test
