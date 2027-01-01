@@ -22,5 +22,6 @@ Each ADR records one significant decision: its context, the decision, the altern
 | [0016](0016-guest-access.md) | Guests see the console without names and can change nothing | Accepted |
 | [0017](0017-several-banks-by-configuration.md) | Banks are configuration, and one bank's trouble stays its own | Accepted |
 | [0018](0018-incoming-payments-decided-at-once.md) | An incoming payment is decided at once, and expiry makes silence safe | Accepted |
+| [0019](0019-public-homepage.md) | The homepage is public, and its animation never touches the payment system | Proposed |
 
 "Proposed" ADRs become "Accepted" once reviewed. The status is about the decision. A line "Implementation" says how far the code is. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.

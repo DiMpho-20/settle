@@ -68,7 +68,7 @@ These steps are done by the account owner in the Neon and Render dashboards. Nei
 6. **Check the two URLs.** The Blueprint assumes `https://dm20-settle.onrender.com` and `https://dm20-settle-bank.onrender.com`. If Render gave either service a different URL (shown at the top of its page), set it under **Environment** and save. Each change redeploys the service.
    - `SETTLE_SIMA_URL` on `dm20-settle` is the bank's URL.
    - `SIM_SETTLE_URL` on `dm20-settle-bank` is Settle's URL.
-7. Open Settle's URL. You get the sign-in page. Sign in and the operator desk opens.
+7. Open Settle's URL. You get the homepage, which anyone can see. Choose **Log in** and sign in, and the operator desk opens.
 8. From your own machine, run the demo against it:
 
    ```bash
