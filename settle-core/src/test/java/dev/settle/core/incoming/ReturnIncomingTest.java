@@ -163,6 +163,11 @@ class ReturnIncomingTest {
 
         IncomingPayment larger = received("11.00");
         assertThatThrownBy(() -> insert(larger.id(), payment)).hasMessageContaining("does not return incoming payment");
+        IncomingPayment third = received("10.00");
+        String elsewhere = (String) http.post().uri("/payments").header("Idempotency-Key", "elsewhere-" + bank).contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("payerAccountId", customer.id().value(), "beneficiary", Map.of("bankCode", bank, "accountNumber", "ELSEWHERE"), "amount", "10.00", "currency", "ZAR"))
+                .retrieve().body(Map.class).get("id");
+        assertThatThrownBy(() -> insert(third.id(), UUID.fromString(elsewhere))).hasMessageContaining("does not return incoming payment");
         IncomingPayment rejected = incoming.receive(instruction(bank, "CUST-NOBODY", "10.00", ZAR));
         assertThatThrownBy(() -> insert(rejected.id(), payment)).hasMessageContaining("was never credited");
         assertThatThrownBy(() -> jdbc.sql("DELETE FROM incoming_payment_return").update()).hasMessageContaining("permission denied");
