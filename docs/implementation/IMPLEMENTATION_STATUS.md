@@ -95,7 +95,7 @@ The remediation of the [audit of 1 January 2027](AUDIT_REMEDIATION.md), mileston
 - The password asked for when a customer deletes their account could be guessed faster than the one at the login. Both now count attempts when they begin (`SignUpLimitsTest`).
 - A test of returns read what Settle sends to the bank before it was written, and failed when other tests ran first. It now waits for it.
 
-**Results (1 January 2027):** @RESULTS@
+**Results (1 January 2027):** `./mvnw verify` ran 776 tests, all of which passed. The 42 browser tests passed. All 45 safeguards are noticed by a test. Two chaos runs of 45 seconds with two instances and payments in both directions (seeds 1798811420473 and 1798811420474, 7,157 payments) ended without a violation. Checkstyle, SpotBugs and ESLint found nothing. `demo.sh`, `demo-failures.sh`, `demo-settlement.sh` and `demo-difference.sh` passed against the applications started as plain processes. A used database of the version before (V30) was backed up, restored, brought to V35 and used again, and its books were right afterwards. The Compose stack, with `demo-incoming.sh` and `demo-instances.sh`, runs in CI.
 
 **Not checked:** the deployment itself. Nothing of this sprint runs online before it is merged, and whether Render passes visitors' addresses on as its documentation says can be seen only there.
 

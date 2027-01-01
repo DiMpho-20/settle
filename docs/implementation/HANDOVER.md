@@ -14,7 +14,15 @@ Where Settle stands after Sprint 14, for whoever goes on with it.
 
 ## Test results
 
-@TABLE@
+| Check | Command | Result on 1 January 2027 |
+|---|---|---|
+| Unit, integration and concurrency tests | `./mvnw verify` | 776 of 776 passed |
+| Browser tests | `./mvnw -pl settle-core -am test -Pbrowser` | 42 of 42 passed |
+| Chaos | `./mvnw -pl settle-core -am test -Pchaos` | 2 runs, 7,157 payments, no violation |
+| Safeguards | `scripts/check-safeguards.py` | 45 of 45 noticed |
+| Code analysis | `./mvnw verify -Panalysis -DskipTests`, ESLint | Nothing found |
+| Documentation | `mkdocs build --strict` | Built without a warning |
+| Compose stack, images | CI job "Compose stack and demo" | Not run locally; the pull request runs it |
 
 ## What the sprint changed
 
