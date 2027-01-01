@@ -35,7 +35,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 
 /**
- * The homepage as a visitor without an account uses it. The page's clock is set by hand, so that
+ * The homepage and the login page, as a visitor uses them. The page's clock is set by hand, so that
  * seconds of animation take no time and always end the same way.
  *
  * <p>Runs with {@code -Pbrowser}, like {@link ConsoleBrowserTest}.
@@ -296,8 +296,62 @@ class HomepageBrowserTest {
                     .as("the outline of " + reached.getLast()).isEqualTo("solid");
         }
         assertThat(status()).containsText("SIMB");
-        assertThat(reached).contains("Docs", "GitHub", "Log in", "Kill SIMA", "Kill SIMB", "Kill Settle", "Send one payment 5 times", "Pause",
-                "See how it was tested", "Failure lab", "Run it yourself", "Look around as a guest");
+        assertThat(reached).contains("Log in", "Kill SIMA", "Kill SIMB", "Kill Settle", "Send one payment 5 times", "Pause",
+                "See how it was tested", "Failure lab", "Run it yourself", "Look around as a guest", "Documentation", "Source code");
+        assertThat(reached.subList(0, 2)).as("what the page offers first").containsExactly("Settle", "Log in");
+    }
+
+    @Test
+    void theFlowerOpensWithTheFormAndWhatIsTypedStaysInIt() {
+        open(new Browser.NewContextOptions().setViewportSize(1440, 900).setReducedMotion(ReducedMotion.REDUCE));
+        page.navigate(url + "/console/login.html");
+        assertThat(page.locator("#guest")).isVisible();
+        page.evaluate("document.fonts.ready.then(() => null)");
+        String closed = flower();
+        requests.clear();
+        page.locator("#username").fill("thandi");
+        String half = flower();
+        page.locator("#password").fill("a secret of mine");
+        assertThat(half).isNotEqualTo(closed);
+        String open = flower();
+        assertThat(open).isNotEqualTo(half);
+        assertThat(requests).as("nothing is sent while somebody types").isEmpty();
+        assertThat((int) page.evaluate("localStorage.length + sessionStorage.length")).isZero();
+
+        page.locator("#username").fill("abcdef");
+        page.locator("#password").fill("0123456789012345");
+        assertThat(flower()).as("only the lengths count").isEqualTo(open);
+    }
+
+    @Test
+    void theLoginPageSaysWhatIsWrong() {
+        open(new Browser.NewContextOptions().setViewportSize(360, 740));
+        page.navigate(url + "/console/login.html");
+        assertThat((int) page.evaluate("document.documentElement.scrollWidth")).isEqualTo(360);
+        button("Log in").click();
+        assertThat(page.locator("#notice")).hasText("Enter your user name.");
+        assertThat(page.locator("#username")).isFocused();
+        page.locator("#username").fill("thandi");
+        button("Log in").click();
+        assertThat(page.locator("#notice")).hasText("Enter your password.");
+
+        page.locator("#password").fill("not the password");
+        button("Show password").click();
+        assertThat(page.locator("#password")).hasAttribute("type", "text");
+        button("Hide password").click();
+        assertThat(page.locator("#password")).hasAttribute("type", "password");
+        button("Log in").click();
+        assertThat(page.locator("#notice")).hasText("That user name and password did not match.");
+
+        page.route("**/login", route -> route.fulfill(new Route.FulfillOptions().setStatus(429).setHeaders(Map.of("Retry-After", "4"))));
+        button("Log in").click();
+        assertThat(page.locator("#notice")).hasText("Too many failed attempts. Try again in 4 s.");
+        problems.removeIf(problem -> problem.contains("429")); // the browser's own note about it
+        page.unroute("**/login");
+        page.route("**/login", Route::abort);
+        button("Log in").click();
+        assertThat(page.locator("#notice")).hasText("Settle does not answer. Is it running?");
+        problems.removeIf(problem -> problem.contains("ERR_FAILED"));
     }
 
     /** Playwright's own waitForFunction needs eval(), which the page's Content-Security-Policy refuses. */
@@ -328,6 +382,10 @@ class HomepageBrowserTest {
 
     private String picture() {
         return (String) page.evaluate("document.getElementById('flow').toDataURL()");
+    }
+
+    private String flower() {
+        return (String) page.evaluate("document.getElementById('flower').toDataURL()");
     }
 
     private Locator status() {

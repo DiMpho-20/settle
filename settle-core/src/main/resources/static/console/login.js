@@ -1,4 +1,5 @@
 import { $, securityHeaders } from './common.js';
+import { Flower } from '/home/flower.js';
 
 const EXPIRED = 'The page expired. Reload it and try again.';
 
@@ -9,12 +10,34 @@ if (params.has('signed-out')) show('You are signed out.', true);
 function show(text, calm = false) {
   const notice = $('notice');
   notice.textContent = text;
-  notice.style.background = calm ? 'var(--teal)' : '';
+  notice.classList.toggle('calm', calm);
   notice.hidden = false;
 }
 
+// The flower is told how long the two entries are. What they say stays in the form.
+const flower = new Flower($('flower'));
+const grow = () => flower.aim(1, 0.5 + 0.22 * Math.min(1, $('username').value.length / 12) + 0.28 * Math.min(1, $('password').value.length / 10));
+grow();
+$('login').addEventListener('input', grow);
+$('flower').addEventListener('click', () => flower.scatter());
+document.addEventListener('mousemove', event => flower.lean(event.clientX / innerWidth - 0.5));
+
+$('reveal').addEventListener('click', () => {
+  const hidden = $('password').type === 'password';
+  $('password').type = hidden ? 'text' : 'password';
+  $('reveal').textContent = hidden ? 'Hide' : 'Show';
+  $('reveal').setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
+});
+
 $('login').addEventListener('submit', async event => {
   event.preventDefault();
+  const empty = ['username', 'password'].find(id => !$(id).value);
+  if (empty) {
+    show(empty === 'username' ? 'Enter your user name.' : 'Enter your password.');
+    $(empty).focus();
+    return;
+  }
+  flower.scatter();
   const body = new URLSearchParams({ username: $('username').value, password: $('password').value });
   let response;
   try {

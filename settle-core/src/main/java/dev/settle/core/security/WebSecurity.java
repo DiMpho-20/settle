@@ -60,7 +60,7 @@ class WebSecurity {
         String[] mayRead = guests.enabled() ? new String[] {ROLE, Guests.ROLE} : new String[] {ROLE};
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
-                        .requestMatchers("/console/login.html", "/console/login.js", "/console/common.js", "/console/console.css",
+                        .requestMatchers("/console/login.html", "/console/login.js", "/console/common.js", "/home/entry.css", "/home/flower.js",
                                 "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt").permitAll()
                         .requestMatchers(HttpMethod.GET, HOMEPAGE).permitAll()
                         // Checked by ParticipantTokenCheck: banks have a token, not a login.
