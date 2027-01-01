@@ -1,0 +1,20 @@
+# Settle with its login on, to try sign-up and log in on your own computer:
+#
+#   docker compose -f compose.yaml -f compose.login.yaml up --build
+#
+# Without this file everything is open, which the demo scripts need. The passwords here are for a computer
+# that only you can reach; compose.yaml opens the ports for this computer alone.
+services:
+  settle-core:
+    environment:
+      SETTLE_SECURITY_ENABLED: "true"
+      SETTLE_GUEST_ENABLED: "true"
+      SETTLE_OPERATOR_USERNAME: ${SETTLE_OPERATOR_USERNAME:-operator}
+      SETTLE_OPERATOR_PASSWORD: ${SETTLE_OPERATOR_PASSWORD:-practice password}
+      SETTLE_PARTICIPANT_TOKEN: ${SETTLE_PARTICIPANT_TOKEN:-practice-token}
+  sim-bank-a:
+    environment:
+      SETTLE_PARTICIPANT_TOKEN: ${SETTLE_PARTICIPANT_TOKEN:-practice-token}
+  sim-bank-b:
+    environment:
+      SETTLE_PARTICIPANT_TOKEN: ${SETTLE_PARTICIPANT_TOKEN:-practice-token}
