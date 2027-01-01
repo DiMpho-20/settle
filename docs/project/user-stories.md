@@ -292,3 +292,21 @@ The stories were written after the features, to describe them. Work was planned 
 |---|---|---|---|---|
 | 1 | One bank rejects everything and one is down | Payments go to all of us | Each takes the course of its own bank | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/SeveralBanksTest.java 'SeveralBanksTest.eachPaymentTakesTheCourseOfItsOwnBank') |
 | 2 | Another bank knows its own secret | It reports in my name | It is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/SeveralBanksTest.java 'SeveralBanksTest.aBankCannotReportForAnother') |
+
+---
+
+## Customer Accounts
+
+### US21 – Have an Account of My Own
+
+**User Story:** As somebody new, I want to sign up and get pretend money, so that I can send a payment myself.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | I have no account | I sign up and log in | I have R1,000 and can pay a friend | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/CustomerBrowserTest.java 'CustomerBrowserTest.somebodyNewSignsUpAndPaysAFriend') |
+| 2 | I press the button twice | Both arrive | I have one account and R1,000 once | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/customers/CustomerAccountsTest.java 'CustomerAccountsTest.theFormSentTwentyTimesAtOnceMakesOneCustomerAndOneCredit') |
+| 3 | I am a customer | I try anything but my own account | It is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/customers/CustomerAccountsTest.java 'CustomerAccountsTest.aCustomerIsRefusedEverywhereButAtTheirOwnAccount') |
+| 4 | My connection drops while I pay | I press Send again | It is paid once | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/CustomerBrowserTest.java 'CustomerBrowserTest.aPaymentWithoutAnAnswerIsMadeOnceWhenItIsSentAgain') |
+| 5 | I want to leave | I delete my account | My name, email and password are gone, and the ledger still balances | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/customers/CustomerAccountsTest.java 'CustomerAccountsTest.whoDeletesTheirAccountIsForgottenAndTheLedgerStillBalances') |

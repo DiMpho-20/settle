@@ -184,6 +184,7 @@ What keeps two instances from doing the same thing twice, kind of work by kind o
 | Caller | Proves it with | May |
 |---|---|---|
 | Operator | Password, then a session or HTTP Basic | Everything |
+| Customer | Email and password | See and use their own account under `/me` ([ADR-0031](../adr/0031-customer-accounts.md)) |
 | Guest, if allowed | Nothing. It gets a session of its own | Read the console's pages, without names ([ADR-0016](../adr/0016-guest-access.md)) |
 | Bank | Its own token, or a shared one | Send payments and status reports in its own name, and ask about its payments |
 | Anybody | Nothing | The health check and the sign-in page |

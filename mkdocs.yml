@@ -68,6 +68,7 @@ nav:
       - Outbox: design/outbox.md
       - Settlement and Reconciliation: design/settlement.md
       - Operator Console: design/operator-console.md
+      - Customer Accounts: design/customer-accounts.md
       - Chaos Testing: design/chaos-testing.md
       - Observability: design/observability.md
       - Limits Explained: design/limits-explained.md
