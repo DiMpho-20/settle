@@ -14,13 +14,16 @@ spring:
       # PostgreSQL ends a wait for a lock and a statement that runs too long (ADR-0014). Migrations use a connection of their own without these limits.
       maximum-pool-size: 10
       connection-timeout: 5000   # milliseconds to wait for a free connection
+      # Set by each new connection itself. Settings sent when connecting (the URL's currentSchema, the driver's
+      # options) are not passed on by every host's proxy; Neon's drops them without an error.
+      connection-init-sql: >-
+        SET search_path TO settle;
+        SET lock_timeout = '${SETTLE_DB_LOCK_TIMEOUT:2s}';
+        SET statement_timeout = '${SETTLE_DB_STATEMENT_TIMEOUT:30s}';
+        SET idle_in_transaction_session_timeout = '${SETTLE_DB_IDLE_TRANSACTION_TIMEOUT:30s}'
       data-source-properties:
         # Seconds without any answer, for a server or network that has gone silent. Keep it longer than statement_timeout.
         socketTimeout: ${SETTLE_DB_SOCKET_TIMEOUT:35}
-        options: >-
-          -c lock_timeout=${SETTLE_DB_LOCK_TIMEOUT:2s}
-          -c statement_timeout=${SETTLE_DB_STATEMENT_TIMEOUT:30s}
-          -c idle_in_transaction_session_timeout=${SETTLE_DB_IDLE_TRANSACTION_TIMEOUT:30s}
   session:
     timeout: 30m   # without a request
     jdbc:
