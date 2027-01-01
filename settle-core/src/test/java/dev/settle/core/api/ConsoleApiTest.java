@@ -6,6 +6,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.support.Await;
 import dev.settle.core.support.IntegrationTest;
+import dev.settle.core.support.PostgresTestcontainer;
 import dev.settle.core.support.MutableClock;
 import dev.settle.core.support.SimulatedBankProcess;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -25,10 +26,12 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.client.RestClient;
 
 /** What the operator console reads, and the failure lab's control of a bank. */
 @IntegrationTest
+@TestPropertySource(properties = PostgresTestcontainer.OWN_DATABASE) // it reads lists that hold at most 100 items
 class ConsoleApiTest {
 
     @LocalServerPort
