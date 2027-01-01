@@ -20,7 +20,8 @@ public record SwitchProperties(String bankCode, List<ParticipantConfig> particip
 
     public SwitchProperties {
         bankCode = bankCode == null ? "SETTLE" : bankCode;
-        participants = participants == null ? List.of() : List.copyOf(participants);
+        participants = participants == null ? List.of()
+                : participants.stream().filter(bank -> bank.baseUrl() != null && !bank.baseUrl().isBlank()).toList();
         requestTimeout = requestTimeout == null ? Duration.ofSeconds(2) : requestTimeout;
         maxAnswerSize = maxAnswerSize == null ? DataSize.ofKilobytes(64) : maxAnswerSize;
         maxStatementSize = maxStatementSize == null ? DataSize.ofMegabytes(10) : maxStatementSize;
@@ -29,5 +30,16 @@ public record SwitchProperties(String bankCode, List<ParticipantConfig> particip
         }
     }
 
-    public record ParticipantConfig(String code, String name, String baseUrl) {}
+    /**
+     * @param baseUrl where the bank is reached; left empty, the bank is not used
+     * @param token the secret this bank and Settle share; empty means {@code settle.security.participant-token}
+     */
+    public record ParticipantConfig(String code, String name, String baseUrl, String token) {
+
+        /** Without the secret, so that it does not reach a log. */
+        @Override
+        public String toString() {
+            return code + " at " + baseUrl;
+        }
+    }
 }

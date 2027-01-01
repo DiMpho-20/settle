@@ -37,7 +37,8 @@ The Blueprint sets `SETTLE_SECURITY_ENABLED=true`. With that on:
 - **Slow guessing.** After five failed logins from one address, further ones are refused for a second, then for twice as long after each failure, up to a minute. Behind Render's proxy the address comes from the `X-Forwarded-For` header (`SERVER_FORWARD_HEADERS_STRATEGY=native`). This has not been tried on Render yet.
 - **Startup checks.** Settle refuses to start if the operator password is shorter than 12 characters or the shared token is missing.
 - **Shared token, both ways.** Render generates the token once and gives it to both services through the `settle-participants` environment group.
-  - The bank must send it with status reports, or Settle answers 401. Without it, anyone could clear or reverse a payment.
+  - The bank must send it with status reports and payments, or Settle answers 401. Without it, anyone could clear or reverse a payment, or credit an account.
+  - With more than one bank, give each a secret of its own. Otherwise one could speak for another.
   - It is checked before the body is read, so a caller without it cannot make Settle hold one.
   - Settle sends it on every call to the bank, and the bank answers 401 without it. Without it, anyone could read the bank's accounts or change its failure behaviour.
 - **Least privilege.** Settle connects as `settle_app`, which cannot update or delete ledger history. Flyway creates that role on first start, using the owner credentials from the database's connection string.
@@ -86,6 +87,9 @@ To get an always-on demo whose bank is never on the public internet (about $20 a
 | `SETTLE_SECURITY_ENABLED` | Settle | Turns the login and the token check on (off by default) |
 | `SETTLE_OPERATOR_USERNAME`, `SETTLE_OPERATOR_PASSWORD` | Settle | The operator login |
 | `SETTLE_GUEST_ENABLED` | Settle | Lets visitors look around without an account (off by default) |
+| `SETTLE_SIMA_TOKEN`, `SETTLE_SIMB_TOKEN` | Settle | A secret for one bank alone. That bank gets the same value as `SIM_SETTLE_TOKEN` |
+| `SETTLE_SIMB_URL` | Settle | Where a second bank is. Without it there is only one |
+| `SETTLE_MAX_CONNECTIONS` | Settle | Connections held at once, `1000` for 512 MB of memory |
 | `SETTLE_PARTICIPANT_TOKEN` | both | Shared secret between Settle and the bank |
 | `SETTLE_SWITCH_KEEP_AWAKE_INTERVAL` | Settle | Ping participants this often while awake (off by default) |
 | `SETTLE_OUTBOX_MAXATTEMPTS`, `SETTLE_INSTRUCTION_LIFETIME`, `SETTLE_REPORT_DEADLINE` | Settle | Longer timings for a bank that may be asleep |

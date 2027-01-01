@@ -44,10 +44,11 @@ class GuestAccessTest {
 
     /** Written out here on purpose: opening something else to guests has to be done in two places. */
     static final Set<String> READABLE = Set.of("/", "/session", "/ops/desk", "/ops/payments/{id}/history",
-            "/ops/ledger-entries/{id}", "/ops/settlement-cycles", "/ops/settlement-cycles/{id}",
+            "/ops/incoming-payments", "/ops/incoming-payments/{id}", "/ops/ledger-entries/{id}", "/ops/settlement-cycles", "/ops/settlement-cycles/{id}",
             "/ops/reconciliation-exceptions", "/ops/refused-statements");
     /** These do not ask who is signed in. Banks have a token instead. */
-    static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/error", "/participants/{code}/status-reports");
+    static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/error", "/participants/{code}/status-reports",
+            "/participants/{code}/instructions", "/participants/{code}/instructions/{messageId}");
 
     @LocalServerPort
     int port;
@@ -81,7 +82,7 @@ class GuestAccessTest {
 
         assertThat(get("/session").body()).isEqualTo("{\"loginRequired\":true,\"user\":\"guest\",\"guest\":true}");
         assertThat(asOperator("/session").body()).contains("\"user\":\"operator\"", "\"guest\":false");
-        for (String page : List.of("desk", "settlement", "lab")) {
+        for (String page : List.of("desk", "incoming", "settlement", "lab")) {
             assertThat(get("/console/" + page + ".html").statusCode()).as(page).isEqualTo(200);
         }
     }
@@ -100,7 +101,7 @@ class GuestAccessTest {
                 }
                 assertThat(methods).as(pattern + " names its methods").isNotEmpty();
                 for (RequestMethod method : methods) {
-                    String path = pattern.contains("/payments/") ? pattern.replace("{id}", UUID.randomUUID().toString())
+                    String path = pattern.contains("/payments/") || pattern.contains("/incoming-payments/") ? pattern.replace("{id}", UUID.randomUUID().toString()).replaceAll("\\{[a-zA-Z]+}", "1")
                             : pattern.replaceAll("\\{[a-zA-Z]+}", "1");
                     int status = send(method.name(), path, "{}").statusCode();
                     asked.add(method + " " + pattern);
@@ -137,8 +138,10 @@ class GuestAccessTest {
         long cycle = unusableStatementAndDifferences(bank, unique);
         long entry = jdbc.sql("SELECT id FROM journal_entry WHERE reference = ?").param("payment:" + here).query(Long.class).single();
 
+        String incoming = incoming(bank, unique);
+
         enter();
-        for (String path : List.of("/ops/desk", "/ops/payments/" + here + "/history", "/ops/payments/" + elsewhere + "/history",
+        for (String path : List.of("/ops/incoming-payments", "/ops/incoming-payments/" + incoming, "/ops/desk", "/ops/payments/" + here + "/history", "/ops/payments/" + elsewhere + "/history",
                 "/ops/ledger-entries/" + entry, "/ops/reconciliation-exceptions?includeResolved=true&cycleId=" + cycle, "/ops/refused-statements")) {
             assertThat(asOperator(path).body().replace(bank, "")).as("an operator sees it at " + path).contains(unique);
             HttpResponse<String> shown = get(path);
@@ -150,6 +153,19 @@ class GuestAccessTest {
                 .contains("\"payer\":\"A customer\"", "\"payee\":\"A customer\"", "\"account\":\"A customer\"", "\"amount\":\"10.00\"");
         assertThat(get("/ops/payments/" + elsewhere + "/history").body())
                 .contains("\"payee\":\"a customer of " + bank + "\"", "\"operator\":\"an operator\"", "Payments in transit ZAR");
+    }
+
+    /** A payment from the bank in which everything a bank can write names somebody. Returns its id. */
+    private String incoming(String bank, String unique) throws Exception {
+        String code = jdbc.sql("SELECT code FROM account WHERE name = ?").param("Bongani-" + unique).query(String.class).single();
+        HttpResponse<String> answer = browser.send(request("/participants/" + bank + "/instructions")
+                .header("Settle-Participant-Token", "bank-secret").header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("""
+                {"messageId":"MSG-IN-%1$s","endToEndId":"for Bongani %1$s","amount":"3.00","currency":"ZAR","debtorName":"Lerato %1$s",
+                 "debtorAccount":"ACC-%1$s","debtorAgent":"%2$s","creditorName":"Bongani","creditorAccount":"%3$s","creditorAgent":"SETTLE",
+                 "remittanceInformation":"from Lerato %1$s"}""".formatted(unique, bank, code))).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(answer.body()).contains("ACSC");
+        return jdbc.sql("SELECT id::text FROM incoming_payment WHERE participant_code = ?").param(bank).query(String.class).single();
     }
 
     @Test

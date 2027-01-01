@@ -27,10 +27,11 @@ The first build downloads the JDK image and the Maven dependencies, which can ta
 
 | Service | Address |
 |---|---|
-| Operator console: desk, [settlement](design/operator-console.md#settlement), failure lab | <http://localhost:8080> |
+| Operator console: desk, [incoming payments](design/incoming-payments.md), [settlement](design/operator-console.md#settlement), failure lab | <http://localhost:8080> |
 | Interactive API docs | <http://localhost:8080/swagger-ui.html> |
 | Health check | <http://localhost:8080/actuator/health> |
-| Simulated Bank A | <http://localhost:8090> |
+| Simulated Bank A (`SIMA`), reliable | <http://localhost:8090> |
+| Simulated Bank B (`SIMB`), slow | <http://localhost:8091> |
 | PostgreSQL | `localhost:5433` |
 
 All ports are open to your own computer only, because the stack has no login and known passwords.
@@ -40,11 +41,14 @@ All ports are open to your own computer only, because the stack has no login and
 ```bash
 ./scripts/demo.sh
 ./scripts/demo-failures.sh
+./scripts/demo-incoming.sh
 ```
 
 `demo.sh` creates accounts, makes a payment, retries it, reuses its key with a different amount and attempts an overdraft. It then pays an account at Simulated Bank A, which clears, and one that bank does not have, which is refunded. It stops with an error if a status, state or balance is not the expected one.
 
 `demo-failures.sh` makes the bank lose an answer, lose an instruction and crash, and shows how each payment ends.
+
+`demo-incoming.sh` lets a bank pay a customer of Settle: in one try, in five copies at once, twice under one reference, too late, and while Settle is stopped.
 
 `demo-settlement.sh` settles with the bank and then compares its statement with Settle's records. Settlement normally happens once a day at 17:00, so this demo needs a stack with short cycles and a fresh database. The first command deletes the existing books:
 
@@ -115,7 +119,7 @@ SELECT payment_id, from_state, to_state, cause FROM payment_transition ORDER BY 
 |---|---|---|
 | `SETTLE_PORT` | `8080` | Settle |
 | `SETTLE_DB_PORT` | `5433` | PostgreSQL. Not 5432, so that it does not clash with one already installed |
-| `SIM_BANK_A_PORT` | `8090` | Simulated Bank A |
+| `SIM_BANK_A_PORT`, `SIM_BANK_B_PORT` | `8090`, `8091` | The simulated banks |
 | `GRAFANA_PORT`, `JAEGER_PORT`, `PROMETHEUS_PORT` | `3000`, `16686`, `9090` | The [observability](design/observability.md) stack |
 
 ```bash
@@ -132,7 +136,9 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh
 | `SETTLE_DB_OWNER`, `SETTLE_DB_OWNER_PASSWORD` | `settle` | The schema owner, used only for migrations |
 | `SETTLE_DB_LOCK_TIMEOUT`, `SETTLE_DB_STATEMENT_TIMEOUT`, `SETTLE_DB_IDLE_TRANSACTION_TIMEOUT` | `2s`, `30s`, `30s` | How long a connection may wait for a lock, run one statement, or sit idle in a transaction |
 | `SETTLE_DB_SOCKET_TIMEOUT` | `35` | Seconds to wait for a database that has stopped answering. Keep it longer than the statement timeout |
-| `SETTLE_SIMA_URL` | `http://localhost:8090` | Where Simulated Bank A listens |
+| `SETTLE_SIMA_URL`, `SETTLE_SIMB_URL` | `http://localhost:8090`, empty | Where the simulated banks listen. A bank without an address is not used |
+| `SETTLE_SIMA_TOKEN`, `SETTLE_SIMB_TOKEN` | empty | A secret for one bank alone. Empty means the common one, `SETTLE_PARTICIPANT_TOKEN` |
+| `SETTLE_MAX_CONNECTIONS` | `1000` | Connections held at once ([why](design/limits-explained.md#many-requests-at-once)) |
 | `SETTLE_INSTRUCTION_LIFETIME` | `20s` | How long an instruction may be processed after it is created |
 | `SETTLE_REPORT_DEADLINE` | `30s` | How long to wait for a report before asking |
 | `SETTLE_MAX_ANSWER_SIZE` | `64KB` | Settle stops reading a bank's answer to an instruction or an enquiry at this size |
@@ -142,7 +148,9 @@ SETTLE_URL=http://localhost:8081 ./scripts/demo.sh
 | `SETTLE_TRACE_SAMPLING` | `1.0` | Share of payments traced. The simulated bank has it too |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | empty | `ecs` writes logs as JSON. The simulated bank has it too |
 
-The login and token used online are off by default. They are in the [deployment configuration](deployment.md#configuration-reference). The remaining settings, for retries and enquiries, are commented in `settle-core/src/main/resources/application.yaml`.
+The login and tokens used online are off by default. They are in the [deployment configuration](deployment.md#configuration-reference). The remaining settings, for retries and enquiries, are commented in `settle-core/src/main/resources/application.yaml`.
+
+A third bank is one more entry under `settle.switch.participants` in that file, and one more service like `sim-bank-b` in `compose.yaml` ([ADR-0017](adr/0017-several-banks-by-configuration.md)).
 
 ### Simulated bank
 
@@ -151,6 +159,8 @@ The login and token used online are off by default. They are in the [deployment 
 | `SIM_BANK_CODE` | `SIMA` | The bank's code |
 | `SIM_SETTLE_URL` | `http://localhost:8080` | Where it sends status reports |
 | `SIM_REPORT_DELAY` | `100ms` (`1s` in Compose) | How long after an instruction it reports |
+| `SIM_PROFILE` | `reliable` | What the bank is usually like: `reliable`, `slow`, `rejecting` or `unavailable`. In Compose, `SIM_BANK_B_PROFILE` sets it for Bank B (`slow`) |
+| `SIM_PAYMENT_LIFETIME` | `60s` | How long Settle may credit a payment the bank sends. After that the bank asks what became of it |
 | `SIM_JOURNAL` | empty (set in Compose) | File that keeps its books across restarts. Empty means memory only |
 
 ## Previewing this documentation

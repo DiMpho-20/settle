@@ -34,7 +34,7 @@ class WebSecurity {
 
     /** What the console's pages load. {@link Guests} says what is left out of the answers. */
     static final String[] GUEST_MAY_READ = {"/", "/console/*", "/session", "/ops/desk", "/ops/payments/*/history",
-            "/ops/ledger-entries/*", "/ops/settlement-cycles", "/ops/settlement-cycles/*",
+            "/ops/incoming-payments", "/ops/incoming-payments/*", "/ops/ledger-entries/*", "/ops/settlement-cycles", "/ops/settlement-cycles/*",
             "/ops/reconciliation-exceptions", "/ops/refused-statements"};
 
     /** Requests made by the console's own JavaScript get a plain 401 instead of a redirect. */
@@ -59,7 +59,7 @@ class WebSecurity {
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
                         .requestMatchers("/console/login.html", "/console/login.js", "/console/common.js", "/console/console.css",
                                 "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt").permitAll()
-                        // Checked by ParticipantAuthentication: banks have a token, not a login.
+                        // Checked by ParticipantTokenCheck: banks have a token, not a login.
                         .requestMatchers("/participants/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/login/options").permitAll()
                         .requestMatchers(HttpMethod.POST, "/login/guest").permitAll()

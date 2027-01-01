@@ -1,5 +1,8 @@
 package dev.settle.core.reconciliation;
 
+import static dev.settle.core.support.IncomingMessages.expiring;
+import static dev.settle.core.support.IncomingMessages.instruction;
+import static dev.settle.core.support.IncomingMessages.withMessageId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -12,7 +15,11 @@ import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.settlement.Settlement;
 import dev.settle.core.settlement.SettlementCycle;
 import dev.settle.core.settlement.SettlementCycles;
+import dev.settle.core.support.Await;
 import dev.settle.core.support.ClearedPayments;
+import dev.settle.core.support.IncomingMessages;
+import dev.settle.core.support.LedgerFixtures;
+import dev.settle.core.incoming.IncomingPayment;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.MutableClock;
 import dev.settle.core.support.SimulatedCrashes;
@@ -29,6 +36,7 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.AfterEach;
@@ -43,7 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The bank's statement is written by the test, so that it can differ from Settle's records in any way. */
 @IntegrationTest
-@Import(ClearedPayments.class)
+@Import({ClearedPayments.class, IncomingMessages.class})
 class ReconciliationTest {
 
     static final Instant CUT_OFF = Instant.parse("2032-02-10T15:00:00Z");
@@ -53,6 +61,8 @@ class ReconciliationTest {
     @Autowired Settlement settlement;
     @Autowired SettlementCycles cycles;
     @Autowired ClearedPayments payments;
+    @Autowired IncomingMessages incoming;
+    @Autowired LedgerFixtures fixtures;
     @Autowired ParticipantRegistry participants;
     @Autowired SimulatedCrashes crashes;
     @Autowired MutableClock clock;
@@ -327,13 +337,100 @@ class ReconciliationTest {
         assertThat(payments.state(payment.id())).isEqualTo(PaymentState.SETTLED);
     }
 
+    /** V3 for the payments the bank sent. Its statement has them as debits of its own customers. */
+    @Test
+    void paymentsFromTheBankAreReconciledToo() {
+        String customer = fixtures.customer(currency, 0).code();
+        IncomingPayment fine = incoming.receive(instruction(bank.code(), customer, "1.00", currency));
+        IncomingPayment missing = incoming.receive(instruction(bank.code(), customer, "2.00", currency));
+        IncomingPayment wrongAmount = incoming.receive(instruction(bank.code(), customer, "3.00", currency));
+        IncomingPayment wrongAccount = incoming.receive(instruction(bank.code(), customer, "4.00", currency));
+        IncomingPayment twice = incoming.receive(instruction(bank.code(), customer, "5.00", currency));
+        IncomingPayment rejected = incoming.receive(instruction(bank.code(), "CUST-NOBODY", "6.00", currency));
+        Payment sent = payments.cleared(currency, bank, 700);
+        book(sent);
+        books.add(debit(fine, "1.00", customer));
+        books.add(debit(wrongAmount, "3.01", customer));
+        books.add(debit(wrongAccount, "4.00", "CUST-OTHER"));
+        books.add(debit(twice, "5.00", customer));
+        books.add(debit(twice, "5.00", customer));
+        books.add(debit(rejected, "6.00", "CUST-NOBODY"));
+        books.add(new BankStatement.Entry("LOST", "MSG-LOST", "E2E-LOST", "9.00", customer, clock.instant(), BankStatement.Entry.DEBIT));
+        long cycle = settle(sent);
+        assertThat(fine.settlementCycleId()).isEqualTo(cycle);
+
+        reconcile(cycle, books);
+
+        assertThat(items(cycle)).containsExactlyInAnyOrder("MATCHED " + sent.id(), "MATCHED " + fine.id(),
+                "MISSING_FROM_STATEMENT " + missing.id(), "AMOUNT_MISMATCH " + wrongAmount.id(), "WRONG_ACCOUNT " + wrongAccount.id(),
+                "MATCHED " + twice.id(), "DUPLICATE_LINE " + twice.id(), "REJECTED_HERE " + rejected.id(), "UNKNOWN_PAYMENT null");
+        assertThat(exceptions()).filteredOn(e -> e.kind().equals("REJECTED_HERE")).singleElement().satisfies(e -> {
+            assertThat(e.incomingPaymentId()).isEqualTo(rejected.id());
+            assertThat(e.paymentId()).isNull();
+            assertThat(e.reason()).isEqualTo("the bank debited its customer, but Settle rejected the payment");
+        });
+        assertThat(exceptions()).filteredOn(e -> e.kind().equals("UNKNOWN_PAYMENT")).singleElement().satisfies(e ->
+                assertThat(e.reason()).startsWith("no payment from this bank"));
+    }
+
+    /** The two directions have separate ids: a credit with the id of an incoming payment does not explain it. */
+    @Test
+    void aLineOfOneDirectionNeverMatchesAPaymentOfTheOther() {
+        String customer = fixtures.customer(currency, 0).code();
+        IncomingPayment received = incoming.receive(instruction(bank.code(), customer, "1.00", currency));
+        Payment sent = payments.cleared(currency, bank, 200);
+        books.add(new BankStatement.Entry("A", received.messageId(), received.endToEndId(), "1.00", customer, clock.instant()));
+        books.add(new BankStatement.Entry("B", payments.messageId(sent), sent.id().toString(), "2.00", "B-1", clock.instant(),
+                BankStatement.Entry.DEBIT));
+        long cycle = settle(sent);
+
+        reconcile(cycle, books);
+
+        assertThat(items(cycle)).containsExactlyInAnyOrder("UNKNOWN_PAYMENT null", "UNKNOWN_PAYMENT null",
+                "MISSING_FROM_STATEMENT " + received.id(), "MISSING_FROM_STATEMENT " + sent.id());
+    }
+
+    /** The bank rejected its first message's answer and sent the reference again: the credited one is matched. */
+    @Test
+    void aReferenceThatWasRejectedOnceMatchesTheCredit() {
+        String customer = fixtures.customer(currency, 0).code();
+        var message = expiring(instruction(bank.code(), customer, "1.00", currency), clock.instant().minusSeconds(1));
+        incoming.receive(message);
+        IncomingPayment credited = incoming.receive(expiring(withMessageId(message, message.messageId() + "-2"), null));
+        books.add(new BankStatement.Entry("A", "unreadable", message.endToEndId(), "1.00", customer, clock.instant(), BankStatement.Entry.DEBIT));
+        clock.setTo(CUT_OFF);
+        settlement.settle(credited.settlementCycleId());
+
+        reconcile(credited.settlementCycleId(), books);
+
+        assertThat(items(credited.settlementCycleId())).containsExactly("MATCHED " + credited.id());
+    }
+
+    /** A line that comes a cycle later explains an incoming payment that was missing, as it does for one Settle sent. */
+    @Test
+    void aLaterDebitClosesTheException() {
+        String customer = fixtures.customer(currency, 0).code();
+        IncomingPayment payment = incoming.receive(instruction(bank.code(), customer, "1.00", currency));
+        clock.setTo(CUT_OFF);
+        settlement.settle(payment.settlementCycleId());
+        reconcile(payment.settlementCycleId(), List.of());
+        assertThat(exceptions()).singleElement().satisfies(e -> assertThat(e.incomingPaymentId()).isEqualTo(payment.id()));
+        long next = settleWithoutPayments();
+
+        reconcile(next, List.of(debit(payment, "1.00", customer)));
+
+        assertThat(items(next)).containsExactly("MATCHED " + payment.id());
+        assertThat(exceptions()).isEmpty();
+    }
+
     /** What the settlement page needs: a cycle, its differences, the entry that paid the bank, and the way back. */
     @Test
     void anOperatorCanFollowACycleToItsDifferencesItsEntryAndItsPayments() {
         Payment payment = payments.cleared(currency, bank, 300);
         long cycle = payments.cycleOf(payment);
         assertThat(object("/ops/settlement-cycles/" + cycle)).containsEntry("status", "OPEN")
-                .containsEntry("positions", List.of(Map.of("bankCode", bank.code(), "payments", 1, "net", "3.00")));
+                .containsEntry("positions", List.of(Map.of("bankCode", bank.code(), "own", false, "payments", 1, "outgoing", "3.00",
+                        "incomingPayments", 0, "incoming", "0.00", "net", "3.00")));
 
         books.add(entry(payments.messageId(payment), payment, "3.01", "B-1"));
         settle(payment);
@@ -511,6 +608,34 @@ class ReconciliationTest {
         assertThat(items(first)).containsExactly("DUPLICATE_LINE " + payment.id());
     }
 
+    /** Each bank is caught up with by itself, so one that does not answer costs the others nothing. */
+    @Test
+    void aBankThatHangsDoesNotHoldUpTheStatementsOfAnother() {
+        Payment payment = payments.cleared(currency, bank, 100);
+        book(payment);
+        try (StubParticipant hanging = StubParticipant.start()) {
+            participants.upsert(hanging.code(), "Hanging", hanging.baseUrl());
+            hanging.stall(StubParticipant.Stall.SILENT);
+            long first = settle(payment);
+            long second = settleWithoutPayments();
+            long third = settleWithoutPayments();
+            Map<Instant, String> statements = Map.of(
+                    cycles.find(first).orElseThrow().closesAt(), json.writeValueAsString(statement(first, books)),
+                    cycles.find(second).orElseThrow().closesAt(), json.writeValueAsString(statement(second, List.of())),
+                    cycles.find(third).orElseThrow().closesAt(), json.writeValueAsString(statement(third, List.of())));
+            bank.answerStatements(() -> statements.get(Instant.parse(bank.statementRequests().getLast().replaceAll(".*&to=", ""))));
+
+            CompletableFuture<Integer> run = CompletableFuture.supplyAsync(() -> reconciliation.catchUp(),
+                    task -> Thread.ofVirtual().start(task));
+            Await.until(() -> Stream.of(first, second, third).allMatch(cycle -> !reconciliation.statements(cycle).isEmpty()));
+
+            assertThat(run).as("the other bank is still being waited for").isNotDone();
+            run.join();
+            assertThat(hanging.statementRequests()).filteredOn(request -> request.startsWith("currency=" + currency)).hasSize(1);
+        }
+        assertThat(exceptions()).isEmpty();
+    }
+
     /** The background run also asks for the cycles of other tests, whose currencies differ. */
     private List<RefusedStatement> refusedHere() {
         return refused(true).stream().filter(r -> r.currency().equals(currency.getCurrencyCode())).toList();
@@ -609,7 +734,7 @@ class ReconciliationTest {
         SettlementCycle period = cycles.find(cycle).orElseThrow();
         String body = json.writeValueAsString(statement(cycle, entries.stream()
                 .map(e -> new BankStatement.Entry(e.entryReference(), e.originalMessageId(), e.originalEndToEndId(), e.amount(),
-                        e.creditorAccount(), period.closesAt().minusSeconds(1))).toList()));
+                        e.creditorAccount(), period.closesAt().minusSeconds(1), e.creditDebitIndicator())).toList()));
         bank.answerStatements(() -> body);
         return reconciliation.reconcile(cycle, bank.code());
     }
@@ -634,6 +759,11 @@ class ReconciliationTest {
         return new BankStatement.Entry("E-" + (books.size() + 1), messageId, payment.id().toString(), amount, account, clock.instant());
     }
 
+    private BankStatement.Entry debit(IncomingPayment payment, String amount, String account) {
+        return new BankStatement.Entry("E-" + (books.size() + 1), payment.messageId(), payment.endToEndId(), amount, account,
+                clock.instant(), BankStatement.Entry.DEBIT);
+    }
+
     /** Only this test's currency: other tests leave settled cycles that every bank is asked about. */
     private List<String> requests() {
         return bank.statementRequests().stream().filter(query -> query.contains("currency=" + currency)).toList();
@@ -641,7 +771,7 @@ class ReconciliationTest {
 
     private List<String> items(long cycle) {
         return jdbc.sql("""
-                        SELECT i.result || ' ' || coalesce(i.payment_id::text, 'null') FROM reconciliation_item i
+                        SELECT i.result || ' ' || coalesce(coalesce(i.payment_id, i.incoming_payment_id)::text, 'null') FROM reconciliation_item i
                           JOIN participant_statement s ON s.id = i.statement_id
                          WHERE s.cycle_id = ? AND s.participant_code = ? ORDER BY i.id
                         """).params(cycle, bank.code()).query(String.class).list();

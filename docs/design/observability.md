@@ -88,6 +88,7 @@ Traces are sent only if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `SETTLE_TRACE_SAMP
 | `settle_payment_submit_seconds{type}` | Time to accept a payment, on-us and off-us |
 | `settle_participant_call_seconds{bank,operation,result}` | Every call to another bank |
 | `settle_status_reports_total{result}` | Reports applied, repeated, ignored or contradictory |
+| `settle_incoming_instructions_total{result}` | Payments from other banks: `CREDITED`, `REJECTED`, `REPEATED` (the first answer was given again) or `REUSED_ID` |
 | `settle_idempotency_replays_total` | Requests answered with an earlier response |
 | `settle_db_transaction_retries_total` | Transactions repeated after a deadlock or serialization failure |
 | `settle_job_running_seconds{job}` | How long the current run of a background job has taken; 0 between runs. The jobs are `outbox`, `resolution`, `settlement` and `reconciliation` |

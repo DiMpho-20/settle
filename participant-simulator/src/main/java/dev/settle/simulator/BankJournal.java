@@ -20,15 +20,16 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * What the bank remembers across a crash: one JSON line per instruction received and per outcome
- * decided, forced to disk before the bank acts on it. Without a configured file nothing is kept,
+ * What the bank remembers across a crash: one JSON line per instruction received or sent and per
+ * outcome decided or learned, forced to disk before the bank acts on it. Without a configured file nothing is kept,
  * and a restart forgets everything.
  */
 @Component
 class BankJournal implements DisposableBean {
 
     /** Exactly one field is set. */
-    record Line(CreditTransferInstruction received, PaymentStatusReport decided) {}
+    record Line(CreditTransferInstruction received, PaymentStatusReport decided, CreditTransferInstruction sent,
+                OutgoingPayment.Outcome learned) {}
 
     private static final Logger log = LoggerFactory.getLogger(BankJournal.class);
 
@@ -47,11 +48,19 @@ class BankJournal implements DisposableBean {
     }
 
     void received(CreditTransferInstruction instruction) {
-        append(new Line(instruction, null));
+        append(new Line(instruction, null, null, null));
     }
 
     void decided(PaymentStatusReport report) {
-        append(new Line(null, report));
+        append(new Line(null, report, null, null));
+    }
+
+    void sent(CreditTransferInstruction instruction) {
+        append(new Line(null, null, instruction, null));
+    }
+
+    void learned(OutgoingPayment.Outcome outcome) {
+        append(new Line(null, null, null, outcome));
     }
 
     private synchronized void append(Line line) {

@@ -23,10 +23,11 @@ Settle is one bank and its payment switch, built around that question. It never 
 | Simultaneous payments never corrupt a balance | Row locks in a fixed order. A naive version fails the same test | [`HotAccountConcurrencyTest`](settle-core/src/test/java/dev/settle/core/concurrency/HotAccountConcurrencyTest.java) |
 | A crash loses no committed payment | Transactional outbox: the intent to send commits with the payment | [`CrashBetweenStepsTest`](settle-core/src/test/java/dev/settle/core/payments/CrashBetweenStepsTest.java) |
 | Silence from a bank never causes a refund | `UNKNOWN` state, status enquiries, and expiry of instructions | [`FailureScenariosTest`](settle-core/src/test/java/dev/settle/core/FailureScenariosTest.java) |
+| Another bank can repeat a payment, and the customer is credited once | One decision for each message and reference, committed together with the answer | [`ReceiveInstructionTest`](settle-core/src/test/java/dev/settle/core/incoming/ReceiveInstructionTest.java) |
 | Two Settles on one database behave like one | Nothing that matters is kept in memory | [`TwoInstancesTest`](settle-core/src/test/java/dev/settle/core/instances/TwoInstancesTest.java) |
-| Settling twice pays once, and every difference with a bank is found | One entry per cycle; statements matched line by line | [`SettlementTest`](settle-core/src/test/java/dev/settle/core/settlement/SettlementTest.java), [`StatementMatcherTest`](settle-core/src/test/java/dev/settle/core/reconciliation/StatementMatcherTest.java) |
+| Settling twice pays once, only the difference between both directions moves, and every difference with a bank is found | One entry per cycle; statements matched line by line | [`SettlementTest`](settle-core/src/test/java/dev/settle/core/settlement/SettlementTest.java), [`StatementMatcherTest`](settle-core/src/test/java/dev/settle/core/reconciliation/StatementMatcherTest.java) |
 
-All 19 rules are in the [invariants specification](docs/architecture/invariants.md), each with what enforces it.
+All 22 rules are in the [invariants specification](docs/architecture/invariants.md), each with what enforces it.
 
 ## Architecture
 
@@ -37,15 +38,17 @@ flowchart LR
     subgraph Settle["Settle: one application, separate modules"]
         Payments --> Ledger
         Payments --> Outbox --> Switch
+        Incoming[Incoming payments] --> Ledger
         Settlement --> Ledger
         Reconciliation --> Switch
     end
     Settle --> DB[(PostgreSQL)]
-    Switch -->|instructions, enquiries, statement requests| Bank[Simulated bank]
+    Switch -->|instructions, enquiries, statement requests| Bank[Simulated banks, one process each]
     Bank -->|status reports| Payments
+    Bank -->|payments to Settle's customers| Incoming
 ```
 
-The simulated bank is a separate application, because failure between processes is the subject. Everything inside Settle shares one database and its transactions, so no message broker and no distributed transaction is needed. The [technical tour](docs/tour.md) explains the design on one page, and the [decision records](docs/adr/README.md) give the alternatives.
+Each simulated bank is a process of its own, because failure between processes is the subject. Everything inside Settle shares one database and its transactions, so no message broker and no distributed transaction is needed. The [technical tour](docs/tour.md) explains the design on one page, and the [decision records](docs/adr/README.md) give the alternatives.
 
 Java 25, Spring Boot 4, PostgreSQL 18 with explicit SQL, Flyway, Testcontainers, Docker Compose, GitHub Actions. The console is plain HTML, CSS and JavaScript.
 
@@ -62,9 +65,31 @@ The first build takes several minutes. Once the log shows `Started SettleApplica
 
 1. Open the [failure lab](http://localhost:8080/console/lab.html) and choose **Stop halfway**. The bank pays, then stops in the middle of its answer. After about three seconds both banks' books are compared.
 2. Open the [operator desk](http://localhost:8080) and choose that payment, to see each message and each debit and credit.
-3. Run `./scripts/demo.sh` for the API: a payment, a repeated request, a reused key and an overdraft.
+3. Open [Incoming](http://localhost:8080/console/incoming.html) and choose **Send five copies**. A bank sends one payment five times at once, and the customer is credited once.
+4. Run `./scripts/demo.sh` for the API: a payment, a repeated request, a reused key and an overdraft.
 
 The [demo](docs/demo.md) continues with settlement and reconciliation. The [setup guide](docs/setup.md) covers ports, configuration and problems. Interactive API documentation is at <http://localhost:8080/swagger-ui.html>.
+
+### Make a bank fail
+
+The [failure lab](http://localhost:8080/console/lab.html) breaks a bank in seven ways and compares both sides' books. From the command line, `./scripts/demo-failures.sh` loses an answer, loses an instruction and crashes the bank. Any fault can also be set directly ([all of them](docs/design/failure-handling.md#making-the-bank-misbehave)):
+
+```bash
+curl -X PUT http://localhost:8090/admin/behaviour -H 'Content-Type: application/json' -d '{"instructionFault": "LOSE"}'
+curl -X PUT http://localhost:8090/admin/behaviour -H 'Content-Type: application/json' -d '{}'    # back to normal
+```
+
+Two banks run side by side: `SIMA` answers quickly, and `SIMB` takes five seconds. `SIM_BANK_B_PROFILE=unavailable docker compose up` keeps the second one down, and payments to the first go on.
+
+### Let a bank pay a customer
+
+![Incoming payments: a bank sends one payment five times at once, and the customer is credited once](docs/design/images/console-incoming.png)
+
+```bash
+./scripts/demo-incoming.sh
+```
+
+The bank sends five copies at once, loses answers, uses a reference twice, sends too late, and sends while Settle is stopped. The customer is credited once each time, or not at all ([how it works](docs/design/incoming-payments.md)).
 
 ### Several instances
 
@@ -77,16 +102,16 @@ Two Settles share one database behind a gateway. The script sends one request te
 
 ## Evidence
 
-- **547 automated tests** run against a real PostgreSQL. After every integration test, a checker compares the whole database with the invariants.
+- **623 automated tests** run against a real PostgreSQL. After every integration test, a checker compares the whole database with the invariants.
 - **Failure scenarios:** fourteen tests run Settle against a bank that loses, delays, repeats, contradicts, stalls or crashes, and compare both banks' books afterwards.
-- **[Chaos runs](docs/design/chaos-testing.md#results):** in eight minutes of random faults, Settle was killed 50 times and the bank 55 times while clients made 8,646 payments. Every payment ended once, and the bank had credited exactly what Settle cleared. The seeds are published.
-- **Every safeguard is needed:** a nightly job takes 19 protections of the money out of a copy of the code, one at a time, and a test has to fail each time.
+- **[Chaos runs](docs/design/chaos-testing.md#results):** in eight minutes of random faults, Settle was killed 50 times and the bank 55 times while clients made 8,646 payments. Later runs with two instances and payments in both directions ended the same way. Every payment ended once, and the bank had credited exactly what Settle cleared. The seeds are published.
+- **Every safeguard is needed:** a nightly job takes 26 protections of the money out of a copy of the code, one at a time, and a test has to fail each time.
 - **[Concurrency experiment](docs/design/concurrency-experiments.md):** with 32 writers on one account, ordered row locks completed all 800 transfers. Three alternatives stayed correct but gave up on more than 80% of them.
 - **[Load tests](docs/design/load-testing.md):** on a shared 4-core machine, 1,000 payments a second between Settle's own accounts, and 156 a second to the other bank and back. Every invariant held afterwards.
 
 ## What it does not do
 
-- It receives no payments from other banks, so settlement goes in one direction.
+- It has no way to return a payment that was credited, and no limit on what another bank may owe until the cut-off.
 - It is not ready for production. There is one operator login, besides guests who may only look, and [Known gaps](docs/testing/known-gaps.md) lists open weaknesses.
 - It does not convert currencies.
 
@@ -94,7 +119,7 @@ Two Settles share one database behind a gateway. The script sends one request te
 
 ```
 settle-core/             Settle itself: ledger, payments, switch, outbox, API and operator console
-participant-simulator/   a simulated bank, run as a separate application
+participant-simulator/   a simulated bank; one process for each bank, with a profile
 settle-messages/         the messages the two exchange
 gateway/                 the gateway in front of two instances
 scripts/                 demos, load tests, backup and restore, and the check of the safeguards
@@ -102,6 +127,13 @@ load/                    the k6 load scenarios
 monitoring/              Prometheus and Grafana configuration, with the dashboard
 docs/                    documentation, one folder per subject (see below)
 ```
+
+## Configuration and data
+
+- **Settings** are environment variables with defaults for local use. The [setup guide](docs/setup.md#configuration) lists them, and the [deployment page](docs/deployment.md#configuration-reference) those for running online. No secret is in the repository. The passwords in `compose.yaml` are for a stack that only your own computer can reach.
+- **The database** needs no setup. Flyway runs the [migrations](settle-core/src/main/resources/db/migration) at every start, as the owner of the schema. The application itself connects as a role that cannot change history.
+- **Backup and restore:** `scripts/backup.sh` writes a checksummed dump, and `scripts/restore.sh` restores it into a new database and checks every invariant there ([steps](docs/operations/backup-and-restore.md)).
+- **From an IDE:** start `docker compose up postgres`, then `SettleApplication` ([details](docs/setup.md#running-settle-from-an-ide)).
 
 ## Testing
 

@@ -7,7 +7,7 @@ import java.util.Currency;
 import org.springframework.stereotype.Component;
 
 /**
- * The home institution's internal accounts used by off-us payments and settlement, created on first use and
+ * The home institution's internal accounts used by payments to and from other banks and by settlement, created on first use and
  * found by their well-known codes afterwards. See docs/design/off-us-payments.md.
  */
 @Component
@@ -28,6 +28,12 @@ public class InternalAccounts {
     public AccountId dueTo(String participantCode, Currency currency) {
         return ensure("DUE-TO-" + participantCode + "-" + currency.getCurrencyCode(),
                 "Due to " + participantCode + " " + currency, currency);
+    }
+
+    /** What participant {@code code} owes the home institution for payments it sent, until settlement. */
+    public AccountId dueFrom(String participantCode, Currency currency) {
+        return ensure("DUE-FROM-" + participantCode + "-" + currency.getCurrencyCode(),
+                "Due from " + participantCode + " " + currency, AccountType.ASSET, currency);
     }
 
     /** The home institution's funds at the simulated central bank, which net positions are paid from. */

@@ -33,7 +33,7 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 
 ## Failure scenarios with a real participant
 
-`FailureScenariosTest` runs Settle and the simulated bank as two applications over HTTP, tells the bank which fault to commit and compares both sides afterwards: Settle's entries and balances, and what the bank actually credited. The [failure lab](../design/operator-console.md#failure-lab) shows seven of these failures in the browser. Tests of deadlines use a clock they can move (`MutableClock`), so only the end-to-end tests wait for real time.
+`FailureScenariosTest` runs Settle and the simulated bank as two applications over HTTP, tells the bank which fault to commit and compares both sides afterwards: Settle's entries and balances, and what the bank actually credited. The [failure lab](../design/operator-console.md#failure-lab) shows seven of these failures in the browser, and the [page for incoming payments](../design/incoming-payments.md#trying-it) six more. `SeveralBanksTest` runs three banks with different behaviour at once. Tests of deadlines use a clock they can move (`MutableClock`), so only the end-to-end tests wait for real time.
 
 ## Fault injection inside Settle
 
@@ -86,6 +86,14 @@ Two Settles on one database and the simulated bank run as separate processes whi
 | Statement that does not add up, covers the wrong period, is too large or reuses an id | Refused whole, shown to operators and asked for again; later ones are still compared | V3 |
 | Status report under a used id, with other content | Nothing changes; a person sees it | M2 |
 | Database restored from a backup | Every row, permission and trigger is there and the books are correct | L1–S3 |
+| A bank's message arrives twice, in copies at once, or at two instances | Credited once; every copy gets the same answer | I1 |
+| A bank sends the same reference in a new message | Rejected as a duplicate, naming the first message | I1 |
+| Settle's answer to a bank is lost, or Settle dies before or after the commit | The repeated message gets the outcome; credited once | I1, I2 |
+| A bank asks after the expiry while its message is being credited | The answer waits for the outcome and says "credited" | I1 |
+| A bank reports or sends in the name of another | Refused | P5, I1 |
+| One of several banks is down, or has a long queue | Payments, enquiries and statements of the others go on | V1, V3 |
+| Both directions in one cycle, also with the bank owing more | One entry for the difference; both accounts are empty afterwards | S1, S2 |
+| Thousands of requests at once while the database is away | Refused, and the process answers again afterwards | V1 |
 | Attempt to update or delete a posting, or to add one to a committed entry | Rejected by the database | L3 |
 | Clearing and reversing one payment, one after the other or at once | The second is rejected by the database | P1 |
 | Upgrading a database that is in use | History unchanged; stops by name at a payment that breaks a new rule | L3, P1, P2 |
@@ -109,6 +117,7 @@ Maintained here as tests are written. Every row must link at least one test befo
 | P5 | `UnknownOutcomeTest`, `PaymentLifecyclePropertyTest`, `MessageOrderPropertyTest`, `FailureScenariosTest`, `DeliveryRetryTest` (operator decisions), `InvariantCheckerTest`; checker runs after every integration test |
 | M2 | `StatusReportTest` (each inbound report applied at most once, by message id), `CrashBetweenStepsTest`, `InvariantCheckerTest`, `SimulatedBankHttpTest` (participant side) |
 | M1 | `CrashBetweenStepsTest`, `DeliveryRetryTest` (database refuses an accepted payment without an event), `InvariantCheckerTest`; checker runs after every integration test |
+| I1, I2, I3 | `ReceiveInstructionTest`, `IncomingPaymentRowProtectionTest`, `TwoInstancesTest`, `InvariantCheckerTest`, `ChaosTest`; checker runs after every integration test |
 | All of the above together | `ChaosTest` |
 | S1, S2 | `SettlementTest`, `InvariantCheckerTest`; checker runs after every integration test |
 | S3 | `CutOffsTest`, `SettlementTest`, `SettlementMigrationTest`, `InvariantCheckerTest`; checker runs after every integration test |

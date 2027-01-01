@@ -20,7 +20,9 @@
 
 * { box-sizing: border-box; min-width: 0; }
 body { margin: 0; color: var(--ink); background: #fff; font: 16px/1.45 "Schibsted Grotesk", system-ui, sans-serif; }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; color: inherit; }
+.field { display: block; font-size: 15px; font-weight: 600; }
+.field select { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 0 12px; border: 1px solid #5f8580; border-radius: 8px; background: #fff; font-weight: 400; }
 button { cursor: pointer; border: 0; }
 button:disabled { cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
@@ -119,6 +121,14 @@ td:last-child { padding-right: 0; text-align: right; font-weight: 600; }
 .search input { flex: 1; min-height: 44px; padding: 0 12px; border: 1px solid #5f8580; border-radius: 8px; }
 .search button { min-height: 44px; padding: 0 20px; border-radius: 8px; background: var(--teal); color: #fff; font-weight: 700; }
 .error { margin-top: 8px; color: #a31a11; font-weight: 600; }
+
+/* Incoming payments */
+.try { margin-top: 26px; padding: 18px 20px 20px; border-radius: 12px; background: var(--pale); }
+.try h2 { margin: 0 0 10px; }
+.tries { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-top: 12px; }
+.try .info { margin-top: 12px; }
+.info.wrong { background: var(--bad); }
+.pill.credited { background: #a8efe3; color: var(--deep); box-shadow: none; }
 
 /* Settlement */
 .pill.difference { background: var(--warn); color: var(--warn-ink); box-shadow: none; }

@@ -5,6 +5,7 @@ import dev.settle.messages.BankStatement;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Turns a bank's statement into amounts Settle can compare, or refuses it. A statement for the
@@ -24,6 +25,8 @@ final class StatementReader {
 
     record Entry(BankStatement.Entry source, long minorUnits) {}
 
+    private static final Set<String> DIRECTIONS = Set.of(BankStatement.Entry.CREDIT, BankStatement.Entry.DEBIT);
+
     private StatementReader() {}
 
     static Lines read(BankStatement statement, SettlementCycle cycle, String bankCode) {
@@ -39,8 +42,10 @@ final class StatementReader {
         for (BankStatement.Entry entry : statement.entries()) {
             require(!entry.bookingDateTime().isBefore(cycle.opensAt()) && entry.bookingDateTime().isBefore(cycle.closesAt()),
                     "entry " + entry.entryReference() + " was booked outside the period");
+            require(DIRECTIONS.contains(entry.creditDebitIndicator()),
+                    "entry " + entry.entryReference() + " is neither a credit nor a debit");
             long amount = minorUnits(entry.amount(), digits);
-            require(amount > 0, "entry " + entry.entryReference() + " is not a credit");
+            require(amount > 0, "entry " + entry.entryReference() + " has no positive amount");
             try {
                 total = Math.addExact(total, amount);
             } catch (ArithmeticException e) {

@@ -10,10 +10,10 @@ Progress of the [milestones](MILESTONES.md). Only what is in the repository coun
 | 4. Evidence | 11 | Complete |
 | 5. Several instances | 12 | Complete |
 | 6. Guest access | 12 | Complete |
-| 7. Several banks | 13 | Not started |
-| 8. Incoming payments | 13 | Not started |
-| 9. Documentation and presentation | after 13 | Not started |
-| 10. Release check | after 13 | Not started |
+| 7. Several banks | 13 | Complete |
+| 8. Incoming payments | 13 | Complete |
+| 9. Documentation and presentation | 13 | Complete |
+| 10. Release check | 13 | Complete |
 
 ## Sprint 11
 
@@ -39,10 +39,10 @@ Progress of the [milestones](MILESTONES.md). Only what is in the repository coun
 | Item | Built | Tests |
 |---|---|---|
 | R-22 | Sessions in the database, so that two instances share a login (V22, [ADR-0015](../adr/0015-several-instances-share-only-the-database.md)); two instances behind a gateway in Compose | `TwoInstancesTest`, `SharedSessionTest`, the chaos run with two instances |
-| R-23 | The application role's password is set at every start and can be changed | `RolePasswordTest` |
+| R-26 | The application role's password is set at every start and can be changed | `RolePasswordTest` |
 | R-24 | Decided against: every row is evidence ([known gaps](../testing/known-gaps.md#nothing-is-ever-deleted)) | |
-| R-26 | Guest login, off by default ([ADR-0016](../adr/0016-guest-access.md)) | `GuestAccessTest`, `GuestsNotLetInTest`, `ConsoleBrowserTest` |
-| F-24 | A payment that was never sent can be refunded | `ConsoleBrowserTest`, repair tests |
+| R-23 | Guest login, off by default ([ADR-0016](../adr/0016-guest-access.md)) | `GuestAccessTest`, `GuestsNotLetInTest`, `ConsoleBrowserTest` |
+| R-26 (F-24) | A payment that was never sent can be refunded | `ConsoleBrowserTest`, repair tests |
 
 **Found on the way:**
 
@@ -52,3 +52,32 @@ Progress of the [milestones](MILESTONES.md). Only what is in the repository coun
 **Results (31 December 2026):** `./mvnw clean verify` ran 547 tests, all of which passed. The 9 browser tests passed. All 19 safeguards are noticed by a test. Two chaos runs with two instances (seeds 1798740657914 and 1798740657915, 1,513 payments) ended without a violation. `scripts/demo-instances.sh`, which kills one of two instances during payments, passed against the Compose stack.
 
 **Open risks:** both instances use one database, which remains a single point of failure. The gateway is one process as well.
+
+## Sprint 13
+
+| Item | Built | Tests |
+|---|---|---|
+| R-27, several banks | A secret, a profile and a share of the work for each bank ([ADR-0017](../adr/0017-several-banks-by-configuration.md)); a second bank in Compose; choice of bank in the lab | `SeveralBanksTest`, `EveryBankGetsItsTurnTest`, `ParticipantTokenTest`, `BankProfileTest` |
+| R-27, incoming payments | Instruction and enquiry endpoints, one decision for each message (V23, [ADR-0018](../adr/0018-incoming-payments-decided-at-once.md)) | `ReceiveInstructionTest`, `IncomingPaymentRowProtectionTest`, `TwoInstancesTest` |
+| R-27, netting | One settlement entry for both directions, statements compared in both | `SettlementTest`, `ReconciliationTest`, `StatementMatcherTest`, `SettlementMigrationTest` |
+| R-27, the sending bank | Simulated banks repeat, ask after the expiry, and go on after a restart | `PaymentSenderTest`, `BankJournalTest` |
+| R-27, console | Page for incoming payments with six things that can go wrong | `ConsoleBrowserTest`, `GuestAccessTest` |
+
+**Found on the way:**
+
+- **F-25, a flood of requests ended the process.** Thousands of simultaneous requests while the database was away used up the memory, and Settle did not recover. The weakness is older than this sprint. Priority P1, because anyone who can reach Settle could cause it. No money was at risk. Fixed with a limit on connections (`FloodTest`, [known gaps](../testing/known-gaps.md#a-flood-of-requests)).
+- The simulated bank had two threads for all its calls, so many payments of its own held back its status reports. Each call now has its own virtual thread.
+- A guest test used a fixed currency that another test could pick as an unused one, and then failed depending on the order. It now uses one that is never picked.
+- The settlement page said "nothing cleared" when a payment had cleared just after the bank booked it in the cycle before.
+
+**Results (1 January 2027):** `./mvnw clean verify` ran 623 tests, all of which passed. The 13 browser tests passed. All 26 safeguards are noticed by a test. Two chaos runs in both directions (seeds 1798756061168 and 1798756061169, 3,116 payments) ended without a violation. Against the Compose stack with two banks, `demo.sh`, `demo-failures.sh`, `demo-incoming.sh`, `demo-settlement.sh`, `demo-difference.sh` and, with two instances, `demo-instances.sh` passed.
+
+**Open risks:** a bank owes for its payments until the cut-off, without a limit. A credited payment cannot be returned. The deployment on Render was rehearsed with one bank and before this sprint. The rest is in [Known gaps](../testing/known-gaps.md).
+
+## What is left
+
+| | |
+|---|---|
+| **Required** | Nothing for a demonstration. Before going online, repeat the rehearsal of the deployment with the current version |
+| **Recommended** | Roles for operators; a message to return a payment; a limit on what a bank may owe; a metric for the last successful run of each job |
+| **Optional** | Splitting the in-transit account, encrypted and scheduled backups, upgrades without a stop, conversion between currencies |

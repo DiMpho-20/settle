@@ -1,6 +1,6 @@
 # Operator console
 
-Three pages: the operator desk, settlement and the failure lab. `http://localhost:8080` opens the desk. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
+Four pages: the operator desk, incoming payments, settlement and the failure lab. `http://localhost:8080` opens the desk. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
 
 ## Operator desk
 
@@ -24,6 +24,12 @@ Below them, "Bank statements Settle cannot use" lists refused statements with th
 
 Every action needs a name and a reason. With a login, the name is the one that signed in and cannot be changed. The rules are Settle's, described in [outbox.md](outbox.md#what-operators-can-do); the page only shows them.
 
+## Incoming
+
+Payments that other banks sent to Settle's customers, newest first: credited, turned away or settled. Choosing one shows what happened to it, what the bank wrote and the ledger entry that credited it. The search finds a payment by the bank's message id or reference, which is what a bank names when it asks.
+
+With the simulation on, "Let a bank send one" makes a simulated bank send real messages that go wrong in one of six ways, and compares its answer with the customer's balance ([the six](incoming-payments.md#trying-it)). There is nothing to decide here: Settle decides each payment when it arrives.
+
 ## Settlement
 
 ![The settlement page: a list of cycles, and for the chosen one both records of a difference](images/console-settlement.png)
@@ -39,7 +45,7 @@ Lists settlement cycles, newest first. Settlement and reconciliation share this 
 | Explained | There were differences, and each has been closed |
 | Matched | Everything agrees |
 
-Choosing a cycle shows what was paid, what each bank's statement came to, every difference with Settle's record and the bank's side by side, and the ledger entry that paid the banks. A link leads from a difference to its payment.
+Choosing a cycle shows what went each way between Settle and each bank and what was paid in the end, what each bank's statement came to, every difference with Settle's record and the bank's side by side, and the ledger entry that paid the banks. A link leads from a difference to its payment.
 
 A person closes a difference with a name and a reason. That moves no money ([why](settlement.md#exceptions-never-correct-the-ledger)). An older cycle stays on the list as long as something in it needs a person.
 
@@ -47,7 +53,7 @@ If Settle stops answering, the page keeps the last data and says how old it is. 
 
 ## Failure lab
 
-Each run is real. The page opens an account with R250.00, makes SIMA fail in the chosen way, pays account B-200 and draws what Settle records until the payment ends. Then it returns SIMA to normal.
+Each run is real. The page opens an account with R250.00, makes the chosen bank fail in the chosen way, pays account B-200 and draws what Settle records until the payment ends. Then it returns the bank to what it is usually like. The examples below use SIMA. SIMB takes five seconds longer to decide, and other banks are not affected by a run.
 
 | Failure | What SIMA does | How it ends |
 |---|---|---|
@@ -71,7 +77,7 @@ If they do not agree on "paid once" or "refunded once", the page says something 
 
 ## Guests
 
-If the deployment allows it, the sign-in page offers "Look around as a guest". A guest sees the desk and the settlement page without names, account numbers and reasons, and where an operator could act it says "Waits for an operator". The failure lab is shown but cannot be run. Settle itself refuses everything that is not on a list of readable pages ([ADR-0016](../adr/0016-guest-access.md)).
+If the deployment allows it, the sign-in page offers "Look around as a guest". A guest sees the desk, incoming payments and the settlement page without names, account numbers and reasons, and where an operator could act it says "Waits for an operator". The failure lab is shown but cannot be run. Settle itself refuses everything that is not on a list of readable pages ([ADR-0016](../adr/0016-guest-access.md)).
 
 ## Endpoints added for it
 
@@ -80,14 +86,17 @@ If the deployment allows it, the sign-in page offers "Look around as a guest". A
 | `GET /ops/desk` | Open items with what may be done about each, money in transit, and the last 20 finished payments |
 | `GET /ops/payments/{id}/history` | States, deliveries, enquiries, reports and operator actions, in order, with the ledger entries and the settlement cycle |
 | `GET /ops/ledger-entries/{id}` | One ledger entry with its accounts |
+| `GET /ops/incoming-payments`, `GET /ops/incoming-payments/{id}` | Payments from other banks, and the history of one |
 | `GET /ops/invariants` | Runs the invariant checker now |
 | `PUT /sim/banks/{code}/scenario` | Makes a simulated bank fail in a named way; `NORMAL` stops it |
+| `GET /sim/banks` | The banks to choose from |
+| `POST /sim/banks/{code}/payments`, `GET /sim/banks/{code}/payments/{messageId}` | Makes a bank send a payment, and asks what it knows about it |
 | `GET /sim/banks/{code}/accounts/{account}` | What the bank's own books say |
 
 ## Limits
 
 - **No login by default**, like the rest of `/ops`. The [deployment](../deployment.md) switches one on.
 - The settlement page loads at most 50 cycles and 100 open differences.
-- A lab run changes how SIMA treats **every** payment until it ends, so two people should not run it at once. Another payment to B-200 during a run can produce a false alarm.
+- A lab run changes how the chosen bank treats **every** payment until it ends, so two people should not run it at once. Another payment to B-200 during a run can produce a false alarm.
 - `GET /ops/invariants` reads every table. That is fine for a simulator's data and would not be for a large database.
 - A status report delivered twice is stored once, so the history cannot show the second copy.

@@ -5,19 +5,24 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import dev.settle.core.api.EndToEndClient;
 import dev.settle.core.invariants.InvariantChecker;
+import dev.settle.core.support.IncomingMessages;
 import dev.settle.core.support.IntegrationTest;
+import dev.settle.core.support.LedgerFixtures;
 import dev.settle.core.support.PostgresTestcontainer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Currency;
 import java.util.Map;
 import java.util.TreeMap;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -25,8 +30,10 @@ import org.springframework.web.client.RestClient;
 
 /** The scripts an operator uses, run as they are against a real PostgreSQL. */
 @IntegrationTest
+@Import(IncomingMessages.class)
 class BackupAndRestoreTest {
 
+    static final Currency ZAR = Currency.getInstance("ZAR");
     static final String RESTORED = "restored_by_test";
 
     @TempDir
@@ -34,6 +41,12 @@ class BackupAndRestoreTest {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    IncomingMessages incoming;
+
+    @Autowired
+    LedgerFixtures fixtures;
 
     Path backup;
 
@@ -44,6 +57,7 @@ class BackupAndRestoreTest {
         backup = directory.resolve("settle.dump");
         var settle = new EndToEndClient(RestClient.create("http://localhost:" + port));
         settle.payOffUs(settle.openAccount("100.00"), "SIMA", "B-100", "Bob", "25.00");
+        incoming.receive(IncomingMessages.instruction("SIMA", fixtures.customer(ZAR, 0).code(), "3.00", ZAR));
     }
 
     @AfterEach
@@ -62,6 +76,8 @@ class BackupAndRestoreTest {
         assertThat(restored.output()).contains("Restored into database " + RESTORED, "the books of " + RESTORED);
         assertThat(contents(as("settle", "settle"))).isEqualTo(before);
         assertThat(before.get("payment")).doesNotStartWith("0 ");
+        assertThat(before.get("incoming_payment")).doesNotStartWith("0 ");
+        assertThat(before.get("incoming_payment_event")).doesNotStartWith("0 ");
 
         JdbcClient application = as("settle_app", "settle_app");
         assertThat(new InvariantChecker(application).check()).isEmpty();

@@ -131,13 +131,17 @@ public class SettlementCycles implements ClearingCycles {
         return jdbc.sql("SELECT * FROM settlement_position WHERE cycle_id = ? ORDER BY bank_code")
                 .param(cycleId)
                 .query((rs, row) -> new SettlementPosition(rs.getString("bank_code"), rs.getInt("payment_count"),
-                        rs.getLong("net_amount")))
+                        rs.getInt("incoming_count"), rs.getLong("incoming_amount"), rs.getLong("net_amount")))
                 .list();
     }
 
     void addPosition(long cycleId, SettlementPosition position) {
-        jdbc.sql("INSERT INTO settlement_position (cycle_id, bank_code, payment_count, net_amount) VALUES (?, ?, ?, ?)")
-                .params(cycleId, position.bankCode(), position.payments(), position.netMinorUnits())
+        jdbc.sql("""
+                        INSERT INTO settlement_position (cycle_id, bank_code, payment_count, incoming_count, incoming_amount, net_amount)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """)
+                .params(cycleId, position.bankCode(), position.payments(), position.incoming(), position.incomingMinorUnits(),
+                        position.netMinorUnits())
                 .update();
     }
 

@@ -1,6 +1,6 @@
 import { $, api, el, guest, money, notice, securityHeaders } from './common.js';
 
-const BANK = 'SIMA';
+let bank = 'SIMA';
 const ACCOUNT = 'B-200';
 const AMOUNT = '250.00';
 const AMOUNT_CENTS = 25000;
@@ -37,7 +37,10 @@ const CHECKS = [['L1', 'Every entry balances'], ['L5', 'No money created or lost
 const looksOnly = await guest;
 let running = null;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const setScenario = scenario => api(`/sim/banks/${BANK}/scenario`, 'PUT', { scenario });
+const setScenario = scenario => api(`/sim/banks/${bank}/scenario`, 'PUT', { scenario });
+
+/** The texts are written for SIMA and shown with the bank that was chosen. */
+const named = text => text.replaceAll('SIMA', bank);
 
 function message(kind, text) { return el('div', 'message ' + kind, text); }
 function note(text, tone = '') { return el('div', 'note ' + tone, text); }
@@ -64,8 +67,8 @@ function chartRows(events) {
       if (e.outcome === 'CONFLICT') add(at, note('Conflict. Nothing changes.', 'bad'));
     } else if (e.kind === 'STATE') {
       const [text, tone] = {
-        ACCEPTED: ['Accepted. The money is in transit.'], ROUTED: ['SIMA has it.'],
-        UNKNOWN: ['Unknown. No refund yet.', 'warn'], CLEARED: ['Cleared', 'end'], SETTLED: ['Settled with SIMA'], REVERSED: ['Reversed. Thandi is refunded.', 'end'],
+        ACCEPTED: ['Accepted. The money is in transit.'], ROUTED: [`${bank} has it.`],
+        UNKNOWN: ['Unknown. No refund yet.', 'warn'], CLEARED: ['Cleared', 'end'], SETTLED: [`Settled with ${bank}`], REVERSED: ['Reversed. Thandi is refunded.', 'end'],
       }[e.what] ?? [];
       if (text) add(at, note(text, tone));
     }
@@ -86,7 +89,7 @@ function listItem(label, value) {
 function showWaiting(fault) {
   $('result').classList.remove('wrong');
   $('verdict').textContent = 'Running';
-  $('why').textContent = `This takes ${fault.wait}.`;
+  $('why').textContent = `This takes ${named(fault.wait)}.`;
   $('evidence').hidden = true;
   $('naive-box').hidden = true;
 }
@@ -97,7 +100,7 @@ function renderFaults() {
     button.type = 'button';
     button.disabled = !!running || looksOnly;
     button.setAttribute('aria-pressed', fault === current);
-    button.append(el('strong', '', fault.name), el('span', '', fault.text));
+    button.append(el('strong', '', fault.name), el('span', '', named(fault.text)));
     button.onclick = () => run(fault);
     return button;
   }));
@@ -112,11 +115,11 @@ function showResult(fault, books, violations) {
   $('result').classList.toggle('wrong', broken || !(once || refunded));
   $('verdict').textContent = broken || !(once || refunded) ? 'Something is wrong' : once ? 'Paid once' : 'Refunded once';
   $('why').textContent = broken ? 'An invariant is broken. See below.'
-    : once ? fault.paid ?? 'The instruction got through in the end, and SIMA paid it once.'
-      : refunded ? fault.refunded ?? 'SIMA never paid it, so Thandi got the money back.'
+    : once ? named(fault.paid ?? 'The instruction got through in the end, and SIMA paid it once.')
+      : refunded ? named(fault.refunded ?? 'SIMA never paid it, so Thandi got the money back.')
         : 'The two sides disagree about this payment. Another payment to the same account during the run can also cause this.';
   $('books').replaceChildren(
-    listItem(`SIMA paid ${ACCOUNT}`, books.paid === 1 ? 'once' : books.paid === 0 ? 'never' : `${books.paid} times`),
+    listItem(`${bank} paid ${ACCOUNT}`, books.paid === 1 ? 'once' : books.paid === 0 ? 'never' : `${books.paid} times`),
     listItem('Thandi started with', money(AMOUNT, 'ZAR')),
     listItem('Thandi has now', money(books.payer, 'ZAR')));
   const failed = new Set(violations.map(v => v.invariantId));
@@ -124,11 +127,11 @@ function showResult(fault, books, violations) {
   $('checks').replaceChildren(...[...CHECKS, ...extra].map(([id, text]) => listItem(text, failed.has(id) ? `${id} broken` : `${id} \u2713`)));
   $('to-desk').hidden = !fault.conflict;
   $('evidence').hidden = false;
-  $('naive').textContent = fault.naive;
+  $('naive').textContent = named(fault.naive);
   $('naive-box').hidden = false;
 }
 
-const bankBalance = async () => (await api(`/sim/banks/${BANK}/accounts/${ACCOUNT}`)).balanceMinorUnits;
+const bankBalance = async () => (await api(`/sim/banks/${bank}/accounts/${ACCOUNT}`)).balanceMinorUnits;
 
 async function follow(paymentId, fault) {
   const deadline = Date.now() + GIVE_UP_MS;
@@ -146,10 +149,11 @@ async function follow(paymentId, fault) {
 async function run(fault) {
   if (running) return;
   running = current = fault;
+  $('bank').disabled = true;
   renderFaults();
   notice();
-  $('title').textContent = fault.title;
-  $('subtitle').textContent = `Thandi pays ${money(AMOUNT, 'ZAR')} to account ${ACCOUNT} at SIMA.`;
+  $('title').textContent = named(fault.title);
+  $('subtitle').textContent = `Thandi pays ${money(AMOUNT, 'ZAR')} to account ${ACCOUNT} at ${bank}.`;
   $('chart').replaceChildren();
   showWaiting(fault);
   try {
@@ -158,7 +162,7 @@ async function run(fault) {
     await api(`/sim/accounts/${payer.id}/deposits`, 'POST', { amount: AMOUNT });
     await setScenario(fault.scenario);
     const payment = await api('/payments', 'POST',
-      { payerAccountId: payer.id, beneficiary: { bankCode: BANK, accountNumber: ACCOUNT, name: 'Lab' }, amount: AMOUNT, currency: 'ZAR', reference: 'Failure lab' },
+      { payerAccountId: payer.id, beneficiary: { bankCode: bank, accountNumber: ACCOUNT, name: 'Lab' }, amount: AMOUNT, currency: 'ZAR', reference: 'Failure lab' },
       { 'Idempotency-Key': crypto.randomUUID?.() ?? `lab-${Date.now()}-${Math.random()}` });
     await follow(payment.id, fault);
     await pause(fault.settleMs ?? 0);
@@ -172,6 +176,7 @@ async function run(fault) {
     // A bank that is still restarting has already forgotten the failure.
     await setScenario('NORMAL').catch(() => {});
     running = null;
+    $('bank').disabled = false;
     renderFaults();
   }
 }
@@ -184,9 +189,33 @@ if (looksOnly) {
 
 addEventListener('pagehide', () => {
   if (running) {
-    fetch(`/sim/banks/${BANK}/scenario`, { method: 'PUT', keepalive: true,
+    fetch(`/sim/banks/${bank}/scenario`, { method: 'PUT', keepalive: true,
       headers: { ...securityHeaders('PUT'), 'Content-Type': 'application/json' },
       body: JSON.stringify({ scenario: 'NORMAL' }) });
   }
 });
-renderFaults();
+
+function showBank() {
+  document.querySelectorAll('.bank-name').forEach(place => { place.textContent = bank; });
+  renderFaults();
+}
+
+showBank();
+// A guest cannot run anything, so there is nothing to choose.
+if (!looksOnly) {
+  api('/sim/banks').then(banks => {
+    if (banks.length && !banks.some(({ code }) => code === bank)) bank = banks[0].code;
+    $('bank').replaceChildren(...banks.map(({ code, name }) => {
+      const option = el('option', '', `${name} (${code})`);
+      option.value = code;
+      option.selected = code === bank;
+      return option;
+    }));
+    $('bank').onchange = () => {
+      bank = $('bank').value;
+      showBank();
+    };
+    $('choose-bank').hidden = banks.length < 2;
+    showBank();
+  }).catch(e => notice(e.message + '.'));
+}

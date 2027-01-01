@@ -8,8 +8,11 @@ Weaknesses that were found and what became of them. **Resolved** means that the 
 | [Many refunds to one locked customer](#many-refunds-to-one-locked-customer) | P3 | Resolved |
 | [Old idempotency keys](#old-idempotency-keys) | P3 | Resolved |
 | [Refused statements hold up later ones](#refused-statements) | P2, R-15 | Resolved |
+| [A flood of requests ends the process](#a-flood-of-requests) | P1 | Resolved |
 | [Vulnerable dependencies](#vulnerable-dependencies) | P1 | Partially resolved |
 | [A bank that only answers with errors](#a-bank-that-only-answers-with-errors) | P3 | Still outstanding |
+| [A credited payment cannot be returned](#returning-a-credited-payment) | P3 | Still outstanding |
+| [Nothing limits what a bank owes](#what-a-bank-owes) | P3 | Still outstanding |
 | [Many locked customers at once](#many-locked-customers-at-once) | P3 | Still outstanding |
 | [Nothing is ever deleted](#nothing-is-ever-deleted) | P3, R-24 | Accepted on purpose |
 | [Upgrading without a stop](#upgrading-without-a-stop) | P3 | Still outstanding |
@@ -50,6 +53,16 @@ Weaknesses that were found and what became of them. **Resolved** means that the 
 
 **Tests:** `ReconciliationTest`, `StatementMatcherTest`, `MetricsTest`.
 
+### A flood of requests
+
+**Was:** Settle accepted any number of connections. Thousands of requests at once, while the database was away, used up its memory, and it did not recover when the database was back. No money was at risk, because nothing had been committed, but Settle needed a restart. The chaos runs in both directions found it.
+
+**Now:** at most 1,000 connections are held at a time ([why this number](../design/limits-explained.md#many-requests-at-once)). The simulated bank also sends at most 32 requests at once, with growing pauses.
+
+**Remains:** one caller can still take all of them. A deployment on the internet needs a limit for each address in front of Settle.
+
+**Tests:** `FloodTest`, which failed before the change.
+
 ## Partially resolved
 
 ### Vulnerable dependencies
@@ -65,6 +78,14 @@ Weaknesses that were found and what became of them. **Resolved** means that the 
 ### A bank that only answers with errors
 
 A bank that sends no statement at all for a period, only errors, still holds up its own later statements. Settle cannot tell a bank that is down for a minute from one that will never answer. Other banks are not affected.
+
+### Returning a credited payment
+
+A bank that sent money by mistake cannot ask for it back, and a customer cannot send it back with a reference to the original. Real systems have messages for both. In Settle the customer would make a new payment.
+
+### What a bank owes
+
+Settle's customer has the money at once, and the sending bank pays at the cut-off. Nothing limits how much a bank can owe until then, and nothing happens if it does not pay. Real systems ask for a deposit or set a cap.
 
 ### Many locked customers at once
 

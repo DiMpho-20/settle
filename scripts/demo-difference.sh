@@ -18,6 +18,10 @@ pay() { # pay <amount> : prints the payment id
     | field id
 }
 
+differing() { # the ids of open differences in an amount
+  curl -fsS "$BASE/ops/reconciliation-exceptions" | sed 's/},{/}\n{/g' | grep AMOUNT_MISMATCH | grep -o '"id":[0-9]*' || true
+}
+
 trap 'behave "{}" 2>/dev/null || true' EXIT
 
 PAYER=$(curl -fsS -X POST "$BASE/sim/accounts" -H 'Content-Type: application/json' \
@@ -25,15 +29,17 @@ PAYER=$(curl -fsS -X POST "$BASE/sim/accounts" -H 'Content-Type: application/jso
 curl -fsS -X POST "$BASE/sim/accounts/$PAYER/deposits" -H 'Content-Type: application/json' -d '{"amount":"500.00"}'
 
 echo "The bank writes one cent too much for the first payment of its next statement."
+BEFORE=$(differing)
 behave '{"statementFault":"WRONG_AMOUNT"}'
-FIRST=$(pay 40.00)
+pay 40.00 >/dev/null
 pay 125.50 >/dev/null
 pay 210.00 >/dev/null
 
 echo "Waiting for the cut-off and the bank's statement ..."
 for _ in $(seq 1 120); do
-  if curl -fsS "$BASE/ops/reconciliation-exceptions" | grep -q "$FIRST"; then
-    echo "Payment $FIRST differs. Open $BASE/console/settlement.html"
+  # It need not be one of these three, if the bank booked another payment in the same cycle before.
+  if [ "$(differing)" != "$BEFORE" ]; then
+    echo "A payment differs. Open $BASE/console/settlement.html"
     exit 0
   fi
   sleep 0.5

@@ -34,6 +34,11 @@ class LedgerEntries {
                 .param("payment:" + paymentId).query(ENTRIES);
     }
 
+    List<LedgerEntry> ofIncomingPayment(UUID id) {
+        return jdbc.sql(SELECT + " WHERE e.reference = ? ORDER BY e.id, p.id")
+                .param("incoming:" + id).query(ENTRIES);
+    }
+
     Optional<LedgerEntry> find(long id) {
         return jdbc.sql(SELECT + " WHERE e.id = ? ORDER BY p.id").param(id).query(ENTRIES).stream().findFirst();
     }

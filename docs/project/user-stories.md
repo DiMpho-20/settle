@@ -251,3 +251,44 @@ The stories were written after the features, to describe them. Work was planned 
 | 1 | Guests are let in | I choose to look around | I see the desk and settlement, without names | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/ConsoleBrowserTest.java 'ConsoleBrowserTest.aGuestLooksAroundWithoutNamesAndCannotChangeAnything') |
 | 2 | I am a guest | I send any other request | It is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/security/GuestAccessTest.java 'GuestAccessTest.aGuestReadsWhatTheConsoleShowsAndNothingElse') |
 | 3 | Nobody allowed guests | I ask to be one | There is no such page | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/security/GuestsNotLetInTest.java 'GuestsNotLetInTest.notUnlessBothAreTurnedOn') |
+
+## Sprint 13: Several Banks and Incoming Payments
+
+### US18 – Receive Money from Another Bank
+
+**User Story:** As a customer, I want people at other banks to be able to pay me, so that my money arrives once and at once.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | I have an account | Another bank sends me a payment | I have the money at once, and the bank owes it | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/incoming/ReceiveInstructionTest.java 'ReceiveInstructionTest.anInstructionCreditsTheCustomerAndTheBankOwesTheAmount') |
+| 2 | The bank sends copies of the message | They arrive together | I am credited once | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/incoming/ReceiveInstructionTest.java 'ReceiveInstructionTest.copiesThatArriveTogetherCreditOnce') |
+| 3 | The account does not exist, or the payment is late | The bank sends it | It is turned away with a reason, and no money moves | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/incoming/ReceiveInstructionTest.java 'ReceiveInstructionTest.whatCannotBeCreditedIsRejectedWithItsReason') |
+
+---
+
+### US19 – Send Again Without Paying Twice
+
+**User Story:** As a bank, I want to repeat a payment that got no answer, so that my customer's money is neither lost nor sent twice.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | Settle has decided my payment | I send the same message again | I get the same answer | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/incoming/ReceiveInstructionTest.java 'ReceiveInstructionTest.theSameMessageAgainGetsTheSameAnswerAndNoMoreMoney') |
+| 2 | My payment expired without an answer | I ask, and Settle never had it | My customer keeps the money | [Pass](https://github.com/DiMpho-20/settle/blob/main/participant-simulator/src/test/java/dev/settle/simulator/PaymentSenderTest.java 'PaymentSenderTest.neverReceivedAfterTheExpiryLeavesTheMoneyWithTheCustomer') |
+| 3 | We both sent payments today | The day is settled | Only the difference is paid | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/settlement/SettlementTest.java 'SettlementTest.bothDirectionsAreNettedPerBank') |
+
+---
+
+### US20 – Not Suffer from Another Bank's Trouble
+
+**User Story:** As a bank, I want my payments to go on while another bank is down, so that I do not depend on it.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | One bank rejects everything and one is down | Payments go to all of us | Each takes the course of its own bank | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/SeveralBanksTest.java 'SeveralBanksTest.eachPaymentTakesTheCourseOfItsOwnBank') |
+| 2 | Another bank knows its own secret | It reports in my name | It is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/SeveralBanksTest.java 'SeveralBanksTest.aBankCannotReportForAnother') |

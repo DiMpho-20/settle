@@ -1,6 +1,7 @@
 package dev.settle.core.api;
 
 import dev.settle.core.console.Desk;
+import dev.settle.core.console.IncomingConsole;
 import dev.settle.core.console.LedgerEntry;
 import dev.settle.core.console.OperatorConsole;
 import dev.settle.core.console.PaymentEvent;
@@ -31,6 +32,18 @@ final class GuestView {
                 history.entries().stream().map(GuestView::of).toList(), history.settlementCycleId());
     }
 
+    static IncomingConsole.History of(IncomingConsole.History history) {
+        return new IncomingConsole.History(of(history.payment()),
+                history.events().stream().map(e -> new IncomingConsole.Event(e.at(), e.what(), null)).toList(),
+                history.entries().stream().map(GuestView::of).toList());
+    }
+
+    static IncomingConsole.Incoming of(IncomingConsole.Incoming p) {
+        return new IncomingConsole.Incoming(p.id(), p.bankCode(), p.state(), p.amount(), p.currency(), "a customer of " + p.bankCode(),
+                p.creditor() == null ? null : CUSTOMER, null, null, null, null, p.reasonCode(), null, p.expiresAt(), p.decidedAt(),
+                p.settlementCycleId());
+    }
+
     static LedgerEntry of(LedgerEntry entry) {
         List<LedgerEntry.Line> lines = entry.lines().stream().map(line -> line.customer()
                 ? new LedgerEntry.Line(CUSTOMER, line.debit(), line.credit(), true) : line).toList();
@@ -45,7 +58,7 @@ final class GuestView {
     static SettlementController.ExceptionRow of(SettlementController.ExceptionRow e) {
         String closedBy = e.resolvedBy() == null || e.resolvedBy().equals(SettlementController.ExceptionRow.BY_ITSELF)
                 ? e.resolvedBy() : OPERATOR;
-        return new SettlementController.ExceptionRow(e.id(), e.kind(), null, e.bankCode(), e.cycleId(), e.paymentId(),
+        return new SettlementController.ExceptionRow(e.id(), e.kind(), null, e.bankCode(), e.cycleId(), e.paymentId(), e.incomingPaymentId(),
                 e.paymentState(), e.paymentAmount(), null, e.bookedAmount(), e.currency(), e.bookedAt(), e.raisedAt(),
                 closedBy, null, e.resolvedAt());
     }

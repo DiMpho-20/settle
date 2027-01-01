@@ -9,11 +9,14 @@ public class SimulatorSettings {
 
     private volatile String settleUrl;
     private volatile Duration reportDelay;
-    private volatile Behaviour behaviour = Behaviour.WELL_BEHAVED;
+    private final BankProfile profile;
+    private volatile Behaviour behaviour;
 
     public SimulatorSettings(SimulatorProperties properties) {
         this.settleUrl = properties.settleUrl();
         this.reportDelay = properties.reportDelay();
+        this.profile = properties.profile();
+        this.behaviour = profile.behaviour();
     }
 
     public String settleUrl() {
@@ -22,6 +25,10 @@ public class SimulatorSettings {
 
     public Duration reportDelay() {
         return reportDelay;
+    }
+
+    BankProfile profile() {
+        return profile;
     }
 
     public Behaviour behaviour() {

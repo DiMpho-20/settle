@@ -13,7 +13,7 @@ Two kinds of random test do different jobs:
 
 ## A chaos run
 
-Eight clients make on-us and off-us payments without pause. A client that gets no clear answer repeats its request with the same idempotency key until it does. Meanwhile a schedule drawn from the seed picks a fault about once a second:
+Eight clients make on-us and off-us payments without pause, and the bank's own customers send payments to Settle's. A client that gets no clear answer repeats its request with the same idempotency key until it does. Meanwhile a schedule drawn from the seed picks a fault about once a second:
 
 - **Processes:** a Settle or the bank is killed with `kill -9`. A Settle is also restarted with a random [fault point](../testing/strategy.md#fault-injection-inside-settle) at which it halts by itself, so it dies exactly between two steps.
 - **Network:** connections to the bank or to PostgreSQL are cut in mid-use, refused for a while, or slowed down. Answers from the bank stop after their headers and first byte, with the connection left open. (Added after the runs below: a seed now draws other faults than it did for them.)
@@ -26,7 +26,7 @@ Then the faults stop. Settle has 60 seconds to finish, settle and reconcile ever
 1. The invariant checker finds nothing.
 2. Every request a client made has exactly one payment, and it has a final outcome.
 3. Every customer's balance equals the opening balance plus and minus their payments.
-4. The bank credited each beneficiary exactly what Settle settled for them, and Settle paid the bank that total.
+4. The bank credited each beneficiary exactly what Settle settled for them, and every payment the bank sent has the same outcome in both books. Settlement moved the difference between the two totals.
 5. No reconciliation exception is open. The bank's statements are right here, so every difference must have been one of timing that a later cycle explained.
 
 The last three matter most, because they compare Settle with records it does not control.
@@ -66,6 +66,12 @@ Since Sprint 12 every run has two Settles on one database. A client that gets no
 |---|---|---|---|---|---|
 | 1798740657914 | 829 | 154 | 429 | 246 | 15.3 s |
 | 1798740657915 | 684 | 232 | 241 | 211 | 13.2 s |
+
+### In both directions
+
+Since Sprint 13 the bank sends payments as well. Two runs with 30 seconds of faults each, on 2026-12-31 on a machine with 4 virtual CPUs, one after the other: seeds 1798756061168 and 1798756061169. Clients made 765 payments and the bank sent 2,351. No violations, and both sides' books agreed about each one.
+
+Building these runs uncovered a defect that no other test had shown: thousands of simultaneous requests, while the database was away, used up Settle's memory for good. It is fixed, and `FloodTest` repeats it ([limits](limits-explained.md#many-requests-at-once)).
 
 ### With settlement
 
@@ -112,6 +118,6 @@ With Compose: `docker compose exec settle-core java -jar /app/app.jar --check-in
 
 ## Limits
 
-- The runs use one bank. PostgreSQL itself is never killed, only the connections to it.
+- The runs use one bank. Several at once are tested without random faults (`SeveralBanksTest`). PostgreSQL itself is never killed, only the connections to it.
 - Clocks are not skewed, since everything runs on one machine.
 - A green run shows that these faults, in this order, did no harm. It does not prove that none can.

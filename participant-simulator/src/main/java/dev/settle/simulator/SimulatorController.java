@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,13 +29,26 @@ class SimulatorController {
     private final InstructionProcessor processor;
     private final SimulatorSettings settings;
     private final StatementWriter statements;
+    private final PaymentSender payments;
+
+    /** @param reason why Settle turned it away */
+    record Sent(String messageId, String endToEndId, OutgoingPayment.State state, String amount, String creditorAccount, String reason) {
+
+        static Sent of(OutgoingPayment payment) {
+            var instruction = payment.instruction();
+            var report = payment.outcome() == null ? null : payment.outcome().report();
+            return new Sent(instruction.messageId(), instruction.endToEndId(), payment.state(), instruction.amount(),
+                    instruction.creditorAccount(), report == null ? null : report.statusReason());
+        }
+    }
 
     SimulatorController(SimulatedBank bank, InstructionProcessor processor, SimulatorSettings settings,
-                        StatementWriter statements) {
+                        StatementWriter statements, PaymentSender payments) {
         this.bank = bank;
         this.processor = processor;
         this.settings = settings;
         this.statements = statements;
+        this.payments = payments;
     }
 
     /**
@@ -56,7 +70,8 @@ class SimulatorController {
         return accepted
                 .map(first -> ResponseEntity.accepted().body(Map.of("messageId", instruction.messageId(),
                         "duplicate", Boolean.toString(!first))))
-                .orElseGet(() -> ResponseEntity.status(504).build());
+                .orElseGet(() -> ResponseEntity.status(
+                        behaviour.instructionFault() == Behaviour.InstructionFault.UNAVAILABLE ? 503 : 504).build());
     }
 
     /** The status, the headers and the start of the body leave at once. The rest follows after the hold, if anyone still listens. */
@@ -78,6 +93,24 @@ class SimulatorController {
         return bank.statusOf(messageId)
                 .map(report -> ResponseEntity.ok((Object) report))
                 .orElseGet(() -> ResponseEntity.status(404).body(new InstructionNotReceived(messageId)));
+    }
+
+    /** A customer of this bank pays a customer of Settle. Answered once it is recorded; it is sent after that. */
+    @PostMapping("/payments")
+    ResponseEntity<Object> pay(@RequestBody PaymentSender.Request request) {
+        if (settings.behaviour().instructionFault() == Behaviour.InstructionFault.UNAVAILABLE) {
+            return ResponseEntity.status(503).build();
+        }
+        try {
+            return ResponseEntity.accepted().body(Sent.of(payments.send(request)));
+        } catch (IllegalArgumentException | ArithmeticException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(e.getMessage())));
+        }
+    }
+
+    @GetMapping("/payments/{messageId}")
+    ResponseEntity<Sent> payment(@PathVariable String messageId) {
+        return bank.sent(messageId).map(payment -> ResponseEntity.ok(Sent.of(payment))).orElse(ResponseEntity.notFound().build());
     }
 
     /** What the bank booked in a period. 409 while the period is not over. */
@@ -110,5 +143,12 @@ class SimulatorController {
     ResponseEntity<Behaviour> behaviour(@RequestBody Behaviour behaviour) {
         settings.behave(behaviour);
         return ResponseEntity.ok(behaviour);
+    }
+
+    /** Back to how this bank always is, which its profile says. */
+    @DeleteMapping("/admin/behaviour")
+    ResponseEntity<Behaviour> usualBehaviour() {
+        settings.behave(settings.profile().behaviour());
+        return ResponseEntity.ok(settings.behaviour());
     }
 }

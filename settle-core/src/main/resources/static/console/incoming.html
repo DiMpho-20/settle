@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Incoming payments · Settle</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="console.css">
+</head>
+<body>
+<div class="app">
+  <nav class="menu" aria-label="Main">
+    <div class="brand">Settle</div>
+    <a href="desk.html"><span>Operator desk</span></a>
+    <a href="incoming.html" aria-current="page"><span>Incoming</span></a>
+    <a href="settlement.html"><span>Settlement</span></a>
+    <a href="lab.html"><span>Failure lab</span></a>
+    <a href="/swagger-ui.html"><span>API docs</span></a>
+    <p>Simulator. No real banks and no real money.</p>
+  </nav>
+  <main class="work">
+    <p class="notice" id="notice" role="alert" hidden></p>
+    <h1 id="heading">Loading</h1>
+    <p class="muted">Other banks pay Settle's customers. Every instruction is credited once or turned away, and the bank always gets the same answer.</p>
+    <section class="try" id="try" hidden>
+      <h2>Let a bank send one</h2>
+      <label class="field" id="choose-bank">Bank <select id="bank"></select></label>
+      <div class="tries" id="tries"></div>
+      <div class="info" id="outcome" role="status" hidden><strong id="outcome-title"></strong><p id="outcome-text"></p></div>
+    </section>
+    <form class="search" id="search">
+      <label for="reference">Find a payment by the bank's message id or reference</label>
+      <div><input id="reference" autocomplete="off" spellcheck="false" maxlength="100"><button>Find</button></div>
+      <p class="error" id="search-error" role="alert" hidden></p>
+    </form>
+    <div class="queue" id="payments"></div>
+  </main>
+  <aside class="detail" aria-label="Selected payment">
+    <p class="muted" id="nothing-selected">Choose a payment to see what happened to it.</p>
+    <div id="selected" hidden>
+      <span class="pill" id="state"></span>
+      <div class="sum" id="amount"></div>
+      <p class="parties" id="parties"></p>
+      <h2>What happened</h2>
+      <ol class="steps" id="steps"></ol>
+      <section id="facts-section">
+        <h2>What the bank wrote</h2>
+        <ul class="banks" id="facts"></ul>
+      </section>
+      <section id="entries-section">
+        <h2>Where the money went</h2>
+        <table class="ledger" id="entries"></table>
+      </section>
+      <a class="follow" id="to-cycle" hidden>See its settlement cycle</a>
+    </div>
+  </aside>
+</div>
+<script type="module" src="incoming.js"></script>
+</body>
+</html>

@@ -29,6 +29,8 @@ services:
     ports: !reset []
     environment: *environment
 
-  sim-bank-a:
+  sim-bank-a: &through-the-gateway
     environment:
       SIM_SETTLE_URL: http://gateway:8080
+
+  sim-bank-b: *through-the-gateway

@@ -20,5 +20,7 @@ Each ADR records one significant decision: its context, the decision, the altern
 | [0014](0014-every-wait-for-the-database-is-bounded.md) | Waits for the database are bounded, and one locked account cannot use every connection | Accepted |
 | [0015](0015-several-instances-share-only-the-database.md) | Several instances share only the database | Accepted |
 | [0016](0016-guest-access.md) | Guests see the console without names and can change nothing | Accepted |
+| [0017](0017-several-banks-by-configuration.md) | Banks are configuration, and one bank's trouble stays its own | Accepted |
+| [0018](0018-incoming-payments-decided-at-once.md) | An incoming payment is decided at once, and expiry makes silence safe | Accepted |
 
 "Proposed" ADRs become "Accepted" once reviewed. The status is about the decision. A line "Implementation" says how far the code is. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.

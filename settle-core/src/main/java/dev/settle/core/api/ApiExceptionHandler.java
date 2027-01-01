@@ -3,6 +3,8 @@ package dev.settle.core.api;
 import dev.settle.core.db.TemporaryDatabaseFailure;
 import dev.settle.core.idempotency.IdempotencyInProgressException;
 import dev.settle.core.idempotency.IdempotencyKeyReusedException;
+import dev.settle.core.incoming.InvalidInstructionException;
+import dev.settle.core.incoming.MessageIdReusedException;
 import dev.settle.core.ledger.LedgerException;
 import dev.settle.core.payments.InTransitGate;
 import dev.settle.core.payments.PaymentValidationException;
@@ -48,6 +50,16 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(PaymentValidationException.class)
     ProblemDetail invalidPayment(PaymentValidationException e) {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, "invalid-payment", e.getMessage());
+    }
+
+    @ExceptionHandler(InvalidInstructionException.class)
+    ProblemDetail invalidInstruction(InvalidInstructionException e) {
+        return problem(HttpStatus.BAD_REQUEST, "invalid-request", e.getMessage());
+    }
+
+    @ExceptionHandler(MessageIdReusedException.class)
+    ProblemDetail messageIdReused(MessageIdReusedException e) {
+        return problem(HttpStatus.CONFLICT, "message-id-reused", e.getMessage());
     }
 
     @ExceptionHandler(IdempotencyKeyReusedException.class)
