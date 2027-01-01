@@ -114,11 +114,11 @@ class ApiDescription {
 
         describe("GET /session", "Signing in", "Read who is signed in", 200);
         describe("GET /login/options", "Signing in", "Read whether guests are let in and people can sign up", 200);
-        describe("POST /login/guest", "Signing in", "Start a guest session, and go to the console", 302, 403, 503);
+        describe("POST /login/guest", "Signing in", "Start a guest session", 204, 403, 404);
     }
 
     private static final Map<Integer, String> MEANINGS = Map.ofEntries(
-            Map.entry(200, "Done"), Map.entry(201, "Created, and final"), Map.entry(202, "Accepted, and not final yet"), Map.entry(204, "Done"), Map.entry(302, "Go on at the address in Location"),
+            Map.entry(200, "Done"), Map.entry(201, "Created, and final"), Map.entry(202, "Accepted, and not final yet"), Map.entry(204, "Done"),
             Map.entry(400, "The request cannot be read or lacks something"), Map.entry(401, "No valid login or token"),
             Map.entry(403, "The login may not do this"), Map.entry(404, "There is no such thing"),
             Map.entry(409, "It contradicts what has already happened, or the same request is still running"),

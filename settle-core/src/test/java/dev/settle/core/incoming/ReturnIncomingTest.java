@@ -14,9 +14,11 @@ import dev.settle.messages.CreditTransferInstruction;
 import java.util.Currency;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.IntStream;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -194,7 +196,9 @@ class ReturnIncomingTest {
     }
 
     private void report(UUID payment, String status, String reason) {
-        String message = jdbc.sql("SELECT message_id FROM payment_instruction WHERE payment_id = ?").param(payment).query(String.class).single();
+        // It is written just after the answer to the request.
+        String message = Awaitility.await().until(() -> jdbc.sql("SELECT message_id FROM payment_instruction WHERE payment_id = ?")
+                .param(payment).query(String.class).optional(), Optional::isPresent).orElseThrow();
         ResponseEntity<String> answer = http.post().uri("/participants/{code}/status-reports", bank).contentType(MediaType.APPLICATION_JSON).body("""
                 {"messageId": "RPT-%s", "originalMessageId": "%s", "originalEndToEndId": "%s", "transactionStatus": "%s", "statusReason": %s}
                 """.formatted(UUID.randomUUID(), message, payment, status, reason == null ? "null" : "\"" + reason + "\"")).retrieve().toEntity(String.class);

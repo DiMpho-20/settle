@@ -107,7 +107,7 @@ class PaymentApiTest {
             found.add(request);
             assertThat(operation).as(request).containsKeys("summary", "tags");
             Map<String, Object> responses = (Map<String, Object>) operation.get("responses");
-            assertThat(responses.keySet()).as(request).anyMatch(status -> status.startsWith("2") || status.startsWith("3")).anyMatch(status -> status.startsWith("4"));
+            assertThat(responses.keySet()).as(request).anyMatch(status -> status.startsWith("2")).anyMatch(status -> status.startsWith("4"));
             responses.forEach((status, response) -> {
                 if (status.compareTo("400") >= 0) {
                     assertThat(response.toString()).as(request + " " + status).contains("application/problem+json");
