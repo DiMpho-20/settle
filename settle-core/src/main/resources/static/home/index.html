@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Settle: a payment ledger that loses nothing</title>
+  <meta name="description" content="A payment ledger and switch simulator that books every payment once, even when the banks, the network or Settle itself goes down.">
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="/console/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/home/home.css">
+  <script type="module" src="/home/home.js"></script>
+</head>
+<body>
+<div class="hero" id="hero">
+  <div class="alarm" aria-hidden="true"></div>
+  <header>
+    <a class="brand" href="/">Settle</a>
+    <nav aria-label="Main">
+      <a href="https://settle-docs.netlify.app/">Docs</a>
+      <a href="https://github.com/DiMpho-20/settle">GitHub</a>
+      <a href="/console/desk.html">Log in</a>
+    </nav>
+  </header>
+  <main class="columns">
+    <div class="pitch">
+      <h1>Kill the bank.<br><span>Lose nothing.</span></h1>
+      <p class="lead">A payment ledger that books every payment once, even when the banks, the network or Settle itself goes down.</p>
+      <div class="controls">
+        <button type="button" class="switch" data-node="A"><span class="kill">Kill SIMA</span><span class="revive">Revive SIMA</span></button>
+        <button type="button" class="switch" data-node="B"><span class="kill">Kill SIMB</span><span class="revive">Revive SIMB</span></button>
+        <button type="button" class="switch" data-node="S"><span class="kill">Kill Settle</span><span class="revive">Revive Settle</span></button>
+        <button type="button" class="send" id="copies">Send one payment 5 times</button>
+        <button type="button" class="pause" id="pause">Pause</button>
+      </div>
+      <!-- Announced only once the visitor has pressed something, not while the demo runs by itself. -->
+      <p class="status" id="status" role="status" aria-live="off">Everything is up. Press a button, or click a bank.</p>
+      <div class="counters">
+        <dl>
+          <div><dt>Cleared</dt><dd id="cleared">0</dd></div>
+          <div><dt>Waiting for proof</dt><dd id="waiting">0</dd></div>
+          <div><dt>Paid twice</dt><dd id="twice">0</dd></div>
+        </dl>
+        <p>An illustration, not live data.</p>
+      </div>
+    </div>
+    <div class="stage">
+      <canvas id="flow" role="img" aria-label="Animation: payments pour out of a bank card into Settle, which passes them to two banks. When a bank is down, its payments wait around it in gold until it comes back."></canvas>
+      <div class="card-place">
+        <div class="card-tilt" id="card">
+          <div class="ghost" aria-hidden="true"></div>
+          <div class="ghost" aria-hidden="true"></div>
+          <div class="ghost" aria-hidden="true"></div>
+          <div class="ghost" aria-hidden="true"></div>
+          <div class="card">
+            <div class="row"><strong class="name">Settle</strong><span class="label">Simulated card</span></div>
+            <svg viewBox="0 0 54 42" aria-hidden="true"><rect x="1" y="1" width="52" height="40" rx="8" fill="#ffd84d" stroke="#8a6508" stroke-width="1.5"/><path d="M1 15H18V27H1M53 15H36V27H53M18 1V41M36 1V41" fill="none" stroke="#8a6508" stroke-width="1.5"/></svg>
+            <div class="row end"><div><span class="label">Paid by</span><strong class="payer">Thandi</strong></div><strong class="amount">R250.00</strong></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<section class="proof">
+  <div class="heading">
+    <h2>8,646 payments.<br>105 crashes.</h2>
+    <p>Each dot is one payment from eight real test runs, with a minute of faults in each. Settle was killed 50 times and the bank 55 times. Every dot ended exactly once.</p>
+  </div>
+  <canvas id="dots" role="img" aria-label="8,646 dots, one for each payment in the test runs"></canvas>
+  <p class="more"><a href="https://settle-docs.netlify.app/design/chaos-testing/#results">See how it was tested</a></p>
+</section>
+
+<section class="how">
+  <div class="heading">
+    <h2>How it works.</h2>
+    <p>Settle is one bank’s ledger and payment switch. The banks around it are simulators, so you can break them on purpose.</p>
+  </div>
+  <ol>
+    <li><h3>Accepted</h3><p>The money leaves the customer’s account and is held in transit. The message to the other bank is saved in the same transaction.</p></li>
+    <li><h3>Sent</h3><p>Settle sends the message. If no answer comes, the payment is unknown, and Settle asks the bank what happened.</p></li>
+    <li><h3>Proven</h3><p>If the bank paid, the payment is cleared. If it did not and no longer can, the customer gets the money back.</p></li>
+    <li><h3>Settled</h3><p>After the daily cut-off, Settle settles the difference with each bank and compares the bank’s statement line by line.</p></li>
+  </ol>
+  <div class="inside">
+    <div>
+      <h3>What it is built from</h3>
+      <p>One Spring Boot application with separate modules, and one PostgreSQL database that refuses an entry that does not balance. Each simulated bank runs as its own process.</p>
+      <p class="more"><a href="https://settle-docs.netlify.app/architecture/overview/">See the architecture</a></p>
+    </div>
+    <div>
+      <h3>What you can explore</h3>
+      <ul>
+        <li><a href="/console/desk.html">Operator desk</a> Payments that need a person, and the history of each one.</li>
+        <li><a href="/console/incoming.html">Incoming payments</a> What other banks sent to Settle’s customers.</li>
+        <li><a href="/console/settlement.html">Settlement</a> What was settled each day, and every difference with a bank.</li>
+        <li><a href="/console/lab.html">Failure lab</a> Make a bank fail, then compare both sides’ books.</li>
+        <li><a href="https://settle-docs.netlify.app/api/reference/">API reference</a> Every endpoint, with examples.</li>
+      </ul>
+      <p class="note">Online, the first four ask you to log in.</p>
+    </div>
+  </div>
+</section>
+
+<section class="turn">
+  <h2>Your turn.</h2>
+  <div>
+    <a class="solid" href="https://settle-docs.netlify.app/setup/">Run it yourself</a>
+    <a class="outline" id="guest" href="/console/login.html" hidden>Look around as a guest</a>
+  </div>
+</section>
+<footer>A simulator: no real banks, no real money. The moving picture illustrates the idea and is not live data. Built by Dineo Motloung with Java 25, Spring Boot and PostgreSQL.</footer>
+</body>
+</html>

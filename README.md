@@ -64,7 +64,7 @@ docker compose up --build
 The first build takes several minutes. Once the log shows `Started SettleApplication`:
 
 1. Open the [failure lab](http://localhost:8080/console/lab.html) and choose **Stop halfway**. The bank pays, then stops in the middle of its answer. After about three seconds both banks' books are compared.
-2. Open the [operator desk](http://localhost:8080) and choose that payment, to see each message and each debit and credit.
+2. Open the [operator desk](http://localhost:8080/console/desk.html) and choose that payment, to see each message and each debit and credit.
 3. Open [Incoming](http://localhost:8080/console/incoming.html) and choose **Send five copies**. A bank sends one payment five times at once, and the customer is credited once.
 4. Run `./scripts/demo.sh` for the API: a payment, a repeated request, a reused key and an overdraft.
 

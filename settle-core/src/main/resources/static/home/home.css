@@ -1,0 +1,144 @@
+/* The homepage only. It shares the font with the console and nothing else. */
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/console/schibsted-grotesk.woff2") format("woff2");
+}
+
+:root {
+  --night: #031f1d;
+  --deep: #06403c;
+  --turquoise: #5fe3d0;
+  --on-turquoise: #06312e;
+  --gold: #ffd84d;
+  --on-gold: #3a2c00;
+  --soft: #bfe3dc;
+  --pale: #d8f6f0;
+  --side: clamp(20px, 4vw, 56px);
+}
+
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--night); color: #fff; font: 18px/1.45 "Schibsted Grotesk", system-ui, sans-serif; }
+h1, h2, h3, p, ol, ul, dl, dd { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+button { font: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+.hero {
+  position: relative; overflow: hidden;
+  background:
+    radial-gradient(46% 56% at 73% 34%, rgba(255, 205, 84, 0.5), rgba(255, 190, 60, 0.16) 52%, rgba(255, 190, 60, 0) 100%),
+    radial-gradient(60% 60% at 96% 96%, rgba(20, 160, 146, 0.55), rgba(20, 160, 146, 0) 100%),
+    radial-gradient(50% 60% at 0% 0%, rgba(10, 115, 108, 0.45), rgba(10, 115, 108, 0) 100%),
+    var(--night);
+}
+.alarm { position: absolute; inset: 0; opacity: 0; transition: opacity 0.5s; background: radial-gradient(48% 60% at 73% 62%, rgba(226, 44, 30, 0.62), rgba(200, 38, 27, 0) 100%); }
+.hero.down .alarm { opacity: 1; }
+
+header, nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 30px; }
+header { position: relative; padding: 20px var(--side); }
+header a { color: #fff; text-decoration: none; font-weight: 600; padding: 10px 0; }
+header a:hover { text-decoration: underline; text-underline-offset: 4px; }
+header .brand { margin-right: auto; padding: 0; font-size: 28px; font-weight: 800; }
+
+.columns { position: relative; display: flex; flex-wrap: wrap; align-items: stretch; }
+.pitch { flex: 1.02 1 340px; display: flex; flex-direction: column; padding: clamp(16px, 2.5vw, 40px) 20px 36px var(--side); }
+h1 { font-size: clamp(50px, 7vw, 102px); line-height: 0.92; font-weight: 800; letter-spacing: -0.035em; }
+h1 span { color: var(--gold); }
+.lead { margin-top: 22px; font-size: 20px; max-width: 27em; color: var(--pale); }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px; max-width: 620px; margin-top: 26px; }
+.controls button { min-height: 54px; padding: 0 24px; border: 0; border-radius: 999px; font-weight: 800; }
+/* Both labels take part in the layout, so that changing between them moves nothing. */
+.switch { display: grid; place-items: center; background: #fff; color: #a31a11; }
+.switch span { grid-area: 1 / 1; }
+.switch .revive, .switch.down .kill { visibility: hidden; }
+.switch.down { background: var(--gold); color: var(--on-gold); }
+.switch.down .revive { visibility: visible; }
+.controls .send { background: var(--turquoise); color: var(--on-turquoise); }
+.controls .pause { min-width: 98px; padding: 0 20px; font-weight: 600; background: var(--deep); color: #fff; }
+.status { max-width: 620px; min-height: 2.9em; margin-top: 16px; font-size: 19px; font-weight: 700; }
+.status.waits { color: var(--gold); }
+
+.counters { margin-top: auto; padding-top: 36px; }
+.counters dl { display: flex; align-items: flex-end; gap: 34px; }
+.counters dt { color: var(--soft); font-size: 16px; }
+.counters dd { font-size: 44px; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
+.counters p { margin-top: 10px; color: var(--soft); font-size: 16px; }
+#cleared { min-width: 2.4em; }
+#waiting { color: var(--gold); }
+#twice { color: var(--turquoise); }
+
+.stage { position: relative; flex: 1 1 340px; min-height: 760px; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.card-place { position: absolute; left: 50%; top: 23%; width: min(400px, 74%); aspect-ratio: 1.586; transform: translate(-50%, -50%); pointer-events: none; perspective: 1100px; container-type: inline-size; }
+.card-tilt { position: absolute; inset: 0; transform: rotateX(8deg) rotateY(-14deg) rotateZ(-5deg); }
+.card, .ghost { position: absolute; inset: 0; border-radius: 20px; }
+.card { display: flex; flex-direction: column; justify-content: space-between; padding: 6.5% 7%; background: linear-gradient(125deg, #17887e 0%, #06403c 36%, #031f1d 62%, #0d675f 100%); box-shadow: inset 0 0 0 1px rgba(216, 246, 240, 0.45), 0 40px 70px rgba(0, 0, 0, 0.5); }
+.card .row { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+.card .end { align-items: flex-end; }
+.card svg { display: block; width: 13%; height: auto; flex-shrink: 0; }
+.card strong { font-weight: 800; }
+.card .label { font-size: max(12px, 3.9cqw); color: var(--pale); }
+.card .row > .label { font-weight: 600; }
+.card .end .label, .card .payer { display: block; }
+.card .name { font-size: 6.2cqw; }
+.card .payer { font-size: 5.9cqw; font-weight: 700; }
+.card .amount { font-size: 7.6cqw; line-height: 1.1; color: var(--gold); }
+.ghost { opacity: 0; transform: translate(-9%, -9%) rotate(-7deg); background: linear-gradient(135deg, #fff0b0, #d9a326 48%, #ffd84d 78%, #b98312); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 20px 40px rgba(0, 0, 0, 0.3); transition: transform 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.6s; }
+.ghost:nth-child(2), .copies .ghost { opacity: 1; }
+.copies .ghost:nth-child(1) { transform: translate(-30%, -2%) rotate(-22deg); }
+.copies .ghost:nth-child(2) { transform: translate(-15%, -9%) rotate(-11deg); }
+.copies .ghost:nth-child(3) { transform: translate(15%, -9%) rotate(11deg); }
+.copies .ghost:nth-child(4) { transform: translate(30%, -2%) rotate(22deg); }
+
+section { padding: clamp(56px, 7vw, 104px) var(--side); }
+h2 { font-size: clamp(44px, 7vw, 104px); line-height: 0.94; font-weight: 800; letter-spacing: -0.03em; }
+.heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 60px; margin-bottom: 36px; }
+.heading p { font-size: 21px; max-width: 23em; }
+.more a { font-weight: 800; font-size: 20px; }
+
+.proof { background: var(--turquoise); color: var(--on-turquoise); }
+.proof a { color: inherit; }
+.proof canvas { display: block; width: 100%; height: 420px; }
+.proof .more { margin-top: 28px; }
+.proof :focus-visible { outline-color: var(--on-turquoise); }
+
+.how { background: var(--deep); }
+.how a { color: var(--turquoise); }
+.how h3 { font-size: 24px; line-height: 1.2; font-weight: 800; }
+.how ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 32px 40px; counter-reset: step; }
+.how ol li { counter-increment: step; padding-top: 18px; border-top: 3px solid var(--turquoise); }
+.how ol h3::before { content: counter(step) ". "; color: var(--gold); }
+.how p { color: var(--pale); }
+.how ol p, .inside h3 + p { margin-top: 8px; }
+.inside { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 40px 60px; margin-top: 64px; }
+.inside .more { margin-top: 20px; }
+.inside ul { margin-top: 8px; }
+.inside li { padding: 10px 0; color: var(--pale); }
+.inside li a { display: block; font-weight: 700; }
+.inside .note { margin-top: 10px; color: var(--soft); font-size: 16px; }
+
+.turn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 32px 60px; background: var(--gold); color: var(--on-gold); }
+.turn h2 { font-size: clamp(54px, 9vw, 132px); line-height: 0.9; letter-spacing: -0.035em; }
+.turn div { display: flex; flex-wrap: wrap; gap: 12px; font-weight: 800; font-size: 20px; }
+.turn a { padding: 18px 32px; border-radius: 999px; text-decoration: none; }
+.turn a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.turn .solid { background: var(--night); color: #fff; }
+.turn .outline { color: var(--on-gold); box-shadow: inset 0 0 0 2px var(--on-gold); }
+.turn :focus-visible { outline-color: var(--on-gold); }
+
+footer { padding: 26px var(--side); font-size: 16px; color: var(--soft); }
+
+@media (max-width: 760px) {
+  .pitch { padding-right: var(--side); }
+  .status { min-height: 4.4em; }
+  .controls button { padding: 0 16px; }
+  .counters dl { gap: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .alarm, .ghost { transition: none; }
+  .pause { display: none; } /* nothing moves */
+}

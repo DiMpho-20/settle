@@ -92,3 +92,4 @@ nav:
       - "0016 Guests see the console without names and can change nothing": adr/0016-guest-access.md
       - "0017 Banks are configuration, and one bank's trouble stays its own": adr/0017-several-banks-by-configuration.md
       - "0018 An incoming payment is decided at once, and expiry makes silence safe": adr/0018-incoming-payments-decided-at-once.md
+      - "0019 The homepage is public, and its animation never touches the payment system": adr/0019-public-homepage.md

@@ -19,7 +19,7 @@ Wait for `Started SettleApplication` in the log.
 |---|---|---|
 | 1 | Open the [failure lab](http://localhost:8080/console/lab.html). Run **Stop halfway** | The bank pays, sends half of its answer and goes silent. A simpler system refunds now and pays twice, or waits forever |
 | 2 | Point at the yellow note, then at the result on the right | Settle does not know, says so, and asks. The result compares both banks' books. It is not scripted |
-| 3 | Open the [operator desk](http://localhost:8080) and choose the payment | Every message and state, and below it each debit and credit. Nothing is left in transit |
+| 3 | Open the [operator desk](http://localhost:8080/console/desk.html) and choose the payment | Every message and state, and below it each debit and credit. Nothing is left in transit |
 | 4 | Open [Incoming](http://localhost:8080/console/incoming.html) and choose **Lose the answers** | The other direction. The bank hears nothing three times and sends the same message again. The customer is credited once, and both sides agree |
 | 5 | Run the command below, then open [Settlement](http://localhost:8080/console/settlement.html) | One entry settles the difference between what went each way. The bank's statement is compared line by line |
 | 6 | Choose the cycle marked **Difference** | Both records side by side. Reconciliation reports the difference and does not correct the ledger, because it cannot know who is right |
