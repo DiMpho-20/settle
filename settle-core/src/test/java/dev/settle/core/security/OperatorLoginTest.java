@@ -15,6 +15,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.AfterEach;
@@ -168,6 +169,36 @@ class OperatorLoginTest {
         assertThat(basic("correct horse battery").statusCode()).isEqualTo(200);
         assertThat(basic("guess").statusCode()).as("counted from the start again").isEqualTo(401);
         assertThat(basic("correct horse battery").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void guessesSentAtTheSameMomentAreNotAllLookedAt() throws Exception {
+        List<Integer> answers = atOnce(30, i -> basic("guess " + i));
+        assertThat(answers).containsOnly(401, 429);
+        assertThat(answers.stream().filter(status -> status == 401)).hasSize(LoginThrottle.FREE_ATTEMPTS);
+        clock.advance(Duration.ofMinutes(2));
+        assertThat(basic("correct horse battery").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void aScriptCanSendManyRequestsWithTheRightPasswordAtOnce() throws Exception {
+        assertThat(atOnce(30, i -> basic("correct horse battery"))).containsOnly(200);
+    }
+
+    private interface Call {
+        HttpResponse<String> send(int number) throws Exception;
+    }
+
+    private static List<Integer> atOnce(int times, Call call) throws Exception {
+        try (var clients = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            List<java.util.concurrent.Callable<Integer>> calls = java.util.stream.IntStream.range(0, times)
+                    .<java.util.concurrent.Callable<Integer>>mapToObj(i -> () -> call.send(i).statusCode()).toList();
+            List<Integer> answers = new java.util.ArrayList<>();
+            for (var answer : clients.invokeAll(calls)) {
+                answers.add(answer.get());
+            }
+            return answers;
+        }
     }
 
     @AfterEach

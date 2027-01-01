@@ -34,7 +34,8 @@ const waitingFor = cycle => banksIn(cycle).map(p => p.bankCode)
 function stateOf(cycle) {
   if (cycle.status === 'OPEN') return 'OPEN';
   if (cycle.statements.some(s => s.openExceptions > 0)) return 'DIFFERENCE';
-  if (refusedOf(cycle).length) return 'REFUSED';
+  if (refusedOf(cycle).some(r => r.kind !== 'LOST')) return 'REFUSED';
+  if (refusedOf(cycle).length) return 'UNCHECKED';
   if (waitingFor(cycle).length || cycle.statements.length === 0) return 'WAITING';
   return cycle.statements.some(s => s.exceptions > 0) ? 'EXPLAINED' : 'MATCHED';
 }
@@ -58,11 +59,11 @@ function summary(cycle) {
     return `${count(paymentsIn(cycle), 'payment')} so far. ${closes}.`;
   }
   return [...cycle.statements.map(s => `${s.bankCode}: ${verdict(s, cycle)}`),
-    ...refusedOf(cycle).map(r => `${r.bankCode} sent a statement Settle cannot use`),
+    ...refusedOf(cycle).map(r => r.kind === 'LOST' ? `${r.bankCode} lost its books for this cycle` : `${r.bankCode} sent a statement Settle cannot use`),
     ...waitingFor(cycle).map(code => `${code} has sent no statement yet`)].join('. ') || 'Nothing cleared. No bank has sent a statement yet';
 }
 
-const NEXT = { OPEN: 'Still open', REFUSED: 'Asking again', WAITING: 'Asking again', EXPLAINED: 'Finished', MATCHED: 'Finished' };
+const NEXT = { OPEN: 'Still open', REFUSED: 'Asking again', UNCHECKED: 'Cannot be checked', WAITING: 'Asking again', EXPLAINED: 'Finished', MATCHED: 'Finished' };
 
 function row(cycle) {
   const button = el('button', 'item');
@@ -157,7 +158,9 @@ function bankRows(cycle) {
   if (cycle.status === 'OPEN') return [el('li', 'muted', 'Settle asks for statements once the cycle has closed.')];
   const rows = [
     ...cycle.statements.map(s => bankRow(s.bankCode, `booked ${money(s.total, cycle.currency)} in ${count(s.lines, 'line')}: ${verdict(s, cycle)}.`)),
-    ...refusedOf(cycle).map(r => bankRow(r.bankCode, `sent a statement Settle cannot use, ${r.times === 1 ? 'once' : r.times + ' times'}${r.reason ? ': ' + r.reason : ''}. Settle keeps asking.`)),
+    ...refusedOf(cycle).map(r => r.kind === 'LOST'
+      ? bankRow(r.bankCode, 'restarted during this cycle and keeps its books in memory only, so it cannot say what it booked. The payments stay settled, but nobody can compare them.')
+      : bankRow(r.bankCode, `sent a statement Settle cannot use, ${r.times === 1 ? 'once' : r.times + ' times'}${r.reason ? ': ' + r.reason : ''}. Settle keeps asking.`)),
     ...waitingFor(cycle).map(code => bankRow(code, 'has sent no statement yet. Settle keeps asking.'))];
   return rows.length ? rows : [el('li', 'muted', 'No bank has sent a statement yet. Settle keeps asking.')];
 }

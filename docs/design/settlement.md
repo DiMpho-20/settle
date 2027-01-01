@@ -49,6 +49,8 @@ A statement that arrived but cannot be used is stored in `refused_statement`, on
 
 Meanwhile later statements of that bank are fetched and compared. The refused one is asked for again after 10 seconds, then after twice as long each time, at most every 10 minutes. A later statement can list a payment of the missing one, or miss a payment that the refused one may contain. Such a difference is still raised, because nobody can know, and its reason names the refused statement. It closes by itself once the good statement explains it.
 
+A bank that restarted and kept no journal answers `410` for a period that began before the restart, because it no longer knows all of it. Settle records the statement as `LOST`, does not ask again, and raises no differences for that cycle. The settlement page shows that the cycle could not be checked with this bank.
+
 A bank that does not answer, or answers that the period is not over, has not sent anything to refuse. That is only logged, and later statements of that bank wait, because the bank may answer at any moment.
 
 Settling and reconciling are separate background jobs, and neither waits for the outbox or for enquiries. A bank that does not answer, or stops halfway through an answer, delays its own reconciliation and not the settlement of any cycle ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).

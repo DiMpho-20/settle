@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,7 +46,8 @@ class GuestAccessTest {
     /** Written out here on purpose: opening something else to guests has to be done in two places. */
     static final Set<String> READABLE = Set.of("/", "/session", "/ops/desk", "/ops/payments/{id}/history",
             "/ops/incoming-payments", "/ops/incoming-payments/{id}", "/ops/ledger-entries/{id}", "/ops/settlement-cycles", "/ops/settlement-cycles/{id}",
-            "/ops/reconciliation-exceptions", "/ops/refused-statements");
+            "/ops/reconciliation-exceptions", "/ops/refused-statements", "/sim/banks", "/sim/lab", "/sim/lab/runs/{paymentId}/books");
+    static final Set<String> MAY_DO = Set.of("/sim/lab/runs");
     /** These do not ask who is signed in. Banks have a token instead. */
     static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/error", "/participants/{code}/status-reports",
             "/participants/{code}/instructions", "/participants/{code}/instructions/{messageId}");
@@ -89,7 +91,7 @@ class GuestAccessTest {
 
     /** Goes through every endpoint there is, so that a new one is closed until somebody decides otherwise. */
     @Test
-    void aGuestReadsWhatTheConsoleShowsAndNothingElse() throws Exception {
+    void aGuestUsesWhatTheConsoleOffersAndNothingElse() throws Exception {
         enter();
         Set<String> let = new TreeSet<>();
         List<String> asked = new ArrayList<>();
@@ -113,10 +115,24 @@ class GuestAccessTest {
         }
         assertThat(asked).as("the endpoints were found").contains("POST /payments", "GET /accounts/{id}",
                 "POST /ops/payments/{id}/resolution", "POST /ops/dead-letters/{eventId}/retry").hasSizeGreaterThan(20);
-        assertThat(let).containsExactlyInAnyOrderElementsOf(READABLE.stream().map(path -> "GET " + path).toList());
+        assertThat(let).containsExactlyInAnyOrderElementsOf(Stream.concat(
+                READABLE.stream().map(path -> "GET " + path), MAY_DO.stream().map(path -> "POST " + path)).toList());
         for (String other : List.of("/actuator/prometheus", "/actuator/metrics", "/swagger-ui.html", "/swagger-ui/index.html", "/v3/api-docs")) {
             assertThat(get(other).statusCode()).as(other).isEqualTo(403);
         }
+    }
+
+    /** Everyone's payments to the bank would wait for it. */
+    @Test
+    void aGuestBreaksOnePaymentButNotABank() throws Exception {
+        String bank = "GCB" + ThreadLocalRandom.current().nextInt(100_000, 1_000_000);
+        participants.upsert(bank, "Bank", "http://localhost:1");
+        enter();
+
+        assertThat(get("/sim/lab?bank=" + bank).body()).contains("Only an operator can stop a bank");
+        HttpResponse<String> crash = send("POST", "/sim/lab/runs", "{\"bank\":\"%s\",\"scenario\":\"CRASH_BANK\"}".formatted(bank));
+        assertThat(crash.statusCode()).as(crash.body()).isIn(409, 503);
+        assertThat(send("PUT", "/sim/banks/" + bank + "/scenario", "{\"scenario\":\"CRASH_BANK\"}").statusCode()).isEqualTo(403);
     }
 
     @Test

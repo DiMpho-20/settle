@@ -129,6 +129,7 @@ public class Reconciliation {
         if (answer.statement() == null) {
             switch (answer.problem()) {
                 case UNREADABLE -> refuse(cycleId, participantCode, Kind.UNREADABLE, answer.detail(), answer.payload());
+                case LOST -> refuse(cycleId, participantCode, Kind.LOST, "it no longer has its books for this cycle", answer.payload());
                 case TOO_LARGE -> refuse(cycleId, participantCode, Kind.TOO_LARGE, answer.detail(), null);
                 default -> log.warn("No statement from {} for settlement cycle {}: {}", participantCode, cycleId, answer.detail());
             }

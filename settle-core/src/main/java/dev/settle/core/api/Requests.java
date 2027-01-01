@@ -26,7 +26,11 @@ final class Requests {
             throw new BadRequestException("currency is required");
         }
         try {
-            return Currency.getInstance(code);
+            Currency currency = Currency.getInstance(code);
+            if (currency.getDefaultFractionDigits() < 0) {
+                throw new BadRequestException("currency " + code + " is not money that can be paid with");
+            }
+            return currency;
         } catch (IllegalArgumentException e) {
             throw new BadRequestException("unknown currency " + code);
         }

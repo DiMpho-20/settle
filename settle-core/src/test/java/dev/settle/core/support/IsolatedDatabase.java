@@ -52,6 +52,18 @@ public final class IsolatedDatabase implements AutoCloseable {
         return new IsolatedDatabase(name, new HikariDataSource(config));
     }
 
+    /**
+     * From now on balances are kept by whoever writes postings, as they were before V24. For transfers
+     * that maintain balances themselves, to show what goes wrong then. The ledger cannot be used any more.
+     */
+    public void leaveBalancesToTheCaller() {
+        JdbcClient owner = JdbcClient.create(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                PostgresTestcontainer.jdbcUrl(name), PostgresTestcontainer.POSTGRES.getUsername(), PostgresTestcontainer.POSTGRES.getPassword()));
+        owner.sql("ALTER TABLE posting DISABLE TRIGGER posting_changes_balance").update();
+        owner.sql("ALTER TABLE account_balance DISABLE TRIGGER account_balance_only_by_posting").update();
+        owner.sql("GRANT UPDATE ON account_balance TO settle_app").update();
+    }
+
     public HikariDataSource dataSource() {
         return dataSource;
     }

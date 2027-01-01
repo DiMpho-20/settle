@@ -37,6 +37,10 @@ class BankJournal implements DisposableBean {
     private final List<Line> recovered = new ArrayList<>();
     private final FileChannel channel;
 
+    boolean isKept() {
+        return channel != null;
+    }
+
     BankJournal(SimulatorProperties properties, JsonMapper json) {
         this.json = json;
         this.channel = properties.journal() == null ? null : open(properties.journal());

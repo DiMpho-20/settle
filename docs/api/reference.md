@@ -498,7 +498,7 @@ Statements that a bank sent and Settle could not use, at most 100. Only those wi
 
 | Field | Holds |
 |---|---|
-| `kind` | `UNREADABLE` (not a statement), `TOO_LARGE`, or `INVALID` (not the one asked for, or it contradicts itself) |
+| `kind` | `UNREADABLE` (not a statement), `TOO_LARGE`, `INVALID` (not the one asked for, or it contradicts itself), or `LOST` (the bank no longer has its books for that period) |
 | `reason` | Why the latest one was refused |
 | `answerStart`, `answerLength` | The beginning of the latest answer and its length in characters; `null` if it was too large |
 | `times`, `firstRefusedAt`, `lastRefusedAt` | How often, and since when |
@@ -608,8 +608,8 @@ Opens a customer account.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `name` | string | No | Defaults to the account's code |
-| `currency` | string | Yes | ISO 4217 code |
+| `name` | string | No | 1 to 140 characters, not only spaces. Defaults to the account's code |
+| `currency` | string | Yes | ISO 4217 code of a currency with amounts, so not `XXX` or `XAU` |
 | `overdraftLimit` | string | No | How far below zero it may go. Default: not at all |
 
 **Response `201`:**
@@ -620,9 +620,52 @@ Opens a customer account.
 
 ### `POST /sim/accounts/{id}/deposits`
 
-Adds synthetic money. Takes `amount` and answers `204`.
+Adds synthetic money to a customer's account.
 
-**Errors:** `400`, `404`
+| Header | Required | Notes |
+|---|---|---|
+| `Idempotency-Key` | Yes | As for [payments](#post-payments). The same deposit with the same key is credited once |
+
+Takes `amount`, a positive decimal string, and answers `204` with `Idempotent-Replayed`.
+
+**Errors:** `400`; `404` if there is no such account; `422` if the amount is zero, if the key was used for a different deposit, or if the account is not a customer's. Settle's own accounts, such as money in transit, never take deposits
+
+### `GET /sim/lab`
+
+What the failure lab can run with the bank in `?bank=`, and how long it takes with the settings of this installation. Guests may ask.
+
+**Response `200`:**
+
+```json
+{
+  "bank": "SIMA",
+  "keepsBooks": true,
+  "account": "B-200",
+  "amount": "250.00",
+  "instructionLifetimeSeconds": 20,
+  "scenarios": [
+    { "scenario": "LOSE_ANSWER", "available": true, "unavailableBecause": null, "expectedSeconds": 3, "givesUpAfterSeconds": 99 }
+  ]
+}
+```
+
+`keepsBooks` is `null` if the bank does not answer.
+
+**Errors:** `404` (unknown bank)
+
+### `POST /sim/lab/runs`
+
+Starts a run: one payment of a new account, whose instruction alone meets the failure. Takes `bank` and `scenario` (the names [below](#put-simbankscodescenario), except `NORMAL`). Guests may start every run but `CRASH_BANK`.
+
+**Response `202`:** `paymentId`, `scenario`, `expectedSeconds`, `givesUpAfterSeconds`. Follow it with `GET /ops/payments/{id}/history`.
+
+**Errors:** `400`, `404` (unknown bank), `409` `scenario-unavailable` with the reason in `detail`, `503` (the bank does not answer)
+
+### `GET /sim/lab/runs/{paymentId}/books`
+
+Both sides' books: `timesPaid` (how often the bank credited this payment), `payerStarted`, `payerHas`, and `violations` of the invariants.
+
+**Errors:** `404` if the lab did not make that payment, `503`
 
 ### `GET /sim/banks`
 
@@ -630,7 +673,7 @@ The simulated banks: `[{ "code": "SIMA", "name": "Simulated Bank A" }, ...]`
 
 ### `PUT /sim/banks/{code}/scenario`
 
-Makes a simulated bank fail in a named way until it is changed. Takes `scenario` and answers `204`.
+Makes a simulated bank fail in a named way for every payment until it is changed. Takes `scenario` and answers `204`.
 
 | `scenario` | What the bank does |
 |---|---|
@@ -696,10 +739,13 @@ A separate application, at `http://localhost:8090` for Bank A and `http://localh
 | `POST /instructions` | Receives a payment instruction and answers `202`. The outcome follows as a status report. Message fields are in [Off-us payments](../design/off-us-payments.md#messages) |
 | `GET /instructions/{messageId}` | Status enquiry: the report, or `404` naming an instruction it never received |
 | `POST /payments`, `GET /payments/{messageId}` | Sends a payment to Settle, and says what became of it |
-| `GET /statements?currency=&from=&to=` | What the bank booked in a period, in both directions. `409` while the period is not over |
+| `GET /statements?currency=&from=&to=` | What the bank booked in a period, in both directions. `409` while the period is not over, `410` if the bank restarted since it began and kept no journal |
+| `GET /about` | Its code, whether its books survive a restart (`keepsBooks`), and since when they are complete |
+| `GET /credits/{endToEndId}` | How often it credited a payment from Settle |
 | `GET /accounts/{account}` | An account's balance in cents. `B-100`, `B-200` and `B-300` exist |
 | `PUT /admin/settings` | Changes `settleUrl` and `reportDelayMillis` |
 | `PUT /admin/behaviour` | Chooses how it fails. The fields are in [Failure handling](../design/failure-handling.md#making-the-bank-misbehave) |
+| `PUT /admin/behaviour/references/{reference}` | The same for payments with this reference, for 15 minutes |
 
 ---
 

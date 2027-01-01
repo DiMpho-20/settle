@@ -121,20 +121,10 @@ class LedgerRepository {
                 .single();
     }
 
+    /** The database adds the amount to the account's balance (V24). Nothing else can change a balance. */
     void insertPosting(long entryId, PostingLine line) {
         jdbc.sql("INSERT INTO posting (journal_entry_id, account_id, amount) VALUES (?, ?, ?)")
                 .params(entryId, line.accountId().value(), line.amount())
-                .update();
-    }
-
-    void applyToBalance(AccountId id, long delta) {
-        jdbc.sql("""
-                        UPDATE account_balance
-                           SET balance = balance + :delta, version = version + 1, updated_at = now()
-                         WHERE account_id = :id
-                        """)
-                .param("delta", delta)
-                .param("id", id.value())
                 .update();
     }
 

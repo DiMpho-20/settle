@@ -74,6 +74,19 @@ Progress of the [milestones](MILESTONES.md). Only what is in the repository coun
 
 **Open risks:** a bank owes for its payments until the cut-off, without a limit. A credited payment cannot be returned. The deployment on Render was rehearsed with one bank and before this sprint. The rest is in [Known gaps](../testing/known-gaps.md).
 
+## Sprint 14
+
+The remediation of the [audit of 1 January 2027](AUDIT_REMEDIATION.md), milestone by milestone.
+
+| Milestone | Built | Tests |
+|---|---|---|
+| 1. Money | Deposits only to customers and once per key; balances kept by the database (V24, [ADR-0020](../adr/0020-the-database-keeps-the-cached-balances.md)); login attempts counted when they begin | `DepositApiTest`, `BalanceProtectionTest`, `LoginThrottleTest`, `OperatorLoginTest` |
+| 2. Failure lab | One broken payment per run with a lifetime of its own (V25, [ADR-0021](../adr/0021-a-lab-run-breaks-one-payment.md)); failures that a bank cannot show are explained; guests may run it | `FailureLabTest`, `SimulatedBankHttpTest`, `ConsoleBrowserTest` |
+
+**Found on the way:**
+
+- The link from the lab to the desk opened the payment without its conflict, so there was nothing to review. The desk now shows what is open about a payment that is opened by its id.
+
 ## What is left
 
 | | |

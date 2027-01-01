@@ -104,6 +104,9 @@ public class ParticipantClient {
         if (exchange.status() == 409) {
             return StatementResult.none(Problem.NOT_SENT, "not ready: the period is not over at the bank", null);
         }
+        if (exchange.status() == 410) {
+            return StatementResult.none(Problem.LOST, abbreviate(exchange.text()), exchange.text());
+        }
         if (exchange.status() != 200) {
             return StatementResult.none(Problem.NOT_SENT, "HTTP " + exchange.status(), null);
         }

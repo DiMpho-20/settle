@@ -65,14 +65,14 @@ class ReconciliationRepository {
      * What to ask for now. For each bank and currency: the oldest settled cycle it has not answered
      * for, and every statement it sent that was refused, once its pause is over. The pause doubles
      * with each refusal, from 10 seconds to 10 minutes. Banks that joined after a cycle closed owe no
-     * statement for it.
+     * statement for it, and one that has lost its books cannot give any.
      *
      * <p>Refused statements are left out of the first group, so that later ones do not wait for them.
      */
     List<Outstanding> outstanding() {
         return jdbc.sql("""
                         WITH owed AS (
-                            SELECT c.id, p.code, c.currency, c.closes_at, r.times, r.last_refused_at
+                            SELECT c.id, p.code, c.currency, c.closes_at, r.times, r.last_refused_at, r.kind
                               FROM settlement_cycle c
                               JOIN participant p ON p.created_at < c.closes_at
                               LEFT JOIN refused_statement r ON r.cycle_id = c.id AND r.participant_code = p.code
@@ -85,7 +85,7 @@ class ReconciliationRepository {
                               ORDER BY code, currency, closes_at)
                             UNION ALL
                             SELECT id, code, currency, closes_at FROM owed
-                             WHERE last_refused_at <= now() - least(600, 10 * 2 ^ least(times - 1, 10)) * interval '1 second')
+                             WHERE kind <> 'LOST' AND last_refused_at <= now() - least(600, 10 * 2 ^ least(times - 1, 10)) * interval '1 second')
                         SELECT id, code FROM due ORDER BY code, currency, closes_at
                         """)
                 .query((rs, row) -> new Outstanding(rs.getLong("id"), rs.getString("code"))).list();

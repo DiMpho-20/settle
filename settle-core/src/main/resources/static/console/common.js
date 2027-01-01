@@ -56,6 +56,9 @@ export async function api(path, method = 'GET', body, headers = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+/** A new Idempotency-Key. Browsers offer randomUUID only over HTTPS and on localhost. */
+export const newKey = () => crypto.randomUUID?.() ?? `console-${Date.now()}-${Math.random()}`;
+
 /** Formats a decimal string without ever turning money into a floating-point number. */
 export function money(amount, currency) {
   const [whole, cents] = amount.split('.');

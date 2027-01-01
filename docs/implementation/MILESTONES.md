@@ -118,3 +118,19 @@ flowchart LR
 - **Depends on:** 9.
 - **Tasks:** review as a stranger to the code would; fix what is required; list the rest honestly.
 - **Acceptance criteria:** full suite, browser tests, chaos runs, safeguard check and Compose demo pass on the final commit.
+
+## Sprint 14: audit remediation
+
+What the [audit of 1 January 2027](AUDIT_REMEDIATION.md) found, and the functions that were still missing. The numbering starts again, because the audit's findings refer to it.
+
+| Milestone | Scope | Accepted when |
+|---|---|---|
+| 0. Assessment | Starting point, tracking pages | Every finding has a row, a milestone and a status |
+| 1. Money cannot be created or altered by mistake | A-01, A-02, A-08, A-18, A-24 | The invariants hold after refused requests, repeats and direct SQL with the application's role |
+| 2. The failure lab finishes | A-03, A-04 | Every scenario ends with the timings of the live site, or says why it cannot |
+| 3. Access | A-05, A-09, A-11, A-12, A-14 | A guest can try the demonstration and change nothing that matters; one visitor cannot use up the site |
+| 4. Payments and accounts | A-10, A-15, A-23, payment form, returns | Every payment can be found, listed by page, made in the browser, and an incoming one returned |
+| 5. Console | A-06, A-07, A-19, payment pages | Usable at 390 pixels, layout shift below 0.1 |
+| 6. Settlement | A-16, A-17, simulated central bank, restore | A settlement instruction can be confirmed, refused or lost, and the books follow |
+| 7. Quality and documents | A-13, A-20, A-21, A-22 | Checks run in CI, and the documents match the code |
+| 8. Verification | Everything | The whole suite, browser tests, chaos runs, safeguards and measurements pass |

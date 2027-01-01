@@ -109,7 +109,8 @@ class PaymentApiTest {
                 .body(Map.of("currency", "ZAR")).retrieve().body(Map.class);
         long id = ((Number) created.get("id")).longValue();
         if (deposit != null) {
-            http.post().uri("/sim/accounts/{id}/deposits", id).contentType(MediaType.APPLICATION_JSON)
+            http.post().uri("/sim/accounts/{id}/deposits", id).header("Idempotency-Key", java.util.UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("amount", deposit)).retrieve().toBodilessEntity();
         }
         return id;

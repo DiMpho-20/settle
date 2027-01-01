@@ -224,7 +224,7 @@ class ConsoleApiTest {
     void everyScenarioIsOneTheBankUnderstands() {
         try (var bank = new SimulatedBankProcess("LABTEST3", List.of("L-1"), null, "http://localhost:" + port).start()) {
             participants.upsert("LABTEST3", "Lab bank", bank.url());
-            for (var scenario : FailureLabController.Scenario.values()) {
+            for (var scenario : dev.settle.core.simulation.Scenario.values()) {
                 assertThat(scenario("LABTEST3", scenario.name())).as(scenario.name()).isEqualTo(204);
             }
         }

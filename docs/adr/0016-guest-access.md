@@ -1,6 +1,6 @@
 # ADR-0016: Guests see the console without names and can change nothing
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR-0021](0021-a-lab-run-breaks-one-payment.md) changes one point: guests may run the failure lab
 - **Date:** 2026-12-31
 - **Implementation:** complete and covered by tests, see [Verification](#verification)
 
@@ -24,7 +24,7 @@ Settle can run online, behind the operator's login. Showing it to somebody then 
 - **A second account called "demo" with a published password.** It looks like an account, can be mistaken for one, and its password would be sent around and reused.
 - **No login for reading.** Then everyone sees customers' names, and nothing tells a visitor from an operator whose session ended.
 - **A separate copy of the data for each guest.** A guest could then try payments and the failure lab. It needs a database for each visitor and a way to clean up, which is much for a demonstration. Running Settle locally gives the same in two commands.
-- **Letting guests run the failure lab.** A run changes how the simulated bank treats every payment, so one visitor could spoil what another one sees.
+- **Letting guests run the failure lab.** At the time, a run changed how the simulated bank treated every payment, so one visitor could spoil what another one sees. Since ADR-0021 it affects only its own payment, and guests may run it.
 - **Hiding fields by their name in the finished JSON.** A new field would be shown until somebody notices. `GuestView` builds each answer from its parts, so a new part of a record does not compile until somebody decides about it.
 
 ## Consequences

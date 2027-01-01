@@ -23,7 +23,8 @@
     <h1>Break the bank. Watch the money.</h1>
     <label class="field" id="choose-bank" hidden>Bank <select id="bank"></select></label>
     <div class="faults-list" id="faults"></div>
-    <p class="small muted">While a run lasts, the failure affects every payment to <span class="bank-name">SIMA</span>.</p>
+    <p class="small muted">Each run is a payment of its own. The failure meets only that payment.</p>
+    <p class="small muted" id="guest-hint" hidden>You are a guest: you can run everything here that does not stop a bank.</p>
   </section>
   <main class="run">
     <p class="notice" id="notice" role="alert" hidden></p>
@@ -37,9 +38,9 @@
     <div class="verdict" id="verdict">Ready</div>
     <p class="why" id="why">When a run ends, both sides' books are compared here.</p>
     <div id="evidence" hidden>
-      <h2>What the books say</h2>
+      <h2 id="books-title">What the books say</h2>
       <ul id="books"></ul>
-      <h2>Still true after the run</h2>
+      <h2 id="checks-title">Still true after the run</h2>
       <ul id="checks"></ul>
       <a href="desk.html" id="to-desk" hidden>See it on the desk</a>
     </div>

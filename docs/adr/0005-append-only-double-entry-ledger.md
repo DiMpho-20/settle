@@ -12,7 +12,7 @@ A mutable `balance` column updated in place cannot explain itself, is easy to co
 - Money is stored as `bigint` minor units with an ISO 4217 currency; floating point is never used.
 - Every financial event is a **journal entry** of at least two **postings** whose signed amounts sum to zero (debit positive, credit negative).
 - Journal entries and postings are **append only**. Corrections and reversals are new, linked entries.
-- Balances are **derived** from postings. A cached balance per account is updated in the same transaction for fast reads and overdraft checks, and can always be rebuilt and verified.
+- Balances are **derived** from postings. A cached balance per account is updated in the same transaction (since V24 by a trigger, [ADR-0020](0020-the-database-keeps-the-cached-balances.md)) for fast reads and overdraft checks, and can always be rebuilt and verified.
 - Entries post to accounts of one currency until FX is introduced.
 - The payment lifecycle is stored separately from the ledger; payments reference the entries they cause.
 

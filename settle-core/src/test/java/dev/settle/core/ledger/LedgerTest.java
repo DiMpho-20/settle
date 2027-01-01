@@ -135,8 +135,10 @@ class LedgerTest {
     @Test
     void databaseRejectsABalanceBelowTheFloorEvenIfTheApplicationIsBypassed() {
         Account customer = ledger.openAccount("C-" + UUID.randomUUID(), "c", AccountType.LIABILITY, ZAR, Money.of(0, ZAR));
-        assertThatThrownBy(() -> jdbc.sql("UPDATE account_balance SET balance = 1 WHERE account_id = ?")
-                        .param(customer.id().value()).update())
+        assertThatThrownBy(() -> jdbc.sql("""
+                        WITH e AS (INSERT INTO journal_entry (entry_type, currency) VALUES ('TEST', 'ZAR') RETURNING id)
+                        INSERT INTO posting (journal_entry_id, account_id, amount) SELECT id, ?, 1 FROM e
+                        """).param(customer.id().value()).update())
                 .hasMessageContaining("account_balance_within_floor");
     }
 

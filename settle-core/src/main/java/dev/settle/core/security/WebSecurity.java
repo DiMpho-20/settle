@@ -35,7 +35,10 @@ class WebSecurity {
     /** What the console's pages load. {@link Guests} says what is left out of the answers. */
     static final String[] GUEST_MAY_READ = {"/", "/console/*", "/session", "/ops/desk", "/ops/payments/*/history",
             "/ops/incoming-payments", "/ops/incoming-payments/*", "/ops/ledger-entries/*", "/ops/settlement-cycles", "/ops/settlement-cycles/*",
-            "/ops/reconciliation-exceptions", "/ops/refused-statements"};
+            "/ops/reconciliation-exceptions", "/ops/refused-statements", "/sim/banks", "/sim/lab", "/sim/lab/runs/*/books"};
+
+    /** What a guest may start. Each makes synthetic money of its own and touches nobody else's. */
+    static final String[] GUEST_MAY_DO = {"/sim/lab/runs"};
 
     /** Requests made by the console's own JavaScript get a plain 401 instead of a redirect. */
     private static final RequestMatcher CONSOLE_FETCH = request -> "fetch".equals(request.getHeader("X-Requested-With"));
@@ -64,6 +67,7 @@ class WebSecurity {
                         .requestMatchers(HttpMethod.GET, "/login/options").permitAll()
                         .requestMatchers(HttpMethod.POST, "/login/guest").permitAll()
                         .requestMatchers(HttpMethod.GET, GUEST_MAY_READ).hasAnyRole(mayRead)
+                        .requestMatchers(HttpMethod.POST, GUEST_MAY_DO).hasAnyRole(mayRead)
                         .anyRequest().hasRole(ROLE))
                 // A new session at every login, so that nothing of a guest's session outlives it.
                 .sessionManagement(session -> session.sessionFixation(fixation -> fixation.newSession()))

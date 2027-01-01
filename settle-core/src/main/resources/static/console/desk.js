@@ -323,6 +323,10 @@ async function refresh() {
     desk = newDesk;
     history = newHistory;
     notice();
+    // A payment opened by its id shows what is open about it, such as a conflict.
+    const open = selected && !selectedItem() && selected.key === selected.paymentId
+      && desk.open.find(item => item.payment.id === selected.paymentId);
+    if (open) selected.key = keyOf(open);
     if (!selected) {
       const first = desk.open.find(needsAttention) ?? desk.open[0];
       if (first) { select(keyOf(first), first.payment.id); return; }

@@ -28,7 +28,8 @@ final class ApiFixtures {
     }
 
     static void deposit(RestClient http, long account, String amount) {
-        http.post().uri("/sim/accounts/{id}/deposits", account).contentType(MediaType.APPLICATION_JSON)
+        http.post().uri("/sim/accounts/{id}/deposits", account).header("Idempotency-Key", java.util.UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("amount", amount)).retrieve().toBodilessEntity();
     }
 

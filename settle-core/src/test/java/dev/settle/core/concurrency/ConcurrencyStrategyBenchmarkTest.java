@@ -71,6 +71,7 @@ class ConcurrencyStrategyBenchmarkTest {
                 service = new LedgerTransferService(ledger, ZAR);
                 runner = null;
             } else {
+                db.leaveBalancesToTheCaller();
                 ReadModifyWriteTransfer rmw = new ReadModifyWriteTransfer(db.dataSource(), strategy);
                 service = rmw;
                 runner = rmw.runner();

@@ -8,6 +8,7 @@ import dev.settle.core.incoming.MessageIdReusedException;
 import dev.settle.core.ledger.LedgerException;
 import dev.settle.core.payments.InTransitGate;
 import dev.settle.core.payments.PaymentValidationException;
+import dev.settle.core.simulation.BankUnavailableException;
 import dev.settle.core.payments.RepairNotAllowedException;
 import java.net.URI;
 import org.slf4j.Logger;
@@ -82,6 +83,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(BankUnavailableException.class)
     ProblemDetail bankUnavailable(BankUnavailableException e) {
         return problem(HttpStatus.SERVICE_UNAVAILABLE, "bank-unavailable", e.getMessage());
+    }
+
+    @ExceptionHandler(ScenarioUnavailableException.class)
+    ProblemDetail scenarioUnavailable(ScenarioUnavailableException e) {
+        return problem(HttpStatus.CONFLICT, "scenario-unavailable", e.getMessage());
     }
 
     @ExceptionHandler(RequestTooLargeException.class)

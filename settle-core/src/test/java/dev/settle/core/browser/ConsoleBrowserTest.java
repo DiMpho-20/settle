@@ -10,6 +10,7 @@ import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.Route;
+import com.microsoft.playwright.assertions.LocatorAssertions;
 import com.microsoft.playwright.assertions.PlaywrightAssertions;
 import com.microsoft.playwright.options.AriaRole;
 import dev.settle.core.SettleApplication;
@@ -66,6 +67,8 @@ class ConsoleBrowserTest {
     static ConfigurableApplicationContext settleWithLogin;
     static SimulatedBankProcess bank;
     static SimulatedBankProcess otherBank;
+    static SimulatedBankProcess bankInMemory;
+    static SimulatedBankProcess bankWithToken;
     static EndToEndClient client;
     static RestClient http;
     static String url;
@@ -100,6 +103,8 @@ class ConsoleBrowserTest {
         settle.getBean(ParticipantRegistry.class).upsert("SIMA", "Simulated bank", bank.url());
         otherBank = new SimulatedBankProcess("SIMB", List.of("B-200"), directory.resolve("other-bank.jsonl"), url).start();
         settle.getBean(ParticipantRegistry.class).upsert("SIMB", "Another bank", otherBank.url());
+        bankInMemory = new SimulatedBankProcess("SIMM", List.of("B-200"), null, url).start();
+        settle.getBean(ParticipantRegistry.class).upsert("SIMM", "Bank without a journal", bankInMemory.url());
         settle.getBean(ParticipantRegistry.class).upsert("SILENT", "Unreachable bank", "http://localhost:1");
         http = RestClient.create(url);
         client = new EndToEndClient(http);
@@ -115,6 +120,9 @@ class ConsoleBrowserTest {
                 "--settle.switch.request-timeout=400ms");
         settleWithLogin.getBean(ParticipantRegistry.class).upsert("SILENT", "Unreachable bank", "http://localhost:1");
         urlWithLogin = address(settleWithLogin);
+        bankWithToken = new SimulatedBankProcess("SIMT", List.of("B-200"), directory.resolve("bank-with-token.jsonl"), urlWithLogin)
+                .with("sim.settle-token", "bank-secret").start();
+        settleWithLogin.getBean(ParticipantRegistry.class).upsert("SIMT", "Bank with a token", bankWithToken.url());
 
         playwright = Playwright.create(new Playwright.CreateOptions().setEnv(Map.of("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")));
         String installed = System.getenv("SETTLE_BROWSER");
@@ -135,7 +143,7 @@ class ConsoleBrowserTest {
 
     @AfterAll
     static void stop() {
-        Stream.<AutoCloseable>of(playwright, settle, settleWithLogin, bank, otherBank, database, databaseWithLogin).forEach(open -> {
+        Stream.<AutoCloseable>of(playwright, settle, settleWithLogin, bank, otherBank, bankInMemory, bankWithToken, database, databaseWithLogin).forEach(open -> {
             try {
                 open.close();
             } catch (Exception e) {
@@ -192,6 +200,47 @@ class ConsoleBrowserTest {
         assertThat(page.locator("#books")).containsText("SIMB paid B-200once");
         assertThat(page.locator(".sides")).containsText("SIMB");
         assertThat(bank.balance("B-200")).isEqualTo(atTheFirst);
+    }
+
+    @Test
+    void theLabWaitsUntilALostOrLateInstructionCanNoLongerArrive() {
+        page.navigate(url + "/console/lab.html");
+        for (String failure : List.of("Lose the instruction", "Deliver it late")) {
+            button(failure).click();
+            assertThat(page.locator("#why")).containsText("Settle waits until the instruction can no longer arrive.");
+            assertThat(page.locator("#verdict")).hasText("Refunded once", new LocatorAssertions.HasTextOptions().setTimeout(30_000));
+            assertThat(page.locator("#books")).containsText("SIMA paid B-200never");
+            assertThat(page.locator("#books")).containsText("Thandi has nowR250.00");
+            assertThat(page.locator("#checks")).not().containsText("broken");
+        }
+    }
+
+    @Test
+    void theLabExplainsAFailureThatThisBankCannotShow() {
+        page.navigate(url + "/console/lab.html");
+        assertThat(button("Crash the bank")).isEnabled();
+        page.locator("#bank").selectOption("SIMM");
+        assertThat(button("Crash the bank")).isDisabled();
+        assertThat(button("Crash the bank")).containsText("SIMM keeps its books in memory here.");
+        assertThat(button("Lose the answer")).isEnabled();
+
+        page.locator("#bank").selectOption("SILENT");
+        assertThat(page.locator("#notice")).containsText("SILENT does not answer. It may be starting");
+    }
+
+    /** The bank stays away for longer than the page waits. Settle does not guess, and the page says so. */
+    @Test
+    void aRunWithoutAnOutcomeSaysWhatSettleDoesNow() {
+        page.route("**/sim/lab/runs", route -> route.fulfill(new Route.FulfillOptions().setStatus(202).setContentType("application/json")
+                .setBody("{\"paymentId\":\"" + client.payOffUs(client.openAccount("250.00"), "SILENT", "X-1", "Bob", "40.00").get("id")
+                        + "\",\"scenario\":\"LOSE_ANSWER\",\"expectedSeconds\":1,\"givesUpAfterSeconds\":1}")));
+        page.navigate(url + "/console/lab.html");
+        button("Lose the answer").click();
+
+        assertThat(page.locator("#verdict")).hasText("Not decided yet");
+        assertThat(page.locator("#why")).containsText("so Settle keeps the money in transit and goes on asking");
+        page.locator("#to-desk").click();
+        assertThat(page.locator("#state")).hasText("Unknown");
     }
 
     /** Both sides are compared in the page: the customer's balance here, and what the bank took from its customer. */
@@ -328,7 +377,8 @@ class ConsoleBrowserTest {
         Map<?, ?> payer = http.post().uri("/sim/accounts").contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("name", hostile, "currency", "ZAR")).retrieve().body(Map.class);
         long account = ((Number) payer.get("id")).longValue();
-        http.post().uri("/sim/accounts/{id}/deposits", account).contentType(MediaType.APPLICATION_JSON)
+        http.post().uri("/sim/accounts/{id}/deposits", account).header("Idempotency-Key", java.util.UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("amount", "5.00")).retrieve().toBodilessEntity();
         String payment = (String) client.payOffUs(account, "SIMA", "B-200", hostile, "5.00").get("id");
         page.navigate(url + "/console/desk.html#payment-" + payment);
@@ -399,8 +449,12 @@ class ConsoleBrowserTest {
         page.locator("a[href='settlement.html']").click();
         assertThat(page.locator("#heading")).hasText("No difference to explain");
         page.locator("a[href='lab.html']").click();
-        assertThat(page.locator("#title")).hasText("Only an operator can run a failure");
-        assertThat(button("Lose the answer")).isDisabled();
+        page.locator("#bank").selectOption("SIMT");
+        assertThat(button("Crash the bank")).containsText("Only an operator can stop a bank");
+        assertThat(button("Crash the bank")).isDisabled();
+        button("Lose the answer").click();
+        assertThat(page.locator("#verdict")).hasText("Paid once");
+        assertThat(page.locator("#chart")).containsText("Unknown. No refund yet.");
         assertThat(page.locator("a[href='/swagger-ui.html']")).hasCount(0);
 
         button("Sign in").click();

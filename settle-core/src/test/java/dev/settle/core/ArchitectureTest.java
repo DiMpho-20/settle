@@ -74,6 +74,12 @@ class ArchitectureTest {
             .that().resideInAPackage("dev.settle.core.reconciliation..")
             .should().dependOnClassesThat().resideInAnyPackage("dev.settle.core.ledger..");
 
+    /** What only a simulator has uses the payments like any other client, and no payment depends on it. */
+    @ArchTest
+    static final ArchRule onlyTheApiUsesTheSimulation = noClasses()
+            .that().resideOutsideOfPackages("dev.settle.core.simulation..", "dev.settle.core.api..")
+            .should().dependOnClassesThat().resideInAnyPackage("dev.settle.core.simulation..");
+
     @ArchTest
     static final ArchRule switchNeverTouchesLedgerOrPayments = classes()
             .that().resideInAPackage("dev.settle.core.paymentswitch..")

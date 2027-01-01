@@ -37,16 +37,16 @@ The Blueprint sets `SETTLE_SECURITY_ENABLED=true`. With that on:
   - Scripts use HTTP Basic, for example `SETTLE_USER=… SETTLE_PASSWORD=… SETTLE_URL=https://… ./scripts/demo.sh`.
 - **Guests, if wanted.** `SETTLE_GUEST_ENABLED=true` adds "Look around as a guest" to the sign-in page. A guest can change nothing and sees no names ([ADR-0016](adr/0016-guest-access.md)). The Blueprint leaves it off.
 - **Body limit.** Both applications refuse a request body larger than 64 KB with 413, counting it if its length is not declared.
-- **Slow guessing.** After five failed logins from one address, further ones are refused for a second, then for twice as long after each failure, up to a minute. Behind Render's proxy the address comes from the `X-Forwarded-For` header (`SERVER_FORWARD_HEADERS_STRATEGY=native`). This has not been tried on Render yet.
+- **Slow guessing.** After five failed logins from one address, further ones are refused for a second, then for twice as long after each failure, up to a minute. Attempts sent at the same moment are counted when they begin, so a flood of guesses gets no more tries than single ones. Requests with the right password wait for each other for a moment. Behind Render's proxy the address comes from the `X-Forwarded-For` header (`SERVER_FORWARD_HEADERS_STRATEGY=native`). This has not been tried on Render yet.
 - **Startup checks.** Settle refuses to start if the operator password is shorter than 12 characters or the shared token is missing.
 - **Shared token, both ways.** Render generates the token once and gives it to both services through the `settle-participants` environment group.
   - The bank must send it with status reports and payments, or Settle answers 401. Without it, anyone could clear or reverse a payment, or credit an account.
   - With more than one bank, give each a secret of its own. Otherwise one could speak for another.
   - It is checked before the body is read, so a caller without it cannot make Settle hold one.
   - Settle sends it on every call to the bank, and the bank answers 401 without it. Without it, anyone could read the bank's accounts or change its failure behaviour.
-- **Least privilege.** Settle connects as `settle_app`, which cannot update or delete ledger history. Flyway creates that role on first start, using the owner credentials from the database's connection string (`neondb_owner` on Neon, which may create roles). Neon refuses a weak password for a role created this way; the one Render generates is long enough.
+- **Least privilege.** Settle connects as `settle_app`, which cannot update or delete ledger history or write a balance. Flyway creates that role on first start, using the owner credentials from the database's connection string (`neondb_owner` on Neon, which may create roles). Neon refuses a weak password for a role created this way; the one Render generates is long enough.
 - **Encrypted database connection.** The `sslmode=require` and `channel_binding=require` of Neon's connection string are passed on to the JDBC driver.
-- **Failure lab.** A running scenario changes how the bank treats *every* payment until it ends. Only the signed-in operator can start one, and leaving the page puts the bank back to normal.
+- **Failure lab.** A run is a payment of its own and leaves other payments alone. The free bank has no disk and keeps its books in memory, so "Crash the bank" is not offered there, and after a restart it answers that its statement for the time before is lost ([ADR-0021](adr/0021-a-lab-run-breaks-one-payment.md)).
 
 ## First deployment
 

@@ -54,14 +54,15 @@ class InvariantCheckCommandTest {
                 INSERT INTO account (code, name, type, currency) VALUES ('CUST-X', 'x', 'LIABILITY', 'ZAR') RETURNING id
                 """).query(Long.class).single();
         jdbc.sql("""
-                WITH p AS (
-                    INSERT INTO payment (id, state, payer_account_id, creditor_agent, creditor_account, amount, currency,
-                                         next_check_at, created_at)
-                    VALUES (:id, 'ACCEPTED', :payer, 'SIMA', 'B-1', 100, 'ZAR', now(), now() - interval '10 minutes')
-                    RETURNING id)
+                INSERT INTO payment (id, state, payer_account_id, creditor_agent, creditor_account, amount, currency, created_at)
+                VALUES (:id, 'RECEIVED', :payer, 'SIMA', 'B-1', 100, 'ZAR', now() - interval '10 minutes')
+                """).param("id", payment).param("payer", payer).update();
+        // One statement, because an accepted payment without an outbox event is refused.
+        jdbc.sql("""
+                WITH p AS (UPDATE payment SET state = 'ACCEPTED', next_check_at = now() WHERE id = :id RETURNING id)
                 INSERT INTO outbox_event (event_type, payment_id, attempt_limit, next_attempt_at, created_at)
                 SELECT 'SEND_INSTRUCTION', id, 10, now(), now() - interval '10 minutes' FROM p
-                """).param("id", payment).param("payer", payer).update();
+                """).param("id", payment).update();
         return payment;
     }
 

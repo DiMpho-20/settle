@@ -53,7 +53,7 @@ If Settle stops answering, the page keeps the last data and says how old it is. 
 
 ## Failure lab
 
-Each run is real. The page opens an account with R250.00, makes the chosen bank fail in the chosen way, pays account B-200 and draws what Settle records until the payment ends. Then it returns the bank to what it is usually like. The examples below use SIMA. SIMB takes five seconds longer to decide, and other banks are not affected by a run.
+Each run is real and is one payment of its own. Settle opens an account with R250.00, tells the chosen bank to treat this one payment badly, and pays account B-200. The page draws what Settle records until the payment ends. Other payments to the bank are not affected, so several people can use the lab at once ([ADR-0021](../adr/0021-a-lab-run-breaks-one-payment.md)). The examples below use SIMA. SIMB takes five seconds longer to decide.
 
 | Failure | What SIMA does | How it ends |
 |---|---|---|
@@ -67,6 +67,12 @@ Each run is real. The page opens an account with R250.00, makes the chosen bank 
 
 "Stop halfway" shows why the time limit covers the whole answer. SIMA holds the connection for 30 seconds, and the payment ends long before that, because Settle hangs up after `settle.switch.request-timeout` and asks what happened. `FailureScenariosTest` shows that payments to another bank clear meanwhile, and `StalledBankTest` that settlement cycles do.
 
+The bank may accept the instruction of a run for at most 20 seconds, also where ordinary payments have more time. So "Lose the instruction" and "Deliver it late" end after about half a minute in every installation.
+
+"Crash the bank" is offered only to an operator, and only if the bank keeps its books in a journal (`SIM_JOURNAL`). A bank that keeps them in memory forgets in the crash that it paid, and would then say that the payment never came. The page names the reason when a failure is not available.
+
+If a run has no outcome in the longest time it can take, because the bank stays away, the page says "Not decided yet". Settle then keeps the money in transit and goes on asking, and the desk shows how it ends.
+
 The verdict is not scripted. It compares three independent things:
 
 - how much SIMA's own books say it paid;
@@ -77,7 +83,7 @@ If they do not agree on "paid once" or "refunded once", the page says something 
 
 ## Guests
 
-If the deployment allows it, the sign-in page offers "Look around as a guest". A guest sees the desk, incoming payments and the settlement page without names, account numbers and reasons, and where an operator could act it says "Waits for an operator". The failure lab is shown but cannot be run. Settle itself refuses everything that is not on a list of readable pages ([ADR-0016](../adr/0016-guest-access.md)).
+If the deployment allows it, the sign-in page offers "Look around as a guest". A guest sees the desk, incoming payments and the settlement page without names, account numbers and reasons, and where an operator could act it says "Waits for an operator". It can run the failure lab, except for the crash, which would stop the bank for everybody. Settle itself refuses everything that is not on a list ([ADR-0016](../adr/0016-guest-access.md)).
 
 ## Endpoints added for it
 
@@ -89,6 +95,8 @@ If the deployment allows it, the sign-in page offers "Look around as a guest". A
 | `GET /ops/incoming-payments`, `GET /ops/incoming-payments/{id}` | Payments from other banks, and the history of one |
 | `GET /ops/invariants` | Runs the invariant checker now |
 | `PUT /sim/banks/{code}/scenario` | Makes a simulated bank fail in a named way; `NORMAL` stops it |
+| `GET /sim/lab?bank=…` | What can be run with a bank, and how long it takes here |
+| `POST /sim/lab/runs`, `GET /sim/lab/runs/{paymentId}/books` | Starts a run, and compares both sides' books after it |
 | `GET /sim/banks` | The banks to choose from |
 | `POST /sim/banks/{code}/payments`, `GET /sim/banks/{code}/payments/{messageId}` | Makes a bank send a payment, and asks what it knows about it |
 | `GET /sim/banks/{code}/accounts/{account}` | What the bank's own books say |
@@ -97,6 +105,6 @@ If the deployment allows it, the sign-in page offers "Look around as a guest". A
 
 - **No login by default**, like the rest of `/ops`. The [deployment](../deployment.md) switches one on.
 - The settlement page loads at most 50 cycles and 100 open differences.
-- A lab run changes how the chosen bank treats **every** payment until it ends, so two people should not run it at once. Another payment to B-200 during a run can produce a false alarm.
+- "Crash the bank" stops the bank for everyone until it is back.
 - `GET /ops/invariants` reads every table. That is fine for a simulator's data and would not be for a large database.
 - A status report delivered twice is stored once, so the history cannot show the second copy.

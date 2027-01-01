@@ -98,7 +98,7 @@ Columns and constraints are in the migrations, in `settle-core/src/main/resource
 | **L2** single currency | `BEFORE INSERT` trigger on `posting` rejects a posting whose account currency differs from the entry currency | `V3__ledger_integrity.sql` |
 | **L3** append only | (1) `settle_app` has only `SELECT, INSERT` on `journal_entry` and `posting`; (2) `BEFORE UPDATE OR DELETE` row triggers and a `BEFORE TRUNCATE` trigger raise errors even for the owner; (3) a `BEFORE INSERT` trigger on `posting` refuses a posting outside the transaction that created its entry | `V4__append_only.sql`, `V15__closed_entries_and_one_outcome.sql`, `V16__restored_entries_stay_closed.sql` |
 | **P1** cleared or reversed, never both | Partial unique index on `reference` over the two entry types. It also holds between simultaneous transactions: the second waits, then fails | `V15__closed_entries_and_one_outcome.sql` |
-| **L4** cached balance = sum of postings | A trigger creates each account's balance row on insert; the ledger API locks the balance rows, inserts postings and updates balances in one transaction; the invariant checker verifies | `V5__account_balance_row.sql`, application, checker |
+| **L4** cached balance = sum of postings | A trigger creates each account's balance row on insert, and another adds each posting to it. `settle_app` cannot write balances; the invariant checker verifies | `V5__account_balance_row.sql`, `V24__balances_and_first_states_protected.sql`, checker |
 | **L5** conservation per currency | Follows from L1; checked independently by the invariant checker | Checker |
 
 ### Why constraint triggers, not a `CHECK`
@@ -113,9 +113,11 @@ Transaction numbers belong to one PostgreSQL cluster. After a dump is restored i
 
 If a database already holds a payment that was both cleared and reversed, V15 stops and names it. It changes nothing, because only a person can say which entry was wrong.
 
-### Why the application maintains balances, not a trigger
+### How balances are kept
 
-A trigger could add each posting to `account_balance` automatically, which guarantees L4 by construction. It would also take row locks implicitly, in posting-insertion order, which is exactly what Phase 2 needs to control (lock ordering to avoid deadlocks, overdraft checks under lock). So the ledger API locks balance rows explicitly with `SELECT … FOR UPDATE` in ascending account id order, and the invariant checker proves L4 after every test.
+A trigger adds each posting to its account's `account_balance` (V24), so a balance cannot differ from its postings. The application's role has no right to write a balance, and a change that does not come from a posting is refused for the owner as well.
+
+A trigger alone would take row locks in the order of the postings, and transfers in opposite directions would deadlock. The ledger API therefore still locks the balance rows first with `SELECT … FOR UPDATE`, in ascending account id order, and checks the floors under those locks. See [ADR-0020](../adr/0020-the-database-keeps-the-cached-balances.md).
 
 ## Invariant checker
 
@@ -136,6 +138,5 @@ An integration-test extension runs it after every test. It caught a real gap whi
 1. Validate the request in memory: ≥ 2 postings, no zero amounts, sum is zero.
 2. `SELECT … FROM account_balance JOIN account … WHERE account_id IN (…) ORDER BY account_id FOR UPDATE`.
 3. Check every account exists and has the entry's currency (the database re-checks).
-4. Insert the journal entry, then its postings.
-5. Update each account's balance and version.
-6. Commit; deferred triggers verify L1.
+4. Insert the journal entry, then its postings. The database adds each one to its account's balance.
+5. Commit; deferred triggers verify L1.
