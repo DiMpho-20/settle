@@ -93,3 +93,4 @@ nav:
       - "0017 Banks are configuration, and one bank's trouble stays its own": adr/0017-several-banks-by-configuration.md
       - "0018 An incoming payment is decided at once, and expiry makes silence safe": adr/0018-incoming-payments-decided-at-once.md
       - "0019 The homepage is public, and its animation never touches the payment system": adr/0019-public-homepage.md
+      - "0031 Customers have accounts of their own, and their personal data stays out of the ledger": adr/0031-customer-accounts.md
