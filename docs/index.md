@@ -30,8 +30,8 @@ The pages are grouped by subject, one folder per group.
 | **[Testing](testing/strategy.md)** | [Strategy](testing/strategy.md): test layers, failure scenarios and the invariant-to-test mapping; [Quickstart](testing/quickstart.md): what to do when adding a feature; [Known gaps](testing/known-gaps.md); [Dependency security](testing/dependency-security.md) |
 | **[Project](project/overview.md)** | [Overview](project/overview.md): problem, objectives and scope; [Methodology](project/methodology.md): how the work is planned, reviewed and recorded; [User stories](project/user-stories.md): with acceptance tests; [Third-party code](project/third-party.md): what is used and why |
 | **[Design](design/roadmap.md)** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Incoming payments](design/incoming-payments.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Customer accounts](design/customer-accounts.md); [Chaos testing](design/chaos-testing.md); [Settlement and reconciliation](design/settlement.md); [Observability](design/observability.md); [Load testing](design/load-testing.md); [Limits explained](design/limits-explained.md) |
-| **[Operations](operations/backup-and-restore.md)** | [Backup and restore](operations/backup-and-restore.md), [several instances](operations/several-instances.md) |
-| **[Implementation](implementation/IMPLEMENTATION_STATUS.md)** | [Status](implementation/IMPLEMENTATION_STATUS.md), [Milestones](implementation/MILESTONES.md), [Audit](implementation/AUDIT.md) |
+| **[Operations](operations/backup-and-restore.md)** | [Backup and restore](operations/backup-and-restore.md), [several instances](operations/several-instances.md), [access and limits](operations/access.md), [repository settings](operations/repository-settings.md) |
+| **[Implementation](implementation/IMPLEMENTATION_STATUS.md)** | [Status](implementation/IMPLEMENTATION_STATUS.md), [Milestones](implementation/MILESTONES.md), [Audit](implementation/AUDIT.md), [Remediation](implementation/AUDIT_REMEDIATION.md), [Handover](implementation/HANDOVER.md) |
 | **[Decisions](adr/README.md)** | [Architecture decision records](adr/README.md): each decision, its alternatives and its cost |
 
 ## Technical Stack Overview
@@ -170,6 +170,16 @@ Sprint 13 turns one bank into several, and lets them pay Settle's customers ([PR
 - **Incoming payments:** [credited once](design/incoming-payments.md), however often the message arrives, with the same answer every time.
 - **Netting:** settlement moves only the difference, and statements are compared in both directions.
 - **A flood of requests** no longer ends the process, a weakness that the new chaos runs found.
+
+## Sprint 14 Summary
+
+Sprint 14 closes the findings of the [second audit](implementation/AUDIT_REMEDIATION.md) and adds what was still missing.
+
+- **Payments and accounts in the console:** every payment can be found and made there, and each account has a statement.
+- **Returns:** an operator can [send an incoming payment back](design/incoming-payments.md#sending-one-back), once.
+- **A central bank that can say no:** a cycle is [settled only when it confirms](design/settlement.md#when-the-central-bank-does-not-confirm).
+- **Guests can try it:** with [demo accounts of their own](operations/access.md), and limits that keep one visitor from using up the site.
+- **Balances kept by the database,** and a clock that all instances share.
 
 ## Where to Read On
 

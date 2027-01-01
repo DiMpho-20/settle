@@ -87,7 +87,7 @@ final class GuestView {
 
     private static PaymentSummary of(PaymentSummary p) {
         return new PaymentSummary(p.id(), p.state(), CUSTOMER, p.payeeBank() == null ? CUSTOMER : "a customer of " + p.payeeBank(),
-                p.payeeBank(), p.amount(), p.currency(), p.rejectionReason(), p.createdAt());
+                p.payeeBank(), p.amount(), p.currency(), p.rejectionReason(), p.createdAt(), p.changedAt());
     }
 
     private static PaymentEvent of(PaymentEvent e) {

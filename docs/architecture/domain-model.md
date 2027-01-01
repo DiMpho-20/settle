@@ -81,7 +81,7 @@ Rules:
 - Only the transitions shown are legal. Everything else is rejected and logged.
 - `REJECTED`, `REVERSED`, `COMPLETED` and `SETTLED` are terminal.
 - `UNKNOWN` is resolved only by **evidence** (a status report or an enquiry answer). "Not received" counts as a rejection only if asked after the instruction expired, from a bank that never showed it had it ([ADR-0009](../adr/0009-refund-only-on-evidence.md)). Once the instruction can no longer arrive, an operator may also decide, with their name and reason recorded ([design](../design/outbox.md#what-operators-can-do)).
-- Refunds or recalls *after* `CLEARED` are new payments in the opposite direction, linked to the original, not edits to it (later extension).
+- Money that goes back *after* a payment is final is a new payment in the opposite direction, linked to the original, never an edit to it. Settle can [return an incoming payment](../design/incoming-payments.md#sending-one-back) like that.
 
 An [incoming payment](../design/incoming-payments.md#lifecycle) has a life of its own and a much shorter one: it is `CREDITED` or `REJECTED` in the transaction that receives it, and `CREDITED` becomes `SETTLED`. There is no unknown state on this side, because Settle is the one that decides.
 

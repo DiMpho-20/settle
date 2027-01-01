@@ -46,11 +46,14 @@ nav:
   - Deployment: deployment.md
   - Backup and Restore: operations/backup-and-restore.md
   - Several Instances: operations/several-instances.md
+  - Access and Limits: operations/access.md
+  - Repository Settings: operations/repository-settings.md
   - Implementation:
       - Status: implementation/IMPLEMENTATION_STATUS.md
       - Milestones: implementation/MILESTONES.md
       - Audit: implementation/AUDIT.md
       - Audit Remediation: implementation/AUDIT_REMEDIATION.md
+      - Handover: implementation/HANDOVER.md
   - Reference:
       - Project Overview: project/overview.md
       - Domain Model: architecture/domain-model.md
@@ -97,4 +100,8 @@ nav:
       - "0019 The homepage is public, and its animation never touches the payment system": adr/0019-public-homepage.md
       - "0020 The database keeps the cached balances": adr/0020-the-database-keeps-the-cached-balances.md
       - "0021 A lab run breaks one payment, not a bank": adr/0021-a-lab-run-breaks-one-payment.md
+      - "0022 A return is a payment": adr/0022-a-return-is-a-payment.md
+      - "0023 A cycle is settled when the central bank says so": adr/0023-settled-when-the-central-bank-says-so.md
+      - "0024 The database tells the time": adr/0024-the-database-tells-the-time.md
+      - "0025 Guests may use money of their own": adr/0025-guests-may-use-money-of-their-own.md
       - "0031 Customers have accounts of their own, and their personal data stays out of the ledger": adr/0031-customer-accounts.md

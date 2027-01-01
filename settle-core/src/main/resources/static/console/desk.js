@@ -87,7 +87,7 @@ function renderLists() {
   $('statements').replaceChildren(...statements.map(statementRow));
   $('moving-section').hidden = moving.length === 0;
   fill($('moving'), moving.map(row));
-  fill($('finished'), desk.finished.map(payment => paymentRow(payment, selected?.key === payment.id, () => select(payment.id, payment.id))));
+  fill($('finished'), desk.finished.map(payment => paymentRow(payment, selected?.key === payment.id, () => select(payment.id, payment.id), payment.changedAt)));
   $('nothing-finished').hidden = desk.finished.length > 0;
   $('finished').parentElement.hidden = desk.finished.length === 0;
 }

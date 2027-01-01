@@ -1,6 +1,6 @@
 # Operator console
 
-Four pages: the operator desk, incoming payments, settlement and the failure lab. `http://localhost:8080/console/desk.html` opens the desk. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
+Six pages: the operator desk, payments, accounts, incoming payments, settlement and the failure lab. On a phone the menu is a bar above the page, and choosing a row opens it in place of the list. `http://localhost:8080/console/desk.html` opens the desk. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
 
 ## Homepage
 
@@ -36,11 +36,23 @@ Below them, "Bank statements Settle cannot use" lists refused statements with th
 
 Every action needs a name and a reason. With a login, the name is the one that signed in and cannot be changed. The rules are Settle's, described in [outbox.md](outbox.md#what-operators-can-do); the page only shows them.
 
+## Payments
+
+![The list of payments with its filters, and one payment with its history](images/console-payments.png)
+
+All payments, page by page, by state, bank, time, account or reference. The filters are in the address, so a view can be passed on. Choosing a payment shows the same history as on the desk.
+
+"Make a payment" opens a form: choose the payer and the payee, or a bank and an account there, enter the amount and confirm. The form then shows what happens until the outcome is final. Each form has one idempotency key until its payment has an answer, so pressing twice, or again after a lost answer, pays once.
+
+## Accounts
+
+Finds customers' accounts by name or number. An account shows its balance and a statement: every movement with the balance after it, what it was, the other side and a link to the payment. New accounts and synthetic money are made here too.
+
 ## Incoming
 
 Payments that other banks sent to Settle's customers, newest first: credited, turned away or settled. Choosing one shows what happened to it, what the bank wrote and the ledger entry that credited it. The search finds a payment by the bank's message id or reference, which is what a bank names when it asks.
 
-With the simulation on, "Let a bank send one" makes a simulated bank send real messages that go wrong in one of six ways, and compares its answer with the customer's balance ([the six](incoming-payments.md#trying-it)). There is nothing to decide here: Settle decides each payment when it arrives.
+With the simulation on, "Let a bank send one" makes a simulated bank send real messages that go wrong in one of six ways, and compares its answer with the customer's balance ([the six](incoming-payments.md#trying-it)). Settle decides each payment when it arrives. What an operator can do is [send one back](incoming-payments.md#sending-one-back).
 
 ## Settlement
 
@@ -51,8 +63,8 @@ Lists settlement cycles, newest first. Settlement and reconciliation share this 
 | Shown as | When |
 |---|---|
 | Open | The cut-off has not passed. The amount is what has cleared so far |
-| Waiting | Settled, but a bank that was paid has sent no statement yet |
-| Refused | A bank's statement cannot be used. Settle keeps asking ([why](settlement.md#refused-statements)) |
+| Waiting | Closed, but the central bank has not answered yet. Or settled, but a bank that was paid has sent no statement yet |
+| Refused | The central bank refused to move the money. Or a bank's statement cannot be used. Settle keeps asking ([why](settlement.md#refused-statements)) |
 | Difference | Something needs a person |
 | Explained | There were differences, and each has been closed |
 | Matched | Everything agrees |
@@ -89,13 +101,13 @@ The verdict is not scripted. It compares three independent things:
 
 - how much SIMA's own books say it paid;
 - how much the payer has left;
-- the invariant checker, run on the whole database.
+- the invariant checker, run on this payment.
 
 If they do not agree on "paid once" or "refunded once", the page says something is wrong.
 
 ## Guests
 
-If the deployment allows it, the sign-in page offers "Look around as a guest". A guest sees the desk, incoming payments and the settlement page without names, account numbers and reasons, and where an operator could act it says "Waits for an operator". It can run the failure lab, except for the crash, which would stop the bank for everybody. Settle itself refuses everything that is not on a list ([ADR-0016](../adr/0016-guest-access.md)).
+If the deployment allows it, the sign-in page offers "Look around as a guest". A guest sees the pages without names, account numbers and reasons, and where an operator could act it says "Waits for an operator". It can open demo accounts, pay from them and run the failure lab, except for the crash, which would stop the bank for everybody. Settle itself refuses everything else ([who may do what](../operations/access.md)).
 
 ## Endpoints added for it
 
@@ -105,6 +117,9 @@ If the deployment allows it, the sign-in page offers "Look around as a guest". A
 | `GET /ops/payments/{id}/history` | States, deliveries, enquiries, reports and operator actions, in order, with the ledger entries and the settlement cycle |
 | `GET /ops/ledger-entries/{id}` | One ledger entry with its accounts |
 | `GET /ops/incoming-payments`, `GET /ops/incoming-payments/{id}` | Payments from other banks, and the history of one |
+| `GET /payments`, `GET /accounts`, `GET /accounts/{id}/statement` | Lists, page by page |
+| `POST /ops/incoming-payments/{id}/return` | Sends an incoming payment back |
+| `GET /sim/central-bank`, `PUT /sim/central-bank/behaviour` | How the central bank behaves |
 | `GET /ops/invariants` | Runs the invariant checker now |
 | `PUT /sim/banks/{code}/scenario` | Makes a simulated bank fail in a named way; `NORMAL` stops it |
 | `GET /sim/lab?bank=…` | What can be run with a bank, and how long it takes here |
@@ -113,10 +128,24 @@ If the deployment allows it, the sign-in page offers "Look around as a guest". A
 | `POST /sim/banks/{code}/payments`, `GET /sim/banks/{code}/payments/{messageId}` | Makes a bank send a payment, and asks what it knows about it |
 | `GET /sim/banks/{code}/accounts/{account}` | What the bank's own books say |
 
+## Speed and layout
+
+Measured with Lighthouse on its simulated phone, against a local copy, before and after Sprint 14. Layout shift should stay below 0.1.
+
+| Page | Performance | Layout shift before | After |
+|---|---|---|---|
+| Desk | 78, now 100 | 0.58 | 0 |
+| Incoming | 78, now 100 | 0.57 | 0 |
+| Settlement | 99, now 100 | 0.07 | 0 |
+| Failure lab | 88, now 100 | 0.24 | 0 |
+| Payments, Accounts | new, 100 | | 0 |
+
+Accessibility is at 100 on all of them. The pages used to draw their frame first and move it when data arrived. Now each page keeps the room for what it loads, and the font is requested with the page.
+
 ## Limits
 
 - **No login by default**, like the rest of `/ops`. The [deployment](../deployment.md) switches one on.
 - The settlement page loads at most 50 cycles and 100 open differences.
 - "Crash the bank" stops the bank for everyone until it is back.
-- `GET /ops/invariants` reads every table. That is fine for a simulator's data and would not be for a large database.
+- `GET /ops/invariants` reads every table. With 60,000 payments it took a third of a second on the test machine. The failure lab checks only its own payment, which took 16 ms there and does not grow with the rest.
 - A status report delivered twice is stored once, so the history cannot show the second copy.

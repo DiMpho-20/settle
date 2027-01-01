@@ -24,7 +24,8 @@ Wait for `Started SettleApplication` in the log.
 | 5 | Run the command below, then open [Settlement](http://localhost:8080/console/settlement.html) | One entry settles the difference between what went each way. The bank's statement is compared line by line |
 | 6 | Choose the cycle marked **Difference** | Both records side by side. Reconciliation reports the difference and does not correct the ledger, because it cannot know who is right |
 | 7 | Enter a name and a reason, and close it | The decision is stored with the person's name. No money moved |
-| 8 | Open `FailureScenariosTest` or the [chaos results](design/chaos-testing.md#results) | The same failures run on every push, and at random while both programs are killed |
+| 8 | On the same page choose **Refuse** under "Make the central bank fail", run `./scripts/demo.sh` and wait for the cut-off | The central bank turns the request down. The cycle stays closed, the banks stay owed, and Settle asks again until it is confirmed |
+| 9 | Open `FailureScenariosTest` or the [chaos results](design/chaos-testing.md#results) | The same failures run on every push, and at random while both programs are killed |
 
 For step 5, this makes the bank's next statements wrong by one cent, makes a payment, and puts the bank right again after its cycle was compared:
 

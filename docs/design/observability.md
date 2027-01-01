@@ -83,6 +83,8 @@ Traces are sent only if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `SETTLE_TRACE_SAMP
 | `settle_status_reports_unreviewed_conflicts` | Contradictory reports nobody has looked at |
 | `settle_reconciliation_open_exceptions` | Differences with a bank's statement nobody has resolved |
 | `settle_reconciliation_refused_statements` | Statements Settle could not use, with no usable one since |
+| `settle_settlement_unconfirmed_cycles` | Closed cycles that the central bank has not confirmed |
+| `settle_http_requests_refused_total` | Requests above the [limits for an address](../operations/access.md#limits-for-each-address) |
 | `settle_payment_transitions_total{from,to}` | Every change of state |
 | `settle_payment_outcome_seconds{outcome}` | Time from submission to `CLEARED` or `REVERSED` |
 | `settle_payment_submit_seconds{type}` | Time to accept a payment, on-us and off-us |
@@ -95,7 +97,7 @@ Traces are sent only if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `SETTLE_TRACE_SAMP
 
 Spring adds its own, such as `http_server_requests_seconds` and `hikaricp_connections_pending`.
 
-What deserves an alert, in this order: `settle_status_reports_unreviewed_conflicts > 0`, `settle_outbox_dead_letters > 0`, and `settle_payments_in_flight_oldest_seconds` or `settle_outbox_lag_seconds` growing for minutes. The first two always need a person. So does `settle_reconciliation_refused_statements > 0` that lasts longer than a few minutes: that bank is not being reconciled. `settle_job_running_seconds > 30` means that a job hangs or is catching up. No alerts are configured.
+What deserves an alert, in this order: `settle_status_reports_unreviewed_conflicts > 0`, `settle_outbox_dead_letters > 0`, and `settle_payments_in_flight_oldest_seconds` or `settle_outbox_lag_seconds` growing for minutes. The first two always need a person. So does `settle_reconciliation_refused_statements > 0` that lasts longer than a few minutes: that bank is not being reconciled. The same holds for `settle_settlement_unconfirmed_cycles > 0`: the banks have not been paid. `settle_job_running_seconds > 30` means that a job hangs or is catching up. No alerts are configured.
 
 ## Background jobs
 

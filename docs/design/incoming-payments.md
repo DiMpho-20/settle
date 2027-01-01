@@ -92,6 +92,23 @@ Once the message has expired, sending it again cannot help. The bank waits for t
 
 The simulated bank follows these rules. With a journal it also survives its own crash: it reads which payments have no answer and goes on with the same messages. If its books and Settle's still differ, for whatever reason, [reconciliation](settlement.md#matching) finds it.
 
+## Sending one back
+
+If a bank paid the wrong customer, an operator can send the money back ([ADR-0022](../adr/0022-a-return-is-a-payment.md)). The page for incoming payments offers it for a credited or settled payment, and asks for a reason.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: the money has left the customer
+    [*] --> FAILED: the customer no longer has it
+    PENDING --> RETURNED: the other bank confirms
+    PENDING --> FAILED: the other bank refuses, or never received it
+    FAILED --> [*]: it can be tried again
+```
+
+The return is an ordinary [payment to another bank](off-us-payments.md), to the account the money came from and for the whole amount. So everything about a missing answer holds for it too: it is asked about, never guessed, and the customer gets the money again only on evidence.
+
+Two operators who press the button together make one return. The second one is told that it is being returned already, and the database would refuse it as well.
+
 ## What protects the money
 
 | Danger | Protection |
@@ -99,6 +116,7 @@ The simulated bank follows these rules. With a journal it also survives its own 
 | A payment credited twice | Lock on the message id, unique index on bank and message id, and one on bank and reference for credited payments |
 | A credit without a payment, or the other way round | One transaction. The checks I1 and I2 compare them |
 | A bank that speaks for another | Its own secret ([ADR-0017](../adr/0017-several-banks-by-configuration.md)). The sender named in the message has to be the caller |
+| A payment returned twice, or to somebody else | Lock on the incoming payment, and a trigger that compares the return with it (I4) |
 | A payment changed later | Trigger: a credited payment can become settled, and nothing else changes |
 | A flood of messages | Limits on body size, connections, and work on money in transit at the same time ([limits](limits-explained.md#many-requests-at-once)) |
 
@@ -133,6 +151,6 @@ Send it twice: the answers are equal and the money arrives once. The simulated b
 ## Limits
 
 - **Settle credits before it is paid.** The bank's money comes at the cut-off. Nothing limits how much a bank can owe until then.
-- **A credited payment cannot be returned or recalled.**
+- **A bank cannot ask for its money back.** A recall would need a message of its own and the customer's consent. An operator can return a payment, whole and not in part.
 - **No screening.** A real bank checks names against sanction lists and looks for fraud before it credits.
 - **An instruction without an expiry is accepted.** Its sender can never take "never received" as final.

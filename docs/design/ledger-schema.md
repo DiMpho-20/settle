@@ -86,6 +86,10 @@ Overdraft floors (L6) are on `account_balance` (`holder_floor`, `normal_sign`, V
 | `outbox_event`, `operator_action` | What has to be sent, and what operators did about it | V11 |
 | `settlement_cycle`, `settlement_position` | Cycles and what each bank receives | V12 |
 | `participant_statement`, `statement_line`, `reconciliation_item`, `reconciliation_resolution` | Statements, their lines, what each was matched with, and how a difference was closed | V12 |
+| `incoming_payment`, `incoming_payment_event` | Payments from other banks, and the history of each | V23 |
+| `incoming_payment_return` | Which payment sends an incoming one back, who asked for it and why | V34 |
+| `settlement_instruction` | The request to the central bank for each closed cycle | V35 |
+| `central_bank_settlement`, `central_bank_position`, `central_bank_behaviour` | The simulated central bank's own books. Settle only compares them | V35 |
 | `refused_statement` | Statements that could not be used | V18 |
 | `customer` | People who signed up: name, email, password hash and the code of their account | V30 |
 
@@ -99,7 +103,7 @@ Columns and constraints are in the migrations, in `settle-core/src/main/resource
 | **L2** single currency | `BEFORE INSERT` trigger on `posting` rejects a posting whose account currency differs from the entry currency | `V3__ledger_integrity.sql` |
 | **L3** append only | (1) `settle_app` has only `SELECT, INSERT` on `journal_entry` and `posting`; (2) `BEFORE UPDATE OR DELETE` row triggers and a `BEFORE TRUNCATE` trigger raise errors even for the owner; (3) a `BEFORE INSERT` trigger on `posting` refuses a posting outside the transaction that created its entry | `V4__append_only.sql`, `V15__closed_entries_and_one_outcome.sql`, `V16__restored_entries_stay_closed.sql` |
 | **P1** cleared or reversed, never both | Partial unique index on `reference` over the two entry types. It also holds between simultaneous transactions: the second waits, then fails | `V15__closed_entries_and_one_outcome.sql` |
-| **L4** cached balance = sum of postings | A trigger creates each account's balance row on insert, and another adds each posting to it. `settle_app` cannot write balances; the invariant checker verifies | `V5__account_balance_row.sql`, `V24__balances_and_first_states_protected.sql`, checker |
+| **L4** cached balance = sum of postings | A trigger creates each account's balance row on insert, and another adds each posting to it. `settle_app` cannot write balances; the invariant checker verifies | `V5__account_balance_row.sql`, `V31__balances_and_first_states_protected.sql`, checker |
 | **L5** conservation per currency | Follows from L1; checked independently by the invariant checker | Checker |
 
 ### Why constraint triggers, not a `CHECK`

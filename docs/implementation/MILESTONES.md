@@ -134,3 +134,5 @@ What the [audit of 1 January 2027](AUDIT_REMEDIATION.md) found, and the function
 | 6. Settlement | A-16, A-17, simulated central bank, restore | A settlement instruction can be confirmed, refused or lost, and the books follow |
 | 7. Quality and documents | A-13, A-20, A-21, A-22 | Checks run in CI, and the documents match the code |
 | 8. Verification | Everything | The whole suite, browser tests, chaos runs, safeguards and measurements pass |
+
+All milestones are complete. What could not be done from the repository is in [Implementation status](IMPLEMENTATION_STATUS.md#what-is-left), and where to go on is in [Handover](HANDOVER.md).

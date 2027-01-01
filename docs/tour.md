@@ -55,7 +55,7 @@ A second one appeared when the chaos runs began to send payments in both directi
 
 ## How it is tested
 
-- Rules are written down first, as [22 invariants](architecture/invariants.md). A checker runs them after every integration test, after every chaos run and on demand.
+- Rules are written down first, as [24 invariants](architecture/invariants.md). A checker runs them after every integration test, after every chaos run and on demand.
 - Tests use a real PostgreSQL. Where it matters, they start both applications and compare both banks' books.
 - Random tests print their seed, so a failure can be repeated.
 
@@ -71,6 +71,7 @@ The [testing strategy](testing/strategy.md) maps every rule to its tests.
 | Sending after a crash | `outbox/Outbox.java`, `payments/InstructionRelay.java` |
 | Deciding an incoming payment | `incoming/ReceiveInstruction.java` |
 | How a bank should send | `PaymentSender.java` in the simulator |
+| Settling with the central bank | `settlement/Settlement.java` |
 | Matching a statement | `reconciliation/StatementMatcher.java` |
 | Every way a bank can fail | `FailureScenariosTest.java` |
 

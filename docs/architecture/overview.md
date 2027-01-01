@@ -64,8 +64,9 @@ Docker Compose runs two banks. The switch routes by bank code, so further ones a
 | **Incoming** | Receives payments from other banks: decides each once, credits the customer and stores the answer in one transaction ([design](../design/incoming-payments.md)) | Send anything. The sending bank asks |
 | **Ledger** | Owns accounts, journal entries and postings; enforces balance, currency and overdraft rules; exposes balances | Know what a "payment" is (it records entries with a reference) |
 | **Switch** | Chooses the destination participant, builds instructions, sends them, handles enquiries and maps participant responses | Write ledger entries |
-| **Settlement** | Decides which cycle a payment clears in, settles a cycle after its cut-off: net positions per participant, one settlement entry, payments to `SETTLED` ([design](../design/settlement.md)) | Change what a payment did |
+| **Settlement** | Decides which cycle a payment clears in, closes a cycle after its cut-off, asks the central bank to move the net positions, and after its confirmation posts one entry and moves the payments to `SETTLED` ([design](../design/settlement.md)) | Change what a payment did |
 | **Reconciliation** | Matches participant statements against Settle's records, explains each match, queues exceptions ([design](../design/settlement.md#matching)) | Auto-correct the ledger (corrections are explicit, audited entries) |
+| **Central bank** (simulated) | Carries out each settlement request once and confirms it, in tables and transactions of its own ([ADR-0023](../adr/0023-settled-when-the-central-bank-says-so.md)) | Know anything of Settle's payments |
 | **Workers** | Background loops that claim work from PostgreSQL (`FOR UPDATE SKIP LOCKED`): outbox relay, timeout and enquiry sweeper, settlement scheduler | Hold state in memory that is not also in the database |
 | **Invariant checker** | Runs the SQL checks in [the invariants specification](invariants.md) against any database, live or after tests | Modify data |
 | **Console** | Read-only views for the [operator console](../design/operator-console.md), whose pages Settle serves itself | Change anything, or decide what is safe |
@@ -185,7 +186,7 @@ What keeps two instances from doing the same thing twice, kind of work by kind o
 |---|---|---|
 | Operator | Password, then a session or HTTP Basic | Everything |
 | Customer | Email and password | See and use their own account under `/me` ([ADR-0031](../adr/0031-customer-accounts.md)) |
-| Guest, if allowed | Nothing. It gets a session of its own | Read the console's pages, without names ([ADR-0016](../adr/0016-guest-access.md)) |
+| Guest, if allowed | Nothing. It gets a session of its own | Read the console's pages, without names, and use demo accounts of their own ([who may do what](../operations/access.md)) |
 | Bank | Its own token, or a shared one | Send payments and status reports in its own name, and ask about its payments |
 | Anybody | Nothing | The health check and the sign-in page |
 

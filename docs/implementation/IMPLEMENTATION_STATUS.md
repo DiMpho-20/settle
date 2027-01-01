@@ -82,15 +82,29 @@ The remediation of the [audit of 1 January 2027](AUDIT_REMEDIATION.md), mileston
 |---|---|---|
 | 1. Money | Deposits only to customers and once per key; balances kept by the database (V31, [ADR-0020](../adr/0020-the-database-keeps-the-cached-balances.md)); login attempts counted when they begin | `DepositApiTest`, `BalanceProtectionTest`, `LoginThrottleTest`, `OperatorLoginTest` |
 | 2. Failure lab | One broken payment per run with a lifetime of its own (V32, [ADR-0021](../adr/0021-a-lab-run-breaks-one-payment.md)); failures that a bank cannot show are explained; guests may run it | `FailureLabTest`, `SimulatedBankHttpTest`, `ConsoleBrowserTest` |
+| 3. Access | Guests with demo accounts of their own ([ADR-0025](../adr/0025-guests-may-use-money-of-their-own.md)), limits for each address, files kept by the browser | `GuestAccessTest`, `RequestLimitTest`, `RequestLimiterTest`, `OperatorLoginTest` |
+| 4. Payments and accounts | Lists, statements (V33), the payment form, returns (V34, [ADR-0022](../adr/0022-a-return-is-a-payment.md)) | `PaymentBrowsingTest`, `BrowsingLargeDataTest`, `ReturnIncomingTest`, `ConsoleBrowserTest` |
+| 5. Console | Pages for payments and accounts, phone layout, no layout shift | `ConsoleBrowserTest` |
+| 6. Settlement | Simulated central bank (V35, [ADR-0023](../adr/0023-settled-when-the-central-bank-says-so.md)), the database's clock ([ADR-0024](../adr/0024-the-database-tells-the-time.md)), a cheaper check in the lab, upgrade of restored backups | `CentralBankTest`, `DatabaseClockTest`, `InvariantCheckerTest`, `BackupAndRestoreTest` |
+| 7. Quality and documents | Checkstyle, SpotBugs and ESLint in CI, a described API, this documentation | `PaymentApiTest`, CI |
 
 **Found on the way:**
 
 - The link from the lab to the desk opened the payment without its conflict, so there was nothing to review. The desk now shows what is open about a payment that is opened by its id.
+- A bank that answered with the JSON value `null` caused an error in the background job that read it. It now counts as an answer that cannot be used (`UnknownOutcomeTest`, `ReconciliationTest`).
+- The password asked for when a customer deletes their account could be guessed faster than the one at the login. Both now count attempts when they begin (`SignUpLimitsTest`).
+- A test of returns read what Settle sends to the bank before it was written, and failed when other tests ran first. It now waits for it.
+
+**Results (1 January 2027):** @RESULTS@
+
+**Not checked:** the deployment itself. Nothing of this sprint runs online before it is merged, and whether Render passes visitors' addresses on as its documentation says can be seen only there.
+
+**Open risks:** limits are kept in memory, so many addresses together can still be too much for a free server. A bank owes until the cut-off without a limit. The simulated central bank shares Settle's database and its backups. The rest is in [Known gaps](../testing/known-gaps.md).
 
 ## What is left
 
 | | |
 |---|---|
-| **Required** | Nothing for a demonstration. Before going online, repeat the rehearsal of the deployment with the current version |
-| **Recommended** | Roles for operators; a message to return a payment; a limit on what a bank may owe; a metric for the last successful run of each job |
+| **Required** | Protect `main` and name the website on GitHub, which only the owner can do ([steps](../operations/repository-settings.md)). After the merge, check that Render took the new variables of the Blueprint |
+| **Recommended** | Several operators with roles, and a second approval once they exist; a limit on what a bank may owe; a metric for the last successful run of each job |
 | **Optional** | Splitting the in-transit account, encrypted and scheduled backups, upgrades without a stop, conversion between currencies |

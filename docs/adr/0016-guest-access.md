@@ -1,6 +1,6 @@
 # ADR-0016: Guests see the console without names and can change nothing
 
-- **Status:** Accepted. [ADR-0021](0021-a-lab-run-breaks-one-payment.md) changes one point: guests may run the failure lab
+- **Status:** Accepted, and changed in two points: guests may run the failure lab ([ADR-0021](0021-a-lab-run-breaks-one-payment.md)), and they may use demo accounts of their own ([ADR-0025](0025-guests-may-use-money-of-their-own.md)). What it says about reading, names and sessions still holds
 - **Date:** 2026-12-31
 - **Implementation:** complete and covered by tests, see [Verification](#verification)
 
@@ -32,7 +32,7 @@ Settle can run online, behind the operator's login. Showing it to somebody then 
 - What a guest sees are real records of this Settle. The masking matters even though all customers are synthetic, because the design should hold if they were not.
 - Payment ids are shown. They are random, and with one a guest can read only the same masked history.
 - A page that stays open keeps the session alive, since it asks for news every two seconds.
-- A guest's reading costs the same as an operator's. There is no limit on how fast one session may ask, so a deployment on the internet still needs the limits of its host.
+- A guest's reading costs the same as an operator's. Since ADR-0025 there is a limit for each address.
 
 ## Verification
 

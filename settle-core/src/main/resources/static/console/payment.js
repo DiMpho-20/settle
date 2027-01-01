@@ -55,8 +55,8 @@ export function step(tone, title, text, time) {
   return li;
 }
 
-/** A payment as a row of a table with the columns made, payment, state, why or reference, and amount. */
-export function paymentRow(payment, chosen, choose) {
+/** A payment as a row of a table with the columns made (or another time), payment, state, why or reference, and amount. */
+export function paymentRow(payment, chosen, choose, at = payment.createdAt) {
   const row = el('tr');
   row.setAttribute('role', 'row');
   const name = el('button', 'link', `${payment.payer} to ${payment.payee}`);
@@ -64,7 +64,7 @@ export function paymentRow(payment, chosen, choose) {
   name.dataset.key = payment.id;
   name.setAttribute('aria-pressed', chosen);
   name.onclick = choose;
-  const cells = [['when muted', when(payment.createdAt)], ['name', name], ['state', pill(el('span'), payment.state)],
+  const cells = [['when muted', when(at)], ['name', name], ['state', pill(el('span'), payment.state)],
     ['more muted', REASONS[payment.rejectionReason] ?? payment.rejectionReason ?? payment.reference], ['amount', money(payment.amount, payment.currency)]];
   cells.forEach(([kind, content]) => {
     const cell = el('td', kind);

@@ -4,6 +4,8 @@
 
 Messages between banks are delivered *at least* once. Each side recognises a repeated one, so its effect on the books happens once.
 
+**[Open the live demo](https://dm20-settle.onrender.com)** and choose **Log in**, then **Look around as a guest**. No account is needed. It runs on a free server that sleeps when nobody uses it, so the first page can take two to three minutes. [Documentation](https://settle-docs.netlify.app/)
+
 > Settle is a simulator. It does not connect to real banks or handle real money. All banks, customers and payments are synthetic. Its messages are simplified versions of ISO 20022 messages and claim no compliance.
 
 ![The failure lab: the bank pays, stops halfway through its answer, and Settle finds out without paying twice](docs/design/images/console-lab.png)
@@ -25,9 +27,21 @@ Settle is one bank and its payment switch, built around that question. It never 
 | Silence from a bank never causes a refund | `UNKNOWN` state, status enquiries, and expiry of instructions | [`FailureScenariosTest`](settle-core/src/test/java/dev/settle/core/FailureScenariosTest.java) |
 | Another bank can repeat a payment, and the customer is credited once | One decision for each message and reference, committed together with the answer | [`ReceiveInstructionTest`](settle-core/src/test/java/dev/settle/core/incoming/ReceiveInstructionTest.java) |
 | Two Settles on one database behave like one | Nothing that matters is kept in memory | [`TwoInstancesTest`](settle-core/src/test/java/dev/settle/core/instances/TwoInstancesTest.java) |
-| Settling twice pays once, only the difference between both directions moves, and every difference with a bank is found | One entry per cycle; statements matched line by line | [`SettlementTest`](settle-core/src/test/java/dev/settle/core/settlement/SettlementTest.java), [`StatementMatcherTest`](settle-core/src/test/java/dev/settle/core/reconciliation/StatementMatcherTest.java) |
+| Settling pays once and only when the central bank confirms it, and every difference with a bank is found | One reference and one entry for each cycle; statements matched line by line | [`CentralBankTest`](settle-core/src/test/java/dev/settle/core/settlement/CentralBankTest.java), [`StatementMatcherTest`](settle-core/src/test/java/dev/settle/core/reconciliation/StatementMatcherTest.java) |
 
-All 22 rules are in the [invariants specification](docs/architecture/invariants.md), each with what enforces it.
+All 24 rules are in the [invariants specification](docs/architecture/invariants.md), each with what enforces it.
+
+## What it does
+
+- **Payments** between customers and to other banks, each with its states, messages and ledger entries.
+- **Incoming payments** from other banks, credited once, and returned if they were sent by mistake.
+- **Accounts** with a balance and a statement.
+- **Settlement** of the difference with each bank after a daily cut-off, and comparison with the banks' statements.
+- **Repairs by a person** where a machine must not decide, each with a name and a reason.
+- **A failure lab** that breaks a bank in seven ways while you watch.
+- **Customers** who sign up and use their own account, and guests who try the console with demo accounts.
+
+![The list of payments, and one payment with everything that happened to it](docs/design/images/console-payments.png)
 
 ## Architecture
 
@@ -40,6 +54,7 @@ flowchart LR
         Payments --> Outbox --> Switch
         Incoming[Incoming payments] --> Ledger
         Settlement --> Ledger
+        Settlement --> CB[Simulated central bank]
         Reconciliation --> Switch
     end
     Settle --> DB[(PostgreSQL)]
@@ -69,6 +84,16 @@ The first build takes several minutes. Once the log shows `Started SettleApplica
 4. Run `./scripts/demo.sh` for the API: a payment, a repeated request, a reused key and an overdraft.
 
 The [demo](docs/demo.md) continues with settlement and reconciliation. The [setup guide](docs/setup.md) covers ports, configuration and problems. Interactive API documentation is at <http://localhost:8080/swagger-ui.html>.
+
+### Who can use what
+
+| | Locally | On the live demo |
+|---|---|---|
+| Console | No login | **Look around as a guest**: names are hidden, and you can open demo accounts, pay and run the failure lab |
+| Own account | [With the login on](docs/setup.md) | **Sign up**. No email is sent, and an invented address is fine |
+| Operator | No login | For the owner only |
+
+The exact list is in [Access, guests and limits](docs/operations/access.md).
 
 ### Make a bank fail
 
@@ -102,17 +127,18 @@ Two Settles share one database behind a gateway. The script sends one request te
 
 ## Evidence
 
-- **623 automated tests** run against a real PostgreSQL. After every integration test, a checker compares the whole database with the invariants.
+- **@TESTS@ automated tests** run against a real PostgreSQL. After every integration test, a checker compares the whole database with the invariants.
+- **@BROWSER@ browser tests** use the pages as a person does, also at the width of a phone.
 - **Failure scenarios:** fourteen tests run Settle against a bank that loses, delays, repeats, contradicts, stalls or crashes, and compare both banks' books afterwards.
 - **[Chaos runs](docs/design/chaos-testing.md#results):** in eight minutes of random faults, Settle was killed 50 times and the bank 55 times while clients made 8,646 payments. Later runs with two instances and payments in both directions ended the same way. Every payment ended once, and the bank had credited exactly what Settle cleared. The seeds are published.
-- **Every safeguard is needed:** a nightly job takes 26 protections of the money out of a copy of the code, one at a time, and a test has to fail each time.
+- **Every safeguard is needed:** a nightly job takes @SAFE@ protections of the money out of a copy of the code, one at a time, and a test has to fail each time.
 - **[Concurrency experiment](docs/design/concurrency-experiments.md):** with 32 writers on one account, ordered row locks completed all 800 transfers. Three alternatives stayed correct but gave up on more than 80% of them.
 - **[Load tests](docs/design/load-testing.md):** on a shared 4-core machine, 1,000 payments a second between Settle's own accounts, and 156 a second to the other bank and back. Every invariant held afterwards.
 
 ## What it does not do
 
-- It has no way to return a payment that was credited, and no limit on what another bank may owe until the cut-off.
-- It is not ready for production. There is one operator login, besides customers with an account of their own and guests who may only look, and [Known gaps](docs/testing/known-gaps.md) lists open weaknesses.
+- It has no limit on what another bank may owe until the cut-off, and a bank cannot ask for its money back. An operator can return it.
+- It is not ready for production. There is one shared operator login, so nothing needs a second person's approval. Nobody checks names or looks for fraud, and [Known gaps](docs/testing/known-gaps.md) lists open weaknesses.
 - It does not convert currencies.
 
 ## Repository layout
@@ -145,7 +171,7 @@ The [testing quickstart](docs/testing/quickstart.md) shows how to run one test, 
 
 ## Deployment
 
-Settle is not deployed. It can run online on Render's free tier, with an operator login in front of it: `render.yaml` describes the app, the token-protected simulated bank and PostgreSQL 18. See [docs/deployment.md](docs/deployment.md) for what the free tier means, what protects the public deployment, and the first-deployment steps.
+Settle runs at [dm20-settle.onrender.com](https://dm20-settle.onrender.com), on Render's free tier with its database on Neon's free plan. `render.yaml` describes both applications, and a merge to `main` is deployed once its checks pass. [docs/deployment.md](docs/deployment.md) says what the free plans mean for Settle, what protects it in public, and how to set it up.
 
 ## Documentation
 
@@ -156,7 +182,7 @@ Settle is not deployed. It can run online on Render's free tier, with an operato
 | [docs/tour.md](docs/tour.md), [docs/demo.md](docs/demo.md) | The system on one page, and what to show |
 | [docs/setup.md](docs/setup.md) | Running Settle locally, configuration and troubleshooting |
 | [docs/deployment.md](docs/deployment.md) | Running Settle online on Render |
-| [docs/operations/](docs/operations/) | [Backup and restore](docs/operations/backup-and-restore.md), [several instances](docs/operations/several-instances.md) |
+| [docs/operations/](docs/operations/) | [Backup and restore](docs/operations/backup-and-restore.md), [several instances](docs/operations/several-instances.md), [access and limits](docs/operations/access.md), [repository settings](docs/operations/repository-settings.md) |
 | [docs/implementation/](docs/implementation/) | Audit, milestones and what has been finished |
 | [docs/architecture/](docs/architecture/) | Components and payment flow, domain model, invariants, technology stack |
 | [docs/api/reference.md](docs/api/reference.md) | Every endpoint with its request, response and errors |
@@ -169,7 +195,7 @@ To preview a change: `pip install -r requirements.txt && mkdocs serve`, then ope
 
 ## Contributing
 
-Run `./mvnw verify` before pushing. Commits follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`), one logical change each. Weaknesses are reported as described in the [security policy](SECURITY.md).
+Run `./mvnw verify` before pushing. CI also runs [format and mistake checks](docs/testing/quickstart.md#2-run-it). Commits follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`), one logical change each. Weaknesses are reported as described in the [security policy](SECURITY.md).
 
 ## Licence
 

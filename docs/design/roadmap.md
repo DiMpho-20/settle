@@ -124,6 +124,18 @@ R-25, splitting the in-transit account to raise throughput, is not planned: [mea
 | R-27 | Payments from other banks, credited once, netted and reconciled (V23, [ADR-0018](../adr/0018-incoming-payments-decided-at-once.md)) | `ReceiveInstructionTest`, `IncomingPaymentRowProtectionTest`, `SettlementTest`, `ReconciliationTest`, `PaymentSenderTest`, `ChaosTest` |
 | | A flood of requests does not end the process | `FloodTest` |
 
+## Sprint 14: remediation of the audit
+
+The [audit of 1 January 2027](../implementation/AUDIT_REMEDIATION.md) left 24 findings. That page lists each with what was done and its tests. New functions:
+
+| Requirement | Main tests |
+|---|---|
+| Payments and accounts can be found page by page, and an account has a statement | `PaymentBrowsingTest`, `BrowsingLargeDataTest`, `ConsoleBrowserTest` |
+| A payment can be made in the console | `ConsoleBrowserTest` |
+| An incoming payment can be returned once (V34, [ADR-0022](../adr/0022-a-return-is-a-payment.md)) | `ReturnIncomingTest` |
+| A simulated central bank confirms each settlement (V35, [ADR-0023](../adr/0023-settled-when-the-central-bank-says-so.md)) | `CentralBankTest` |
+| Guests can pay from demo accounts and run the failure lab, within limits ([ADR-0025](../adr/0025-guests-may-use-money-of-their-own.md)) | `GuestAccessTest`, `RequestLimitTest` |
+
 The milestones are described in [Milestones](../implementation/MILESTONES.md), and what has been finished in [Implementation status](../implementation/IMPLEMENTATION_STATUS.md).
 
 ## Why this order

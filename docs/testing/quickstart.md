@@ -26,6 +26,15 @@ From the repository root, with Docker running:
 ./mvnw verify
 ```
 
+CI also looks at the format and for likely mistakes. The same on your own machine, with Node.js for the second line:
+
+```bash
+./mvnw verify -Panalysis -DskipTests
+npx --yes eslint@10.17.0 --config .github/lint/eslint.config.mjs settle-core/src/main/resources/static load
+```
+
+The rules are in `.github/lint`. An exception needs its reason in that file.
+
 ## 3. Check that the test can fail
 
 Break the rule on purpose, for example by removing a lock or a condition, and run the test again. If it still passes, it proves nothing yet. Put the code back afterwards.

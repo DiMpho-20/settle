@@ -1,5 +1,7 @@
 # Payments API and idempotency contract
 
+How a payment is submitted. Lists of payments and account statements are in the [API reference](../api/reference.md#get-payments).
+
 Phase 3 scope: on-us transfers (both accounts held in Settle). [Off-us payments](off-us-payments.md) through the switch use the same endpoints since Phase 4 and return `202 Accepted` while the payment is in flight.
 
 ## Endpoints
