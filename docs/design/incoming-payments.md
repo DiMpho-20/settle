@@ -58,6 +58,7 @@ A rejection is an answer like any other. It is stored and stays the same however
 | `TM01` | It arrived at or after its expiry |
 | `AC01` | There is no such customer account. Settle's own accounts count as unknown |
 | `AM03` | The account has another currency |
+| `AC04` | The account is closed |
 | `AM05` | The bank's reference was credited before, in another message. The answer names it |
 | `AM02` | The amount would take the balance past what the ledger can hold |
 

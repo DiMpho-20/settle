@@ -97,6 +97,12 @@ settle:
       enabled: ${SETTLE_GUEST_ENABLED:false}
       session-timeout: 15m
       max-sessions: 100
+  sign-up:
+    # People who open an account of their own, where a login is required. See ADR-0031.
+    enabled: ${SETTLE_SIGN_UP_ENABLED:true}
+    per-hour-and-address: 5
+    per-day: 200
+    payments-per-day: 100     # by one customer
   simulation:
     # Synthetic account creation and funding endpoints under /sim. Simulation only.
     endpoints-enabled: true

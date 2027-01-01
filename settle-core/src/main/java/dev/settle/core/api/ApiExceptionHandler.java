@@ -1,5 +1,7 @@
 package dev.settle.core.api;
 
+import dev.settle.core.customers.InvalidSignUpException;
+import dev.settle.core.customers.MoneyOnItsWayException;
 import dev.settle.core.db.TemporaryDatabaseFailure;
 import dev.settle.core.idempotency.IdempotencyInProgressException;
 import dev.settle.core.idempotency.IdempotencyKeyReusedException;
@@ -74,6 +76,25 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 .body(problem(HttpStatus.CONFLICT, "idempotency-request-in-progress", e.getMessage()));
     }
 
+    @ExceptionHandler(TooManyRequestsException.class)
+    ResponseEntity<ProblemDetail> tooMany(TooManyRequestsException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(Math.max(1, e.retryAfter().toSeconds())))
+                .body(problem(HttpStatus.TOO_MANY_REQUESTS, e.type(), e.getMessage()));
+    }
+
+    @ExceptionHandler(InvalidSignUpException.class)
+    ProblemDetail invalidSignUp(InvalidSignUpException e) {
+        ProblemDetail problem = problem(HttpStatus.UNPROCESSABLE_CONTENT, "invalid-sign-up", e.getMessage());
+        problem.setProperty("field", e.field());
+        return problem;
+    }
+
+    @ExceptionHandler(MoneyOnItsWayException.class)
+    ProblemDetail moneyOnItsWay(MoneyOnItsWayException e) {
+        return problem(HttpStatus.CONFLICT, "money-on-its-way", e.getMessage());
+    }
+
     @ExceptionHandler(RepairNotAllowedException.class)
     ProblemDetail repairNotAllowed(RepairNotAllowedException e) {
         return problem(HttpStatus.CONFLICT, "repair-not-allowed", e.getMessage());
@@ -122,6 +143,9 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         if (e.reason() == LedgerException.Reason.AMOUNT_OUT_OF_RANGE) {
             return ResponseEntity.unprocessableContent()
                     .body(problem(HttpStatus.UNPROCESSABLE_CONTENT, "amount-out-of-range", "the amount would take a balance out of range"));
+        }
+        if (e.reason() == LedgerException.Reason.ACCOUNT_CLOSED) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(HttpStatus.CONFLICT, "account-closed", "the account is closed"));
         }
         return unexpected(e);
     }

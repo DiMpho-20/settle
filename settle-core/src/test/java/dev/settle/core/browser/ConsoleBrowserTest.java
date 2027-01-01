@@ -356,7 +356,7 @@ class ConsoleBrowserTest {
         assertThat(page).hasURL(Pattern.compile("/console/login\\.html$"));
 
         signIn("a wrong guess");
-        assertThat(page.locator("#notice")).hasText("That user name and password did not match.");
+        assertThat(page.locator("#notice")).hasText("That name and password did not match.");
         signIn("correct horse battery");
         assertThat(page).hasURL(Pattern.compile("/console/(desk|settlement)\\.html"));
         assertThat(page.locator(".session")).containsText("Signed in as thandi");

@@ -51,6 +51,12 @@ class ArchitectureTest {
             .should().dependOnClassesThat()
             .resideInAnyPackage("dev.settle.core.settlement..", "dev.settle.core.reconciliation..", "dev.settle.core.incoming..");
 
+    /** Names and emails are in one module, and the business modules cannot ask for them (ADR-0031). */
+    @ArchTest
+    static final ArchRule onlyTheEdgeKnowsCustomers = noClasses()
+            .that().resideOutsideOfPackages("dev.settle.core.customers..", "dev.settle.core.api..", "dev.settle.core.security..", "dev.settle.core.console..")
+            .should().dependOnClassesThat().resideInAPackage("dev.settle.core.customers..");
+
     /** Incoming payments share the cycles and the internal accounts with outgoing ones, and nothing depends on their storage. */
     @ArchTest
     static final ArchRule incomingPaymentsDoNotKnowSettlement = classes()

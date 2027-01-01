@@ -62,7 +62,7 @@ erDiagram
 | | `version` | `bigint` | no | Incremented on every change; used for optimistic-locking experiments in Phase 2 |
 | | `updated_at` | `timestamptz` | no | |
 | `journal_entry` | `id` | `bigint` identity | no | Primary key |
-| | `entry_type` | `text` | no | `ON_US_TRANSFER`, `PAYMENT_ACCEPTED`, `PAYMENT_CLEARED`, `PAYMENT_REVERSED`, `SETTLEMENT` or `SIMULATED_DEPOSIT` |
+| | `entry_type` | `text` | no | `ON_US_TRANSFER`, `PAYMENT_ACCEPTED`, `PAYMENT_CLEARED`, `PAYMENT_REVERSED`, `SETTLEMENT`, `SIMULATED_DEPOSIT`, `SIGN_UP_CREDIT` or `ACCOUNT_CLOSED` |
 | | `reference` | `text` | yes | Link to the causing record; a payment has at most one entry of each type (P1) |
 | | `description` | `text` | yes | |
 | | `currency` | `char(3)` | no | All postings must be in this currency |
@@ -73,7 +73,7 @@ erDiagram
 | | `account_id` | `bigint` | no | FK, indexed with `id` for balance rebuilds and statements |
 | | `amount` | `bigint` | no | `CHECK (amount <> 0)` |
 
-Overdraft floors (L6) are on `account_balance` (`holder_floor`, `normal_sign`, V6), so that one `CHECK` sees the balance and its floor in the same row. There is no separate customer table: a customer account is a liability account whose code starts with `CUST-`.
+Overdraft floors (L6) are on `account_balance` (`holder_floor`, `normal_sign`, V6), so that one `CHECK` sees the balance and its floor in the same row. A customer account is a liability account whose code starts with `CUST-`. Somebody who signed up also has a row in `customer`, the only place for their name and email (V30, [ADR-0031](../adr/0031-customer-accounts.md)). When they delete it, `account_balance.closed_at` is set, and the empty account takes no more entries.
 
 ### Every other table
 
@@ -87,6 +87,7 @@ Overdraft floors (L6) are on `account_balance` (`holder_floor`, `normal_sign`, V
 | `settlement_cycle`, `settlement_position` | Cycles and what each bank receives | V12 |
 | `participant_statement`, `statement_line`, `reconciliation_item`, `reconciliation_resolution` | Statements, their lines, what each was matched with, and how a difference was closed | V12 |
 | `refused_statement` | Statements that could not be used | V18 |
+| `customer` | People who signed up: name, email, password hash and the code of their account | V30 |
 
 Columns and constraints are in the migrations, in `settle-core/src/main/resources/db/migration`.
 

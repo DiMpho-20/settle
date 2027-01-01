@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Sign up · Settle</title>
+  <meta name="description" content="Open a practice account with R1,000 in pretend money.">
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="/console/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/home/entry.css">
+  <link rel="stylesheet" href="/home/card.css">
+</head>
+<body class="sign-up">
+<main>
+  <a class="brand" href="/">Settle</a>
+  <form id="form" novalidate>
+    <h1>Plant your first R1,000.</h1>
+    <p class="lead">Create an account and get pretend money.</p>
+    <p class="notice" id="notice" role="alert" hidden></p>
+    <label>First name<input id="firstName" name="firstName" autocomplete="given-name" maxlength="24" required></label>
+    <label>Email<input id="email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required></label>
+    <div>
+      <div class="above"><label for="password">Password</label><button type="button" id="reveal" aria-label="Show password">Show</button></div>
+      <input id="password" name="password" type="password" autocomplete="new-password" required aria-describedby="password-help">
+      <p class="help" id="password-help">At least 12 characters. A short sentence works well. Keep it safe, because Settle cannot send you a new one.</p>
+    </div>
+    <button type="submit" class="main-action" id="create">Create account</button>
+    <p class="other">Already have an account? <a href="/console/login.html">Log in</a></p>
+    <p class="help">Settle stores your first name, your email and a hash of your password, which cannot be turned back into the password. You can delete them whenever you like.</p>
+  </form>
+  <section class="result" id="done" role="status" hidden>
+    <h1 id="blooming" tabindex="-1"></h1>
+    <p class="lead">Your account is open with R1,000 in pretend money. Log in to make your first payment.</p>
+    <a class="main-action" href="/console/login.html">Log in</a>
+    <p class="help">Signed up before? Use the password you chose then.</p>
+  </section>
+  <section class="result" id="closed" hidden>
+    <h1>Sign-up is not open here.</h1>
+    <p class="lead" id="why"></p>
+    <a class="main-action" id="instead" href="/">Back to the homepage</a>
+  </section>
+</main>
+<aside>
+  <div class="scene">
+    <canvas id="flower" role="img" aria-label="A money plant that grows as you fill in the form and blooms when your account opens"></canvas>
+    <div class="card-place" aria-hidden="true">
+      <div class="card-tilt" id="card">
+        <div class="ghost"></div>
+        <div class="card">
+          <div><strong class="settle">Settle</strong><span class="pill" id="pill">Not open yet</span></div>
+          <svg viewBox="0 0 54 42"><rect x="1" y="1" width="52" height="40" rx="8" fill="#ffd84d" stroke="#8a6508" stroke-width="1.5"/><path d="M1 15H18V27H1M53 15H36V27H53M18 1V41M36 1V41" fill="none" stroke="#8a6508" stroke-width="1.5"/></svg>
+          <div class="end"><span><small>Practice account</small><strong class="who" id="who">Your name</strong></span><strong class="amount">R1,000.00</strong></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</aside>
+<script type="module" src="/home/sign-up.js"></script>
+</body>
+</html>

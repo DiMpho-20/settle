@@ -107,6 +107,26 @@ public class Ledger {
         repository.awaitUnlocked(id, ACCOUNT_WAIT);
     }
 
+    /**
+     * The account's balance, which no other transaction can change until the caller's ends. Without a
+     * transaction of the caller's own it is only the balance of this moment.
+     */
+    public Balance lockBalance(AccountId id) {
+        return tx.run(status -> repository.lockBalances(List.of(id)).stream().findFirst().map(Ledger::toBalance)
+                .orElseThrow(() -> notFound(id).toException()));
+    }
+
+    /** Closes an empty account for good. Entries that touch it are rejected from then on. */
+    public void closeAccount(AccountId id) {
+        tx.run(status -> {
+            if (lockBalance(id).ledgerAmount().minorUnits() != 0) {
+                throw new IllegalStateException("account " + id + " still has a balance");
+            }
+            repository.close(id);
+            return null;
+        });
+    }
+
     /** Records a balanced journal entry, throwing {@link LedgerException} if it is rejected. */
     public JournalEntryId post(JournalEntryRequest request) {
         return switch (tryPost(request)) {
@@ -121,7 +141,7 @@ public class Ledger {
      * <ol>
      *   <li>Lock the balance rows of every account involved, in ascending id order, so two
      *       transactions touching the same accounts always queue instead of deadlocking.
-     *   <li>Check each account exists, uses the entry's currency and stays within its floor (L6).
+     *   <li>Check each account exists, is not closed, uses the entry's currency and stays within its floor (L6).
      *   <li>Insert the entry and its postings, then update each cached balance.
      * </ol>
      *
@@ -141,6 +161,9 @@ public class Ledger {
                     LockedBalance balance = locked.get(delta.getKey());
                     if (balance == null) {
                         return notFound(delta.getKey());
+                    }
+                    if (balance.closed()) {
+                        return new Rejected(Reason.ACCOUNT_CLOSED, "Account %s is closed".formatted(delta.getKey()));
                     }
                     if (!balance.account().currency().equals(request.currency())) {
                         return new Rejected(Reason.CURRENCY_MISMATCH, "Account %s is in %s but the entry is in %s"
