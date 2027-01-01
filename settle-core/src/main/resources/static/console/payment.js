@@ -3,7 +3,7 @@ import { $, clock, el, entryRows, money, pill, total, when } from './common.js';
 
 export const capital = text => text[0].toUpperCase() + text.slice(1);
 
-export const REASONS = { INSUFFICIENT_FUNDS: 'Not enough money', NOT_RECEIVED: 'The bank never received it', OPERATOR: 'By an operator',
+export const REASONS = { INSUFFICIENT_FUNDS: 'Not enough money', ACCOUNT_CLOSED: 'The account is closed', NOT_RECEIVED: 'The bank never received it', OPERATOR: 'By an operator',
   AC01: 'AC01, no such account', TM01: 'TM01, arrived too late', NARR: 'NARR, rejected by the bank' };
 
 const OPERATOR_ACTIONS = { RETRY_DELIVERY: 'Sent again by', CLEAR: 'Marked as paid by', REVERSE: 'Refunded by', REVIEW_CONFLICT: 'Reviewed by' };

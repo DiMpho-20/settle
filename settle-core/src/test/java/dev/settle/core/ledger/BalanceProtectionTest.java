@@ -93,7 +93,7 @@ class BalanceProtectionTest {
         String name = "used_" + UUID.randomUUID().toString().replace("-", "");
         owner.sql("CREATE DATABASE " + name).update();
         String url = PostgresTestcontainer.jdbcUrl(name);
-        flyway(url, "23").migrate();
+        flyway(url, "30").migrate();
         JdbcClient before = JdbcClient.create(new DriverManagerDataSource(url, "settle", "settle"));
         long alice = SqlFixtures.account(before, "LIABILITY", "ZAR");
         long bob = SqlFixtures.account(before, "LIABILITY", "ZAR");
@@ -102,6 +102,8 @@ class BalanceProtectionTest {
                 INSERT INTO posting (journal_entry_id, account_id, amount) SELECT id, unnest(ARRAY[%d, %d]), unnest(ARRAY[700, -700]) FROM e
                 """.formatted(alice, bob)).update();
         before.sql("UPDATE account_balance SET balance = CASE account_id WHEN ? THEN 700 ELSE -700 END").param(alice).update();
+        long closed = SqlFixtures.account(before, "LIABILITY", "ZAR");
+        before.sql("UPDATE account_balance SET closed_at = now() WHERE account_id = ?").param(closed).update();
         UUID payment = UUID.randomUUID();
         before.sql("INSERT INTO payment (id, state, payer_account_id, payee_account_id, amount, currency, rejection_reason) VALUES (?, 'REJECTED', ?, ?, 5, 'ZAR', 'X')")
                 .params(payment, alice, bob).update();
@@ -110,7 +112,9 @@ class BalanceProtectionTest {
 
         Ledger ledger = Ledger.forDataSource(new DriverManagerDataSource(url, "settle_app", "settle_app"));
         ledger.post(JournalEntryRequest.builder("TEST", ZAR).debit(new AccountId(alice), 50).credit(new AccountId(bob), 50).build());
-        assertThat(before.sql("SELECT balance FROM account_balance ORDER BY account_id").query(Long.class).list()).containsExactly(750L, -750L);
+        assertThat(before.sql("SELECT balance FROM account_balance ORDER BY account_id").query(Long.class).list()).containsExactly(750L, -750L, 0L);
+        assertThatThrownBy(() -> ledger.post(JournalEntryRequest.builder("TEST", ZAR).debit(new AccountId(alice), 5).credit(new AccountId(closed), 5).build()))
+                .hasMessageContaining("is closed");
         assertThat(ledger.verifyBalances()).isEmpty();
         assertThat(before.sql("SELECT state FROM payment WHERE id = ?").param(payment).query(String.class).single()).isEqualTo("REJECTED");
     }

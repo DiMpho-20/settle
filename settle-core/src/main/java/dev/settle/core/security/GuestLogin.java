@@ -1,5 +1,6 @@
 package dev.settle.core.security;
 
+import dev.settle.core.customers.SignUpSettings;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -20,19 +21,25 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class GuestLogin {
 
-    record Options(boolean guest) {}
+    /**
+     * @param login false if this copy of Settle runs without one and is open to everybody who reaches it
+     * @param signUp whether somebody new can open an account
+     */
+    record Options(boolean guest, boolean login, boolean signUp) {}
 
     private final SecuritySettings security;
     private final GuestSettings settings;
+    private final SignUpSettings signUp;
     private final JdbcClient jdbc;
     private final Clock clock;
 
-    GuestLogin(SecuritySettings security, GuestSettings settings, JdbcClient jdbc, Clock clock) {
+    GuestLogin(SecuritySettings security, GuestSettings settings, SignUpSettings signUp, JdbcClient jdbc, Clock clock) {
         if (security.enabled() && settings.enabled() && Guests.NAME.equalsIgnoreCase(security.operatorUsername())) {
             throw new IllegalStateException("settle.security.operator-username must not be \"guest\" while guests are let in");
         }
         this.security = security;
         this.settings = settings;
+        this.signUp = signUp;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -40,7 +47,7 @@ class GuestLogin {
     /** What the sign-in page offers. */
     @GetMapping("/login/options")
     Options options() {
-        return new Options(offered());
+        return new Options(offered(), security.enabled(), security.enabled() && signUp.enabled());
     }
 
     /**

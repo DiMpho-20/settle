@@ -51,7 +51,7 @@ class GuestAccessTest {
             "/payments", "/accounts", "/accounts/{id}", "/accounts/{id}/statement");
     static final Set<String> MAY_DO = Set.of("/sim/lab/runs", "/sim/accounts", "/sim/accounts/{id}/deposits", "/payments");
     /** These do not ask who is signed in. Banks have a token instead. */
-    static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/error", "/participants/{code}/status-reports",
+    static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/sign-up", "/error", "/participants/{code}/status-reports",
             "/participants/{code}/instructions", "/participants/{code}/instructions/{messageId}");
 
     @LocalServerPort
@@ -80,7 +80,7 @@ class GuestAccessTest {
     @Test
     void aGuestIsNotTheOperatorAndSettleSaysSo() throws Exception {
         assertThat(get("/session").statusCode()).as("nobody yet").isEqualTo(401);
-        assertThat(get("/login/options").body()).isEqualTo("{\"guest\":true}");
+        assertThat(get("/login/options").body()).isEqualTo("{\"guest\":true,\"login\":true,\"signUp\":true}");
 
         assertThat(enter().statusCode()).isEqualTo(204);
 

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2027-01-01
-- **Implementation:** V24, covered by `BalanceProtectionTest`
+- **Implementation:** V31, covered by `BalanceProtectionTest`
 
 ## Context
 

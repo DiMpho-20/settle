@@ -65,7 +65,7 @@ class OperatorLoginTest {
         assertThat(get("/actuator/health").statusCode()).isEqualTo(200);
         assertThat(get("/actuator/health/jobs").statusCode()).isEqualTo(200);
         assertThat(get("/console/login.html").statusCode()).isEqualTo(200);
-        for (String asset : new String[] {"/console/console.css", "/console/login.js", "/console/common.js"}) {
+        for (String asset : new String[] {"/home/entry.css", "/home/flower.js", "/console/login.js", "/console/common.js"}) {
             assertThat(get(asset).statusCode()).as(asset).isEqualTo(200);
         }
     }
@@ -73,7 +73,7 @@ class OperatorLoginTest {
     /** Files are kept and compared, answers about money are never kept. */
     @Test
     void browsersKeepFilesAndNotAnswers() throws Exception {
-        for (String file : new String[] {"/console/console.css", "/console/common.js", "/console/login.html"}) {
+        for (String file : new String[] {"/home/entry.css", "/console/common.js", "/console/login.html"}) {
             HttpResponse<String> first = get(file);
             assertThat(first.headers().firstValue("Cache-Control")).as(file).hasValue("no-cache, private");
             String tag = first.headers().firstValue("ETag").orElseThrow();
@@ -91,8 +91,8 @@ class OperatorLoginTest {
     /** The list of public files is written out here on purpose: opening another one has to be done in two places. */
     @Test
     void theHomepageNeedsNoLoginAndNothingElseBecamePublic() throws Exception {
-        Set<String> open = Set.of("/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js", "/console/login.html", "/console/login.js",
-                "/console/common.js", "/console/console.css", "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt");
+        Set<String> open = Set.of("/home/sign-up.html", "/home/sign-up.js", "/home/card.css", "/home/call.js", "/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js", "/home/entry.css", "/home/flower.js", "/console/login.html", "/console/login.js",
+                "/console/common.js", "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt");
         assertThat(get("/").statusCode()).isEqualTo(200);
         Resource[] files = new PathMatchingResourcePatternResolver().getResources("classpath:/static/**/*.*");
         Set<String> served = new TreeSet<>();

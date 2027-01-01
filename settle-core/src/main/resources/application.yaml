@@ -100,11 +100,17 @@ settle:
     operator-username: ${SETTLE_OPERATOR_USERNAME:}
     operator-password: ${SETTLE_OPERATOR_PASSWORD:}
     participant-token: ${SETTLE_PARTICIPANT_TOKEN:}
-    # Lets visitors look at the console without an account. They change nothing and see no names.
+    # Lets visitors use the console without an account. What they may do is in docs/operations/access.md.
     guest:
       enabled: ${SETTLE_GUEST_ENABLED:false}
       session-timeout: 15m
       max-sessions: 100
+  sign-up:
+    # People who open an account of their own, where a login is required. See ADR-0031.
+    enabled: ${SETTLE_SIGN_UP_ENABLED:true}
+    per-hour-and-address: 5
+    per-day: 200
+    payments-per-day: 100     # by one customer
   simulation:
     # Synthetic account creation and funding endpoints under /sim. Simulation only.
     endpoints-enabled: true

@@ -1,40 +1,57 @@
 package dev.settle.core.security;
 
+import dev.settle.core.customers.Customers;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.time.Clock;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandlerImpl;
+import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 /**
- * One operator login guards everything except the health check, the homepage, the login page
+ * A login guards everything except the health check, the homepage, the pages to log in and sign up,
  * and the participant callback (which has its own token). Browsers sign in with a form and get a
  * session protected by a CSRF token; scripts such as {@code demo.sh} use HTTP Basic.
  *
  * <p>If guests are let in, they may send exactly the requests in {@link #GUEST_MAY_READ} and
- * {@link #GUEST_MAY_DO}.
- * Everything that is not listed is for the operator, so a new endpoint is closed to guests by itself.
+ * {@link #GUEST_MAY_DO}. A customer may use their own account under {@code /me} and nothing else.
+ * Everything that is not listed is for the operator, so a new endpoint is closed to both by itself.
  */
 @Configuration
 class WebSecurity {
 
     static final String ROLE = "OPERATOR";
+    static final String CUSTOMER = "CUSTOMER";
 
-    /** The homepage. Each file is named, so that one added later is not public by accident. */
-    static final String[] HOMEPAGE = {"/", "/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js"};
+    private static final String DESK = "/console/desk.html";
+    private static final String ACCOUNT = "/account/index.html";
+
+    /** The homepage and the sign-up page. Each file is named, so that one added later is not public by accident. */
+    static final String[] HOMEPAGE = {"/", "/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js",
+            "/home/sign-up.html", "/home/sign-up.js", "/home/card.css", "/home/call.js"};
 
     /** What the console's pages load. {@link Guests} says what is left out of the answers. */
     static final String[] GUEST_MAY_READ = {"/console/*", "/session", "/ops/desk", "/ops/payments/*/history",
@@ -65,13 +82,14 @@ class WebSecurity {
         String[] mayRead = guests.enabled() ? new String[] {ROLE, Guests.ROLE} : new String[] {ROLE};
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
-                        .requestMatchers("/console/login.html", "/console/login.js", "/console/common.js", "/console/console.css",
+                        .requestMatchers("/console/login.html", "/console/login.js", "/console/common.js", "/home/entry.css", "/home/flower.js",
                                 "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt").permitAll()
                         .requestMatchers(HttpMethod.GET, HOMEPAGE).permitAll()
                         // Checked by ParticipantTokenCheck: banks have a token, not a login.
                         .requestMatchers("/participants/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/login/options").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/login/guest").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/login/guest", "/sign-up").permitAll()
+                        .requestMatchers("/me", "/me/**", "/account/**").hasRole(CUSTOMER)
                         .requestMatchers(HttpMethod.GET, GUEST_MAY_READ).hasAnyRole(mayRead)
                         .requestMatchers(HttpMethod.POST, GUEST_MAY_DO).hasAnyRole(mayRead)
                         .anyRequest().hasRole(ROLE))
@@ -80,12 +98,14 @@ class WebSecurity {
                 .formLogin(form -> form
                         .loginPage("/console/login.html")
                         .loginProcessingUrl("/login")
-                        .defaultSuccessUrl("/console/desk.html", false)
-                        .failureUrl("/console/login.html?error")
+                        .successHandler(everyoneToTheirOwnPages())
+                        // Spring's own handler would keep the attempt in the session, and that is stored in the database.
+                        .failureHandler((request, response, error) -> response.sendRedirect("/console/login.html?error"))
                         .permitAll())
                 .logout(logout -> logout.logoutUrl("/logout").logoutSuccessUrl("/console/login.html?signed-out"))
                 .httpBasic(Customizer.withDefaults())
                 .exceptionHandling(errors -> errors
+                        .accessDeniedHandler(WebSecurity::sendHomeOrRefuse)
                         .defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), CONSOLE_FETCH))
                 // The console reads the XSRF-TOKEN cookie and sends it back as a header. Scripts
                 // using Basic hold no session cookie, so there is nothing to forge.
@@ -95,9 +115,46 @@ class WebSecurity {
         return http.build();
     }
 
+    /** An operator goes on to the page they asked for. A customer has only one. */
+    private static AuthenticationSuccessHandler everyoneToTheirOwnPages() {
+        var toThePageAskedFor = new SavedRequestAwareAuthenticationSuccessHandler();
+        toThePageAskedFor.setDefaultTargetUrl(DESK);
+        return (request, response, login) -> {
+            if (has(login, CUSTOMER)) {
+                response.sendRedirect(ACCOUNT);
+            } else {
+                toThePageAskedFor.onAuthenticationSuccess(request, response, login);
+            }
+        };
+    }
+
+    /** Somebody who opens one of Settle's pages that is not for them gets their own instead. Everything else is refused. */
+    private static void sendHomeOrRefuse(HttpServletRequest request, HttpServletResponse response, AccessDeniedException refused)
+            throws IOException, ServletException {
+        Authentication login = SecurityContextHolder.getContext().getAuthentication();
+        String path = request.getServletPath();
+        boolean page = "GET".equals(request.getMethod()) && (path.startsWith("/console/") || path.startsWith("/account/")) && path.endsWith(".html");
+        if (page && has(login, CUSTOMER)) {
+            response.sendRedirect(ACCOUNT);
+        } else if (page && has(login, ROLE) && path.equals(ACCOUNT)) {
+            response.sendRedirect(DESK);
+        } else {
+            new AccessDeniedHandlerImpl().handle(request, response, refused);
+        }
+    }
+
+    private static boolean has(Authentication login, String role) {
+        return login != null && login.getAuthorities().stream().anyMatch(authority -> ("ROLE_" + role).equals(authority.getAuthority()));
+    }
+
     @Bean
-    LoginThrottleFilter loginThrottle(Clock clock) {
-        return new LoginThrottleFilter(new LoginThrottle(clock), new OrRequestMatcher(BASIC_AUTH,
+    LoginThrottle failedLogins(Clock clock) {
+        return new LoginThrottle(clock);
+    }
+
+    @Bean
+    LoginThrottleFilter loginThrottle(LoginThrottle throttle) {
+        return new LoginThrottleFilter(throttle, new OrRequestMatcher(BASIC_AUTH,
                 request -> "POST".equals(request.getMethod()) && "/login".equals(request.getServletPath())));
     }
 
@@ -114,14 +171,27 @@ class WebSecurity {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
+    /**
+     * The operator by user name, customers by email. A customer's session goes by their id, because
+     * sessions are stored in the database and the email belongs in one table only.
+     */
     @Bean
-    UserDetailsService operators(SecuritySettings settings, PasswordEncoder encoder) {
+    UserDetailsService people(SecuritySettings settings, PasswordEncoder encoder, Customers customers) {
         if (!settings.enabled()) {
             return new InMemoryUserDetailsManager();
         }
-        return new InMemoryUserDetailsManager(User.withUsername(settings.operatorUsername())
+        UserDetailsService operators = new InMemoryUserDetailsManager(User.withUsername(settings.operatorUsername())
                 .password(encoder.encode(settings.operatorPassword()))
                 .roles(ROLE)
                 .build());
+        return name -> {
+            try {
+                return operators.loadUserByUsername(name);
+            } catch (UsernameNotFoundException e) {
+                return customers.credentials(name)
+                        .map(customer -> User.withUsername(customer.id().toString()).password(customer.passwordHash()).roles(CUSTOMER).build())
+                        .orElseThrow(() -> e);
+            }
+        };
     }
 }

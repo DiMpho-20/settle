@@ -25,5 +25,6 @@ Each ADR records one significant decision: its context, the decision, the altern
 | [0019](0019-public-homepage.md) | The homepage is public, and its animation never touches the payment system | Proposed |
 | [0020](0020-the-database-keeps-the-cached-balances.md) | The database keeps the cached balances | Accepted |
 | [0021](0021-a-lab-run-breaks-one-payment.md) | A lab run breaks one payment, not a bank | Accepted |
+| [0031](0031-customer-accounts.md) | Customers have accounts of their own, and their personal data stays out of the ledger | Proposed |
 
 "Proposed" ADRs become "Accepted" once reviewed. The status is about the decision. A line "Implementation" says how far the code is. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.

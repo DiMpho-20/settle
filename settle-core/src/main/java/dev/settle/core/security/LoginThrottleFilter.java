@@ -69,7 +69,8 @@ class LoginThrottleFilter extends OncePerRequestFilter implements ApplicationLis
             if (!throttle.pauseFor(from.getRemoteAddress()).isZero()) {
                 log.warn("Repeated failed logins from {}", from.getRemoteAddress());
             }
-        } else if (event instanceof AuthenticationSuccessEvent) {
+        } else if (event instanceof AuthenticationSuccessEvent && isOperator(event)) {
+            // Not for a customer: anybody can become one, and could then clear the count between guesses.
             throttle.succeeded(from.getRemoteAddress());
         } else {
             return;
@@ -84,5 +85,9 @@ class LoginThrottleFilter extends OncePerRequestFilter implements ApplicationLis
             place.remove();
             throttle.ended(address);
         }
+    }
+
+    private static boolean isOperator(AbstractAuthenticationEvent event) {
+        return event.getAuthentication().getAuthorities().stream().anyMatch(a -> ("ROLE_" + WebSecurity.ROLE).equals(a.getAuthority()));
     }
 }

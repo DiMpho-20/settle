@@ -44,8 +44,9 @@ CREATE TRIGGER account_balance_only_by_posting
 ALTER FUNCTION create_account_balance_row() SECURITY DEFINER SET search_path = settle, pg_temp;
 REVOKE EXECUTE ON FUNCTION create_account_balance_row() FROM PUBLIC;
 REVOKE INSERT, UPDATE ON account_balance FROM settle_app;
--- holder_floor is set when an account is opened. Locking a row needs the right to update some column.
-GRANT UPDATE (holder_floor, version) ON account_balance TO settle_app;
+-- holder_floor is set when an account is opened and closed_at when it is closed (V30).
+-- Locking a row needs the right to update some column.
+GRANT UPDATE (holder_floor, closed_at, version) ON account_balance TO settle_app;
 
 -- P3: V19 protects the steps of a payment. This protects the first one: a payment starts as received,
 -- without an outcome, and reaches every other state through the allowed transitions.

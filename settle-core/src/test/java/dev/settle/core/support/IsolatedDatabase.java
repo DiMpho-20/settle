@@ -53,7 +53,7 @@ public final class IsolatedDatabase implements AutoCloseable {
     }
 
     /**
-     * From now on balances are kept by whoever writes postings, as they were before V24. For transfers
+     * From now on balances are kept by whoever writes postings, as they were before V31. For transfers
      * that maintain balances themselves, to show what goes wrong then. The ledger cannot be used any more.
      */
     public void leaveBalancesToTheCaller() {

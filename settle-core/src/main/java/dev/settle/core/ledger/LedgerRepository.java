@@ -25,7 +25,8 @@ class LedgerRepository {
             rs.getLong("balance"),
             rs.getLong("version"),
             rs.getInt("normal_sign"),
-            (Long) rs.getObject("holder_floor"));
+            (Long) rs.getObject("holder_floor"),
+            rs.getTimestamp("closed_at") != null);
 
     private final JdbcClient jdbc;
 
@@ -71,7 +72,7 @@ class LedgerRepository {
 
     Optional<LockedBalance> findBalance(AccountId id) {
         return jdbc.sql("""
-                        SELECT a.id, a.code, a.name, a.type, a.currency, b.balance, b.version, b.normal_sign, b.holder_floor
+                        SELECT a.id, a.code, a.name, a.type, a.currency, b.balance, b.version, b.normal_sign, b.holder_floor, b.closed_at
                           FROM account a
                           JOIN account_balance b ON b.account_id = a.id
                          WHERE a.id = ?
@@ -88,7 +89,7 @@ class LedgerRepository {
     List<LockedBalance> lockBalances(Collection<AccountId> ids) {
         Long[] sorted = ids.stream().map(AccountId::value).distinct().sorted().toArray(Long[]::new);
         return jdbc.sql("""
-                        SELECT a.id, a.code, a.name, a.type, a.currency, b.balance, b.version, b.normal_sign, b.holder_floor
+                        SELECT a.id, a.code, a.name, a.type, a.currency, b.balance, b.version, b.normal_sign, b.holder_floor, b.closed_at
                           FROM account_balance b
                           JOIN account a ON a.id = b.account_id
                          WHERE b.account_id = ANY(:ids)
@@ -121,7 +122,7 @@ class LedgerRepository {
                 .single();
     }
 
-    /** The database adds the amount to the account's balance (V24). Nothing else can change a balance. */
+    /** The database adds the amount to the account's balance (V31). Nothing else can change a balance. */
     void insertPosting(long entryId, PostingLine line) {
         jdbc.sql("INSERT INTO posting (journal_entry_id, account_id, amount) VALUES (?, ?, ?)")
                 .params(entryId, line.accountId().value(), line.amount())
@@ -149,7 +150,11 @@ class LedgerRepository {
                 .update();
     }
 
-    record LockedBalance(Account account, long balance, long version, int normalSign, Long holderFloor) {
+    void close(AccountId id) {
+        jdbc.sql("UPDATE account_balance SET closed_at = now() WHERE account_id = ?").param(id.value()).update();
+    }
+
+    record LockedBalance(Account account, long balance, long version, int normalSign, Long holderFloor, boolean closed) {
 
         /** Whether applying {@code delta} (ledger sign) keeps the holder-view balance at or above the floor. */
         boolean allows(long delta) {

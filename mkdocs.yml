@@ -69,6 +69,7 @@ nav:
       - Outbox: design/outbox.md
       - Settlement and Reconciliation: design/settlement.md
       - Operator Console: design/operator-console.md
+      - Customer Accounts: design/customer-accounts.md
       - Chaos Testing: design/chaos-testing.md
       - Observability: design/observability.md
       - Limits Explained: design/limits-explained.md
@@ -96,3 +97,4 @@ nav:
       - "0019 The homepage is public, and its animation never touches the payment system": adr/0019-public-homepage.md
       - "0020 The database keeps the cached balances": adr/0020-the-database-keeps-the-cached-balances.md
       - "0021 A lab run breaks one payment, not a bank": adr/0021-a-lab-run-breaks-one-payment.md
+      - "0031 Customers have accounts of their own, and their personal data stays out of the ledger": adr/0031-customer-accounts.md

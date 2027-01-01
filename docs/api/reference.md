@@ -7,6 +7,7 @@ This page documents every endpoint of Settle, and of the simulated bank it talks
 **Authentication:** off by default, for local use. When Settle is [deployed](../deployment.md#what-protects-the-public-deployment):
 
 - every endpoint needs the operator login, except the health check and the reports from other banks. Scripts send it with HTTP Basic;
+- a [customer](#customers) reaches `/me` with their own login, and everything else answers `403`;
 - a [guest](#post-loginguest), if guests are let in, may read what the console shows, without names. Everything else answers `403`;
 - what a bank sends needs the `Settle-Participant-Token` header, with that bank's own secret if it has one.
 
@@ -40,6 +41,10 @@ Errors are RFC 9457 problem details, with content type `application/problem+json
 | `idempotency-request-in-progress` | `409` | The first request with this key is still running. Try again after `Retry-After` seconds |
 | `too-many-failed-logins` | `429` | Five logins from this address failed. `Retry-After` says for how many seconds further ones are refused |
 | `repair-not-allowed` | `409` | The operator action would be unsafe or pointless. Nothing changed |
+| `money-on-its-way` | `409` | The account cannot be deleted yet, because a payment could still come back to it |
+| `account-closed` | `409` | The account is closed and takes no more entries |
+| `too-many-sign-ups`, `too-many-payments` | `429` | A [limit for customers](../design/customer-accounts.md#limits) is reached. Try again after `Retry-After` seconds |
+| `invalid-sign-up` | `422` | Something in the sign-up form cannot be used. `field` says what |
 | `invalid-payment` | `422` | The request is well formed but cannot be accepted |
 | `idempotency-key-reused` | `422` | The key was used before with a different request |
 | `message-id-reused` | `409` | A bank used the id of an earlier instruction for a different one. Nothing was credited |
@@ -584,7 +589,19 @@ A guest may then send `GET` to `/session`, `/ops/desk`, `/ops/payments/{id}/hist
 
 ### `GET /login/options`
 
-What the sign-in page offers. Needs no login: `{ "guest": true }`
+What the sign-in page offers. Needs no login: `{ "guest": true, "login": true, "signUp": true }`. `login` is `false` when this Settle asks nobody for one.
+
+### Customers
+
+Only where a login is required. What a customer sends is always about their own account, which comes from the login.
+
+| Request | Answer |
+|---|---|
+| `POST /sign-up` with `{ "firstName": "Thandi", "email": "thandi@example.com", "password": "…" }` | `204`, also if the email was known. Needs no login, but the CSRF token. Errors: `404` where sign-up is closed, `422`, `429` |
+| `GET /me` | `{ "firstName": "Thandi", "accountNumber": "CUST-12B42C2474", "balance": "1000.00", "currency": "ZAR", "banks": [{ "code": "SIMA", "name": "Simulated Bank A" }] }` |
+| `GET /me/payments` | The latest 50 movements, newest first: `id`, `direction` (`OUT`, `IN` or `OPENING`), `state`, `amount`, `bank`, `account`, `rejectionReason`, `at` |
+| `POST /me/payments` with `{ "bank": "SIMA", "accountNumber": "B-100", "amount": "250.00" }` | `201` if the outcome is final, `202` while it is on its way. Without a `bank` the money goes to another customer. Needs an `Idempotency-Key`, which works as for `POST /payments` |
+| `POST /me/deletion` with `{ "password": "…" }` | `204`, and the customer is forgotten. Errors: `409` while a payment is on its way, `422` for a wrong password, `429` |
 
 ### `GET /ops/invariants`
 

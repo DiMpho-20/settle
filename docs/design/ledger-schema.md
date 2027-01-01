@@ -62,7 +62,7 @@ erDiagram
 | | `version` | `bigint` | no | Incremented on every change; used for optimistic-locking experiments in Phase 2 |
 | | `updated_at` | `timestamptz` | no | |
 | `journal_entry` | `id` | `bigint` identity | no | Primary key |
-| | `entry_type` | `text` | no | `ON_US_TRANSFER`, `PAYMENT_ACCEPTED`, `PAYMENT_CLEARED`, `PAYMENT_REVERSED`, `SETTLEMENT` or `SIMULATED_DEPOSIT` |
+| | `entry_type` | `text` | no | `ON_US_TRANSFER`, `PAYMENT_ACCEPTED`, `PAYMENT_CLEARED`, `PAYMENT_REVERSED`, `SETTLEMENT`, `SIMULATED_DEPOSIT`, `SIGN_UP_CREDIT` or `ACCOUNT_CLOSED` |
 | | `reference` | `text` | yes | Link to the causing record; a payment has at most one entry of each type (P1) |
 | | `description` | `text` | yes | |
 | | `currency` | `char(3)` | no | All postings must be in this currency |
@@ -73,7 +73,7 @@ erDiagram
 | | `account_id` | `bigint` | no | FK, indexed with `id` for balance rebuilds and statements |
 | | `amount` | `bigint` | no | `CHECK (amount <> 0)` |
 
-Overdraft floors (L6) are on `account_balance` (`holder_floor`, `normal_sign`, V6), so that one `CHECK` sees the balance and its floor in the same row. There is no separate customer table: a customer account is a liability account whose code starts with `CUST-`.
+Overdraft floors (L6) are on `account_balance` (`holder_floor`, `normal_sign`, V6), so that one `CHECK` sees the balance and its floor in the same row. A customer account is a liability account whose code starts with `CUST-`. Somebody who signed up also has a row in `customer`, the only place for their name and email (V30, [ADR-0031](../adr/0031-customer-accounts.md)). When they delete it, `account_balance.closed_at` is set, and the empty account takes no more entries.
 
 ### Every other table
 
@@ -87,6 +87,7 @@ Overdraft floors (L6) are on `account_balance` (`holder_floor`, `normal_sign`, V
 | `settlement_cycle`, `settlement_position` | Cycles and what each bank receives | V12 |
 | `participant_statement`, `statement_line`, `reconciliation_item`, `reconciliation_resolution` | Statements, their lines, what each was matched with, and how a difference was closed | V12 |
 | `refused_statement` | Statements that could not be used | V18 |
+| `customer` | People who signed up: name, email, password hash and the code of their account | V30 |
 
 Columns and constraints are in the migrations, in `settle-core/src/main/resources/db/migration`.
 
@@ -115,7 +116,7 @@ If a database already holds a payment that was both cleared and reversed, V15 st
 
 ### How balances are kept
 
-A trigger adds each posting to its account's `account_balance` (V24), so a balance cannot differ from its postings. The application's role has no right to write a balance, and a change that does not come from a posting is refused for the owner as well.
+A trigger adds each posting to its account's `account_balance` (V31), so a balance cannot differ from its postings. The application's role has no right to write a balance, and a change that does not come from a posting is refused for the owner as well.
 
 A trigger alone would take row locks in the order of the postings, and transfers in opposite directions would deadlock. The ledger API therefore still locks the balance rows first with `SELECT … FOR UPDATE`, in ascending account id order, and checks the floors under those locks. See [ADR-0020](../adr/0020-the-database-keeps-the-cached-balances.md).
 

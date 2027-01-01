@@ -125,6 +125,10 @@ public class ReceiveInstruction {
                     return decide(participantCode, instruction, payload, customer,
                             new Rejection(StatusReason.AMOUNT_NOT_ALLOWED, "the account cannot hold this amount"));
                 }
+                if (e instanceof LedgerException refused && refused.reason() == LedgerException.Reason.ACCOUNT_CLOSED) {
+                    return decide(participantCode, instruction, payload, customer,
+                            new Rejection(StatusReason.ACCOUNT_CLOSED, "the account is closed"));
+                }
                 if (attempt == MAX_ATTEMPTS || e instanceof LedgerException) {
                     throw e;
                 }

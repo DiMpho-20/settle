@@ -80,8 +80,8 @@ The remediation of the [audit of 1 January 2027](AUDIT_REMEDIATION.md), mileston
 
 | Milestone | Built | Tests |
 |---|---|---|
-| 1. Money | Deposits only to customers and once per key; balances kept by the database (V24, [ADR-0020](../adr/0020-the-database-keeps-the-cached-balances.md)); login attempts counted when they begin | `DepositApiTest`, `BalanceProtectionTest`, `LoginThrottleTest`, `OperatorLoginTest` |
-| 2. Failure lab | One broken payment per run with a lifetime of its own (V25, [ADR-0021](../adr/0021-a-lab-run-breaks-one-payment.md)); failures that a bank cannot show are explained; guests may run it | `FailureLabTest`, `SimulatedBankHttpTest`, `ConsoleBrowserTest` |
+| 1. Money | Deposits only to customers and once per key; balances kept by the database (V31, [ADR-0020](../adr/0020-the-database-keeps-the-cached-balances.md)); login attempts counted when they begin | `DepositApiTest`, `BalanceProtectionTest`, `LoginThrottleTest`, `OperatorLoginTest` |
+| 2. Failure lab | One broken payment per run with a lifetime of its own (V32, [ADR-0021](../adr/0021-a-lab-run-breaks-one-payment.md)); failures that a bank cannot show are explained; guests may run it | `FailureLabTest`, `SimulatedBankHttpTest`, `ConsoleBrowserTest` |
 
 **Found on the way:**
 

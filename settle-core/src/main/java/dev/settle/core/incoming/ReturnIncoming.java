@@ -30,7 +30,7 @@ import org.springframework.stereotype.Service;
  * customer to the account the money came from, so nothing about it is special: it needs the money to be
  * there, it waits for evidence when the bank is silent, and if the bank refuses it the customer has the
  * money again. A return that failed like that can be tried again; one that is under way or done cannot
- * (V27 checks it too).
+ * (V34 checks it too).
  */
 @Service
 public class ReturnIncoming {

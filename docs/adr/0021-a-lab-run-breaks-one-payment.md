@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2027-01-01
-- **Implementation:** V25 and the `simulation` package, covered by `FailureLabTest` and `ConsoleBrowserTest`
+- **Implementation:** V32 and the `simulation` package, covered by `FailureLabTest` and `ConsoleBrowserTest`
 
 ## Context
 

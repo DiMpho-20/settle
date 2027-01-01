@@ -184,7 +184,7 @@ class CentralBankTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("cannot be settled with");
     }
 
-    /** V28, for a mistake in the code above it. */
+    /** V35, for a mistake in the code above it. */
     @Test
     void theDatabaseSettlesNothingWithoutAConfirmation() {
         centralBank.behave(Scenario.REFUSE, 1);

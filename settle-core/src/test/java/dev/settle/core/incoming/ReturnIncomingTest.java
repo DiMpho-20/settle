@@ -150,7 +150,7 @@ class ReturnIncomingTest {
                 .body(Map.of("operator", "dineo", "reason", " ")).retrieve().toBodilessEntity().getStatusCode().value()).as("without a reason").isEqualTo(422);
     }
 
-    /** The rules of V27, for a mistake in the code above them. */
+    /** The rules of V34, for a mistake in the code above them. */
     @Test
     void theDatabaseRefusesASecondReturnAndOneToSomewhereElse() {
         IncomingPayment original = received("10.00");

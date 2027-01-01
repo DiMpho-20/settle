@@ -112,7 +112,7 @@ Two Settles share one database behind a gateway. The script sends one request te
 ## What it does not do
 
 - It has no way to return a payment that was credited, and no limit on what another bank may owe until the cut-off.
-- It is not ready for production. There is one operator login, besides guests who may only look, and [Known gaps](docs/testing/known-gaps.md) lists open weaknesses.
+- It is not ready for production. There is one operator login, besides customers with an account of their own and guests who may only look, and [Known gaps](docs/testing/known-gaps.md) lists open weaknesses.
 - It does not convert currencies.
 
 ## Repository layout

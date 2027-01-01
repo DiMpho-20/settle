@@ -6,7 +6,9 @@ import dev.settle.core.support.IsolatedDatabase;
 import dev.settle.core.support.PostgresTestcontainer;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.util.Map;
 import java.util.UUID;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -45,6 +47,24 @@ class InvariantCheckCommandTest {
     @Test
     void anUnreachableDatabaseIsNotAPass() {
         assertThat(check("jdbc:postgresql://localhost:1/none").exitCode()).isEqualTo(2);
+    }
+
+    /** A backup that an earlier version made. */
+    @Test
+    void anOlderDatabaseIsCheckedOnlyAfterItWasMigrated() {
+        String name = "older_" + UUID.randomUUID().toString().replace("-", "");
+        PostgresTestcontainer.ownerJdbcClient().sql("CREATE DATABASE " + name).update();
+        String url = PostgresTestcontainer.jdbcUrl(name);
+        Flyway.configure().dataSource(url, "settle", "settle").schemas("settle").defaultSchema("settle")
+                .placeholders(Map.of("settle_app_password", "settle_app")).target("23").load().migrate();
+
+        Outcome asItIs = check(url);
+        assertThat(asItIs.output()).contains("The database is at version 23 and this Settle needs version");
+        assertThat(asItIs.exitCode()).isEqualTo(2);
+
+        Outcome migrated = check(url, "--migrate");
+        assertThat(migrated.output()).contains("All checks passed.");
+        assertThat(migrated.exitCode()).isZero();
     }
 
     private static UUID acceptedTenMinutesAgo(JdbcClient jdbc) {

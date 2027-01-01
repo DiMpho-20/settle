@@ -14,6 +14,7 @@ import dev.settle.core.outbox.Outbox;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -123,6 +124,16 @@ public class PaymentService {
 
     public Optional<Payment> find(UUID id) {
         return payments.find(id);
+    }
+
+    /** Whether money of this account is on its way to another bank and could still come back. */
+    public boolean hasMoneyInTransit(AccountId payer) {
+        return payments.hasMoneyInTransit(payer);
+    }
+
+    /** How many payments this account has made since then, whatever became of them. */
+    public long countSince(AccountId payer, Instant since) {
+        return payments.countSince(payer, since);
     }
 
     private void record(UUID id, PostingResult result, PaymentState onSuccess, String cause, Duration lifetime) {

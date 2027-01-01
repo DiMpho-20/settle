@@ -28,6 +28,7 @@ The first build downloads the JDK image and the Maven dependencies, which can ta
 | Service | Address |
 |---|---|
 | [Homepage](design/operator-console.md#homepage) | <http://localhost:8080> |
+| [Sign-up](design/customer-accounts.md), with the login on | <http://localhost:8080/home/sign-up.html> |
 | Operator console: desk, [incoming payments](design/incoming-payments.md), [settlement](design/operator-console.md#settlement), failure lab | <http://localhost:8080/console/desk.html> |
 | Interactive API docs | <http://localhost:8080/swagger-ui.html> |
 | Health check | <http://localhost:8080/actuator/health> |
@@ -63,6 +64,12 @@ To see metrics, traces and a dashboard as well, start the stack with a second fi
 
 ```bash
 docker compose -f compose.yaml -f compose.observability.yaml up --build
+```
+
+To [sign up and log in](design/customer-accounts.md) on your own computer, start Settle with its login on. The operator is `operator` with the password `practice password`, unless you set `SETTLE_OPERATOR_USERNAME` and `SETTLE_OPERATOR_PASSWORD`:
+
+```bash
+docker compose -f compose.yaml -f compose.login.yaml up --build
 ```
 
 Two instances of Settle on one database, with a gateway in front, start with another file ([Several instances](operations/several-instances.md)):

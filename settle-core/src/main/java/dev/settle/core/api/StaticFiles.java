@@ -33,7 +33,7 @@ class StaticFiles implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        for (String folder : new String[] {"/console/", "/home/"}) {
+        for (String folder : new String[] {"/console/", "/home/", "/account/"}) {
             String location = "classpath:/static" + folder;
             registry.addResourceHandler(folder + "*.woff2", folder + "*.png", folder + "*.webp", folder + "*.jpg", folder + "*.ico")
                     .addResourceLocations(location).setCacheControl(KEEP).setEtagGenerator(this::tag).setUseLastModified(false);

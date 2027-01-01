@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Slows down guessing the operator's password. After {@value #FREE_ATTEMPTS} failures from one address,
+ * Slows down guessing a password. After {@value #FREE_ATTEMPTS} failures from one address,
  * further attempts from it are refused for a while without looking at the password: a second at first,
  * twice as long after each further failure, at most a minute.
  *
@@ -16,10 +16,10 @@ import java.util.Map;
  * the first of them had failed. Attempts without a place wait for one, so that a script with the right
  * password can send several requests at once.
  *
- * <p>It goes by address and not by user name, so that guessing cannot keep the operator out from
- * elsewhere. It is kept in memory: a restart forgets it, and each instance counts for itself.
+ * <p>It goes by address and not by user name, so that guessing cannot keep the operator or a
+ * customer out from elsewhere. It is kept in memory: a restart forgets it, and each instance counts for itself.
  */
-class LoginThrottle {
+public class LoginThrottle {
 
     static final int FREE_ATTEMPTS = 5;
     static final int MAX_ADDRESSES = 10_000;
@@ -57,7 +57,7 @@ class LoginThrottle {
      * Takes a place for an attempt from this address. Zero means that the password may be looked at,
      * and then {@link #ended} has to follow. Otherwise it is how long the address has to wait.
      */
-    synchronized Duration begin(String address) {
+    public synchronized Duration begin(String address) {
         String network = ClientNetwork.of(address);
         long giveUp = System.nanoTime() + WAIT_FOR_A_PLACE.toNanos();
         while (true) {
@@ -87,7 +87,7 @@ class LoginThrottle {
     }
 
     /** Gives the place back. What came of the attempt has to be recorded first. */
-    synchronized void ended(String address) {
+    public synchronized void ended(String address) {
         String network = ClientNetwork.of(address);
         Attempts attempts = byAddress.get(network);
         if (attempts == null) {
@@ -101,7 +101,7 @@ class LoginThrottle {
     }
 
     /** How long this address has to wait before its next attempt is looked at. Zero if it need not. */
-    synchronized Duration pauseFor(String address) {
+    public synchronized Duration pauseFor(String address) {
         Attempts attempts = byAddress.get(ClientNetwork.of(address));
         if (attempts == null || attempts.failures < FREE_ATTEMPTS) {
             return Duration.ZERO;
@@ -111,7 +111,7 @@ class LoginThrottle {
         return left.isPositive() ? left : Duration.ZERO;
     }
 
-    synchronized void failed(String address) {
+    public synchronized void failed(String address) {
         Instant now = clock.instant();
         Attempts attempts = byAddress.computeIfAbsent(ClientNetwork.of(address), n -> new Attempts());
         boolean forgotten = attempts.lastFailure != null && attempts.lastFailure.plus(FORGET_AFTER).isBefore(now);

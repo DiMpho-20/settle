@@ -4,7 +4,7 @@ Four pages: the operator desk, incoming payments, settlement and the failure lab
 
 ## Homepage
 
-`http://localhost:8080` opens the homepage, the only page besides the sign-in page that needs no login. It explains what Settle does and links to the console.
+`http://localhost:8080` opens the homepage, one of three pages that need no login, with the login page and the [sign-up page](customer-accounts.md). It explains what Settle does and leads to both.
 
 ![The homepage while SIMA is down: its payments wait around it, and the page counts them](images/homepage.jpg)
 

@@ -4,25 +4,41 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-  <title>Sign in · Settle</title>
+  <title>Log in · Settle</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="console.css">
+  <link rel="preload" href="schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/home/entry.css">
 </head>
 <body>
-<main class="login">
+<main>
+  <a class="brand" href="/">Settle</a>
   <form id="login" novalidate>
-    <h1>Settle</h1>
-    <p class="muted">Operator sign-in. Simulator: no real banks and no real money.</p>
+    <h1>Watch your<br>money bloom.</h1>
     <p class="notice" id="notice" role="alert" hidden></p>
-    <label>User name <input id="username" name="username" autocomplete="username" required></label>
-    <label>Password <input id="password" name="password" type="password" autocomplete="current-password" required></label>
-    <button type="submit">Sign in</button>
-    <section id="guest" hidden>
-      <p class="muted">No account? A guest can look at everything here except names and account numbers, and cannot change anything.</p>
-      <button type="button" class="link" id="enter">Look around as a guest</button>
+    <label>Email or user name<input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <div>
+      <div class="above"><label for="password">Password</label><button type="button" id="reveal" aria-label="Show password">Show</button></div>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="main-action">Log in</button>
+    <p class="other">New here? <a href="/home/sign-up.html">Create an account</a></p>
+    <section class="guest" id="guest" hidden>
+      <button type="button" id="enter">Look around as a guest</button>
+      <p>A guest sees everything here except other people's names and account numbers, and can make demo accounts and payments, and break them in the failure lab.</p>
     </section>
   </form>
+  <section class="result" id="open" hidden>
+    <h1>No login needed here.</h1>
+    <p class="lead">This copy of Settle runs without a login, so everything in it is open to you, and nobody can have an account of their own. Start it with compose.login.yaml to log in and sign up.</p>
+    <a class="main-action" href="/console/desk.html">Open the desk</a>
+  </section>
 </main>
+<aside>
+  <div class="scene">
+    <canvas id="flower" role="img" aria-label="A flower made of banknotes that opens as you fill in the form"></canvas>
+    <p><span>It blooms as you type. Click it to scatter the money.</span></p>
+  </div>
+</aside>
 <script type="module" src="login.js"></script>
 </body>
 </html>
