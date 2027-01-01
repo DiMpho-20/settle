@@ -42,7 +42,7 @@ services:
         sync: false
       - key: SETTLE_OPERATOR_PASSWORD
         sync: false
-      # Free services sleep after 15 quiet minutes and take about a minute to wake. Keep the
+      # Free services sleep after 15 quiet minutes and take a minute or more to wake, and Settle then needs close to two minutes to start. Keep the
       # bank awake while Settle is, retry an instruction for a few minutes, and give a waking
       # bank longer before an instruction expires or a payment counts as overdue.
       - key: SETTLE_SWITCH_KEEP_AWAKE_INTERVAL

@@ -2,6 +2,7 @@ package dev.settle.core.db;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.settle.core.support.IntegrationTest;
 import java.sql.Connection;
@@ -40,6 +41,25 @@ class ConnectionLimitsTest {
             for (Connection connection : all) {
                 connection.close();
             }
+        }
+    }
+
+    /** A host's proxy may drop what is sent when connecting, as Neon's does: the schema and the limits still apply. */
+    @Test
+    void aConnectionSetsItsSchemaAndLimitsItself() throws SQLException {
+        HikariConfig config = new HikariConfig();
+        pool.copyStateTo(config);
+        config.setPoolName("without-startup-settings");
+        config.setJdbcUrl(pool.getJdbcUrl().replaceAll("[?&]currentSchema=[^&]*", ""));
+        config.getDataSourceProperties().remove("options");
+        config.setMaximumPoolSize(1);
+        config.setMinimumIdle(0);
+        try (HikariDataSource withoutStartupSettings = new HikariDataSource(config);
+                Connection connection = withoutStartupSettings.getConnection()) {
+            assertThat(limits(connection)).containsExactly("2s", "30s", "30s");
+            JdbcClient one = JdbcClient.create(new SingleConnectionDataSource(connection, true));
+            assertThat(one.sql("SHOW search_path").query(String.class).single()).isEqualTo("settle");
+            assertThat(one.sql("SELECT count(*) FROM account").query(Long.class).single()).isNotNegative();
         }
     }
 

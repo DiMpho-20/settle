@@ -20,7 +20,7 @@ These are the free-tier rules as of January 2027, and how Settle copes with each
 
 | Free-tier rule | Effect on Settle | What the setup does about it |
 |---|---|---|
-| A web service sleeps after 15 minutes without inbound traffic and takes about a minute to wake | The first visit after a quiet spell waits about a minute. While Settle sleeps, its outbox and resolution workers stop | Nothing is lost: the outbox and the resolution sweep pick up where they stopped when Settle wakes |
+| A web service sleeps after 15 minutes without inbound traffic and takes about a minute to wake | Settle itself then needs close to two minutes to start on the free instance's shared CPU (103 seconds on the first deployment), so the first visit after a quiet spell can wait two to three minutes. While Settle sleeps, its outbox and resolution workers stop | Nothing is lost: the outbox and the resolution sweep pick up where they stopped when Settle wakes |
 | The bank sleeps too | An instruction sent to a sleeping bank times out | Settle pings the bank every 10 minutes while Settle is awake (`SETTLE_SWITCH_KEEP_AWAKE_INTERVAL`). It retries an instruction up to 40 times (`SETTLE_OUTBOX_MAXATTEMPTS`) and waits 3 minutes before an instruction expires (`SETTLE_INSTRUCTION_LIFETIME`), so a waking bank still gets it. Rehearsed: a payment sent while the bank was down for 60 seconds ended CLEARED, not refunded |
 | Free web services can't receive private-network traffic | Settle and the bank must call each other over their public `https://…onrender.com` URLs | Every bank endpoint except `/actuator/health` needs the shared `Settle-Participant-Token`, and Settle sends it on every call |
 | 750 free instance hours a month for the whole workspace, and sleeping doesn't count | Two services awake all the time would need about 1,460 hours | They only run while someone uses the demo, so this is fine for occasional use |
@@ -129,4 +129,4 @@ That rehearsal used PostgreSQL in Docker, not Neon. The move to Neon (January 20
 ## Known limits of the deployed demo
 
 - **One operator login.** Besides guests, who only look, there are no roles. That is enough for a portfolio demo, but a real operator console would use single sign-on.
-- **Slow first visit.** The first visit after a quiet spell waits about a minute while Settle wakes up.
+- **Slow first visit.** The first visit after a quiet spell can wait two to three minutes while Render wakes the service and Settle starts (103 seconds on the first deployment). The bank, which Settle wakes with its first ping, takes about as long again.

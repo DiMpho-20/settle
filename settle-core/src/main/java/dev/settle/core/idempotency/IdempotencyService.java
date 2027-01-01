@@ -73,6 +73,8 @@ public class IdempotencyService {
      */
     private boolean claim(String scope, String key, String fingerprint) {
         try {
+            // The connection's own limit is set per connection, not as PostgreSQL's default, so it is put back by value.
+            String own = jdbc.sql("SELECT current_setting('lock_timeout')").query(String.class).single();
             jdbc.sql("SET LOCAL lock_timeout = '" + IN_FLIGHT_WAIT.toMillis() + "ms'").update();
             int inserted = jdbc.sql("""
                             INSERT INTO idempotency_key (scope, idempotency_key, fingerprint, fingerprint_version)
@@ -81,7 +83,7 @@ public class IdempotencyService {
                             """)
                     .params(scope, key, fingerprint, FINGERPRINT_VERSION)
                     .update();
-            jdbc.sql("SET LOCAL lock_timeout TO DEFAULT").update();
+            jdbc.sql("SELECT set_config('lock_timeout', ?, true)").param(own).query(String.class).single();
             return inserted > 0;
         } catch (RuntimeException e) {
             if (TemporaryDatabaseFailure.isLockTimeout(e)) {

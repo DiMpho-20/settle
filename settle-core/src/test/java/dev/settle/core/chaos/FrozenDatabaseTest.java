@@ -48,8 +48,8 @@ class FrozenDatabaseTest {
     void theDriverWaitsLongerThanAStatementMayTake() {
         settle.run(context -> {
             String pool = "spring.datasource.hikari.data-source-properties.";
-            String options = context.getEnvironment().getProperty(pool + "options");
-            assertThat(options).contains("statement_timeout=30s");
+            String everyConnection = context.getEnvironment().getProperty("spring.datasource.hikari.connection-init-sql");
+            assertThat(everyConnection).contains("statement_timeout = '30s'");
             assertThat(context.getEnvironment().getProperty(pool + "socketTimeout", Integer.class)).isGreaterThan(30);
         });
     }
