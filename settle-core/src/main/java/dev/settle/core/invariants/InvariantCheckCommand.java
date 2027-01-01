@@ -1,8 +1,6 @@
 package dev.settle.core.invariants;
 
-import java.io.IOException;
 import java.io.PrintStream;
-import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -17,9 +15,7 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.JdbcClientAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.context.annotation.Import;
-import org.springframework.core.io.Resource;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.BadSqlGrammarException;
 
 /**
  * Checks a database from the command line: {@code java -jar settle-core.jar --check-invariants}.
@@ -27,7 +23,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * server, no background work. It only reads.
  *
  * <p>{@code --migrate} brings the database to this version first. That is for a restored copy of a
- * database that an earlier version wrote; without it such a database is refused.
+ * database that an earlier version wrote; without it such a database cannot be checked.
  *
  * <p>{@code --stuck-after=10m} also reports payments and messages unfinished for that long. Exit
  * code 0 means every check passed, 1 that something was found, 2 that the check could not run.
@@ -62,31 +58,16 @@ public final class InvariantCheckCommand {
                     .bannerMode(Banner.Mode.OFF)
                     .properties("logging.level.root=WARN", "spring.datasource.hikari.read-only=true");
             try (var context = application.run(args)) {
-                String older = olderThanThisVersion(context.getBean(JdbcClient.class));
-                if (older != null) {
-                    out.println(older);
-                    return 2;
-                }
                 return report(context.getBean(InvariantChecker.class), limit, out);
             }
+        } catch (BadSqlGrammarException e) {
+            out.println("The check could not run, because the database lacks a table or column of this version: " + e.getMostSpecificCause().getMessage()
+                    + "\nIf an earlier version wrote it, run this on a copy with " + MIGRATE + ", or start Settle on it once.");
+            return 2;
         } catch (RuntimeException e) {
             out.println("The check could not run: " + e.getMessage());
             return 2;
         }
-    }
-
-    /** The checks are written for the tables of this version. */
-    private static String olderThanThisVersion(JdbcClient jdbc) {
-        int newest;
-        try {
-            newest = Arrays.stream(new PathMatchingResourcePatternResolver().getResources("classpath:db/migration/V*__*.sql"))
-                    .map(Resource::getFilename).mapToInt(name -> Integer.parseInt(name.substring(1, name.indexOf("__")))).max().orElseThrow();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        int applied = jdbc.sql("SELECT max(version::int) FROM flyway_schema_history WHERE success").query(Integer.class).single();
-        return applied >= newest ? null
-                : "The database is at version %d and this Settle needs version %d. Run this on a copy with %s, or start Settle on it once.".formatted(applied, newest, MIGRATE);
     }
 
     private static int report(InvariantChecker checker, Duration limit, PrintStream out) {

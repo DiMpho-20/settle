@@ -59,7 +59,7 @@ class InvariantCheckCommandTest {
                 .placeholders(Map.of("settle_app_password", "settle_app")).target("23").load().migrate();
 
         Outcome asItIs = check(url);
-        assertThat(asItIs.output()).contains("The database is at version 23 and this Settle needs version");
+        assertThat(asItIs.output()).contains("the database lacks a table or column of this version", "--migrate");
         assertThat(asItIs.exitCode()).isEqualTo(2);
 
         Outcome migrated = check(url, "--migrate");
