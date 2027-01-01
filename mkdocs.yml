@@ -1,5 +1,7 @@
 site_name: Settle Documentation
 site_description: Technical documentation for Settle, a payment ledger and switch simulator.
+site_url: https://settle-docs.netlify.app/
+repo_url: https://github.com/DiMpho-20/settle
 
 theme:
   name: material

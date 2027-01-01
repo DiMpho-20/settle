@@ -46,7 +46,7 @@ The pages are grouped by subject, one folder per group.
 | **Testing** | JUnit 6, AssertJ, Testcontainers, ArchUnit |
 | **Observability** | Micrometer, Prometheus and Grafana; OpenTelemetry and Jaeger; k6 for load |
 | **Build and CI** | Maven with three modules, Docker Compose, GitHub Actions |
-| **Hosting** | Render, described in `render.yaml` |
+| **Hosting** | Render, described in `render.yaml`; this site on Netlify |
 
 The reasons are in [Technology stack](architecture/tech-stack.md).
 

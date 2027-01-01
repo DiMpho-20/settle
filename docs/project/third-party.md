@@ -54,6 +54,6 @@ These run in Docker Compose. Only PostgreSQL is needed to run Settle.
 |---|---|
 | [GitHub](https://github.com) | Repository, issues and CI with GitHub Actions |
 | [Render](https://render.com) | Prepared for hosting, not in use yet. See [Deployment](../deployment.md) |
-| [Netlify](https://www.netlify.com) | Prepared for hosting this site |
+| [Netlify](https://www.netlify.com) | Hosts this site |
 
 Settle talks to no real bank, payment network or paid API.
