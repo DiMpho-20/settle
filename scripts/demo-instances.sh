@@ -24,7 +24,17 @@ pay() { # pay <file> <key> : repeats the request until it gets an answer, as a c
   done
   return 1
 }
-instances_in() { cat "$WORK"/$1*.headers | tr -d '\r' | sed -n 's/^X-Served-By: .*, //Ip; s/^X-Served-By: //Ip' | sort -u | wc -l; }
+instances_in() { { cat "$WORK"/$1*.headers 2> /dev/null || true; } | tr -d '\r' | sed -n 's/^X-Served-By: .*, //Ip; s/^X-Served-By: //Ip' | sort -u | wc -l; }
+
+echo "== Waiting until both instances answer at $BASE"
+for i in $(seq 120); do
+  [ "$(curl -s -m 5 -o /dev/null -D "$WORK/health" -w '%{http_code}' "$BASE/actuator/health" || true)" != 200 ] \
+    || mv "$WORK/health" "$WORK/ready-$i.headers"
+  READY="$(instances_in ready-)"
+  [ "$READY" = 2 ] && break
+  sleep 1
+done
+[ "$READY" = 2 ] || fail "$READY of the two instances answered within two minutes"
 
 ALICE="$(curl -fsS -X POST "$BASE/sim/accounts" -H 'Content-Type: application/json' -d '{"name":"Alice","currency":"ZAR"}' | field id)"
 curl -fsS -X POST "$BASE/sim/accounts/$ALICE/deposits" -H 'Content-Type: application/json' -d '{"amount":"100.00"}' > /dev/null
