@@ -245,9 +245,11 @@ class ConsoleApiTest {
     }
 
     @Test
-    void rootOpensTheConsoleAndItsPagesAreServed() {
-        assertThat(http.get().uri("/").retrieve().toBodilessEntity().getHeaders().getLocation())
-                .hasToString("/console/desk.html");
+    void rootShowsTheHomepageAndThePagesOfTheConsoleAreServed() {
+        var home = http.get().uri("/").retrieve().toEntity(String.class);
+        assertThat(home.getStatusCode().value()).isEqualTo(200);
+        assertThat(home.getHeaders().getContentType()).isEqualTo(MediaType.TEXT_HTML);
+        assertThat(home.getBody()).contains("<title>Settle: ", "href=\"/console/desk.html\"");
         for (String file : List.of("desk.html", "settlement.html", "lab.html", "console.css", "common.js", "desk.js", "settlement.js", "lab.js", "schibsted-grotesk.woff2")) {
             assertThat(http.get().uri("/console/" + file).retrieve().toBodilessEntity().getStatusCode().value())
                     .as(file).isEqualTo(200);

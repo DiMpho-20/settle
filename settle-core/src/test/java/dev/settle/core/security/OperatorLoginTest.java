@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.AfterEach;
@@ -23,6 +25,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 
@@ -82,6 +86,26 @@ class OperatorLoginTest {
             assertThat(answer.headers().firstValue("Cache-Control").orElseThrow()).as(path).contains("no-store");
         }
         assertThat(get("/console/desk.html").headers().firstValue("Cache-Control").orElseThrow()).as("the way to the sign-in page").contains("no-store");
+    }
+
+    /** The list of public files is written out here on purpose: opening another one has to be done in two places. */
+    @Test
+    void theHomepageNeedsNoLoginAndNothingElseBecamePublic() throws Exception {
+        Set<String> open = Set.of("/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js", "/console/login.html", "/console/login.js",
+                "/console/common.js", "/console/console.css", "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt");
+        assertThat(get("/").statusCode()).isEqualTo(200);
+        Resource[] files = new PathMatchingResourcePatternResolver().getResources("classpath:/static/**/*.*");
+        Set<String> served = new TreeSet<>();
+        for (Resource file : files) {
+            String path = file.getURL().getPath().replaceFirst(".*/static/", "/");
+            if (get(path).statusCode() == 200) {
+                served.add(path);
+            }
+        }
+        assertThat(files).as("the files were found").hasSizeGreaterThan(open.size());
+        assertThat(served).containsExactlyInAnyOrderElementsOf(open);
+        assertThat(get("/home/added-later.js").statusCode()).as("a file nobody has decided about").isEqualTo(401);
+        assertThat(send(request("/").POST(HttpRequest.BodyPublishers.noBody())).statusCode()).as("only for reading").isEqualTo(403);
     }
 
     @Test

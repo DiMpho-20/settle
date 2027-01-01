@@ -1,16 +1,20 @@
 package dev.settle.core.api;
 
-import java.net.URI;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Sends a browser opening the root URL to the operator console. */
+/** Shows the homepage at the root URL. Everyone may open it; the console behind it asks for a login. */
 @RestController
 class HomeController {
 
+    private static final Resource HOMEPAGE = new ClassPathResource("static/home/index.html");
+
     @GetMapping("/")
-    ResponseEntity<Void> home() {
-        return ResponseEntity.status(302).location(URI.create("/console/desk.html")).build();
+    ResponseEntity<Resource> home() {
+        return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(HOMEPAGE);
     }
 }

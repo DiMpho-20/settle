@@ -64,7 +64,7 @@ They need a Chrome or Chromium, which they do not download:
 SETTLE_BROWSER=/usr/bin/google-chrome ./mvnw -pl settle-core -am test -Pbrowser
 ```
 
-Without the variable, Playwright looks for an installed Chrome. A picture of the page at the end of each test is in `settle-core/target/browser`.
+Without the variable, Playwright looks for an installed Chrome. A picture of the page at the end of each test is in `settle-core/target/browser`. For one page alone, add `-Dtest=HomepageBrowserTest -Dsurefire.failIfNoSpecifiedTests=false`.
 
 ## Chaos runs
 

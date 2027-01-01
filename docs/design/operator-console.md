@@ -1,6 +1,18 @@
 # Operator console
 
-Four pages: the operator desk, incoming payments, settlement and the failure lab. `http://localhost:8080` opens the desk. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
+Four pages: the operator desk, incoming payments, settlement and the failure lab. `http://localhost:8080/console/desk.html` opens the desk. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
+
+## Homepage
+
+`http://localhost:8080` opens the homepage, the only page besides the sign-in page that needs no login. It explains what Settle does and links to the console.
+
+![The homepage while SIMA is down: its payments wait around it, and the page counts them](images/homepage.jpg)
+
+Visitors can stop and revive either bank or Settle, by button or by clicking the picture, and send one payment five times. All of it happens in their browser. Nothing reaches the simulated banks, and the page says that it is an illustration. To break a real (simulated) bank, use the [failure lab](#failure-lab).
+
+![The section that explains a payment in four steps and links to each page](images/homepage-how-it-works.png)
+
+The files are in `static/home`. A new file there is not public until `WebSecurity` names it ([ADR-0019](../adr/0019-public-homepage.md)).
 
 ## Operator desk
 

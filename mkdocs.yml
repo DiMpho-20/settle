@@ -93,5 +93,6 @@ nav:
       - "0016 Guests see the console without names and can change nothing": adr/0016-guest-access.md
       - "0017 Banks are configuration, and one bank's trouble stays its own": adr/0017-several-banks-by-configuration.md
       - "0018 An incoming payment is decided at once, and expiry makes silence safe": adr/0018-incoming-payments-decided-at-once.md
+      - "0019 The homepage is public, and its animation never touches the payment system": adr/0019-public-homepage.md
       - "0020 The database keeps the cached balances": adr/0020-the-database-keeps-the-cached-balances.md
       - "0021 A lab run breaks one payment, not a bank": adr/0021-a-lab-run-breaks-one-payment.md

@@ -27,7 +27,8 @@ The first build downloads the JDK image and the Maven dependencies, which can ta
 
 | Service | Address |
 |---|---|
-| Operator console: desk, [incoming payments](design/incoming-payments.md), [settlement](design/operator-console.md#settlement), failure lab | <http://localhost:8080> |
+| [Homepage](design/operator-console.md#homepage) | <http://localhost:8080> |
+| Operator console: desk, [incoming payments](design/incoming-payments.md), [settlement](design/operator-console.md#settlement), failure lab | <http://localhost:8080/console/desk.html> |
 | Interactive API docs | <http://localhost:8080/swagger-ui.html> |
 | Health check | <http://localhost:8080/actuator/health> |
 | Simulated Bank A (`SIMA`), reliable | <http://localhost:8090> |
