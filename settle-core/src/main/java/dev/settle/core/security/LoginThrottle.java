@@ -58,7 +58,7 @@ class LoginThrottle {
      * and then {@link #ended} has to follow. Otherwise it is how long the address has to wait.
      */
     synchronized Duration begin(String address) {
-        String network = network(address);
+        String network = ClientNetwork.of(address);
         long giveUp = System.nanoTime() + WAIT_FOR_A_PLACE.toNanos();
         while (true) {
             Duration pause = pauseFor(address);
@@ -88,7 +88,7 @@ class LoginThrottle {
 
     /** Gives the place back. What came of the attempt has to be recorded first. */
     synchronized void ended(String address) {
-        String network = network(address);
+        String network = ClientNetwork.of(address);
         Attempts attempts = byAddress.get(network);
         if (attempts == null) {
             return;
@@ -102,7 +102,7 @@ class LoginThrottle {
 
     /** How long this address has to wait before its next attempt is looked at. Zero if it need not. */
     synchronized Duration pauseFor(String address) {
-        Attempts attempts = byAddress.get(network(address));
+        Attempts attempts = byAddress.get(ClientNetwork.of(address));
         if (attempts == null || attempts.failures < FREE_ATTEMPTS) {
             return Duration.ZERO;
         }
@@ -113,14 +113,14 @@ class LoginThrottle {
 
     synchronized void failed(String address) {
         Instant now = clock.instant();
-        Attempts attempts = byAddress.computeIfAbsent(network(address), n -> new Attempts());
+        Attempts attempts = byAddress.computeIfAbsent(ClientNetwork.of(address), n -> new Attempts());
         boolean forgotten = attempts.lastFailure != null && attempts.lastFailure.plus(FORGET_AFTER).isBefore(now);
         attempts.failures = forgotten ? 1 : attempts.failures + 1;
         attempts.lastFailure = now;
     }
 
     synchronized void succeeded(String address) {
-        Attempts attempts = byAddress.get(network(address));
+        Attempts attempts = byAddress.get(ClientNetwork.of(address));
         if (attempts != null) {
             attempts.failures = 0;
         }
@@ -128,21 +128,5 @@ class LoginThrottle {
 
     synchronized int size() {
         return byAddress.size();
-    }
-
-    /** An IPv4 address, or the first half of an IPv6 address, which is what one customer is given. */
-    private static String network(String address) {
-        if (address == null) {
-            return "";
-        }
-        if (!address.contains(":")) {
-            return address;
-        }
-        try {
-            byte[] bytes = java.net.InetAddress.ofLiteral(address).getAddress();
-            return bytes.length == 4 ? address : java.util.HexFormat.of().formatHex(bytes, 0, 8);
-        } catch (IllegalArgumentException e) {
-            return address;
-        }
     }
 }

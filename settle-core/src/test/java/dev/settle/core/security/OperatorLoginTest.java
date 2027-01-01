@@ -66,6 +66,24 @@ class OperatorLoginTest {
         }
     }
 
+    /** Files are kept and compared, answers about money are never kept. */
+    @Test
+    void browsersKeepFilesAndNotAnswers() throws Exception {
+        for (String file : new String[] {"/console/console.css", "/console/common.js", "/console/login.html"}) {
+            HttpResponse<String> first = get(file);
+            assertThat(first.headers().firstValue("Cache-Control")).as(file).hasValue("no-cache, private");
+            String tag = first.headers().firstValue("ETag").orElseThrow();
+            assertThat(send(request(file).header("If-None-Match", tag).GET()).statusCode()).as(file).isEqualTo(304);
+            assertThat(send(request(file).header("If-None-Match", "\"another\"").GET()).statusCode()).as(file).isEqualTo(200);
+        }
+        assertThat(get("/console/schibsted-grotesk.woff2").headers().firstValue("Cache-Control")).hasValue("max-age=2592000, private");
+        for (String path : new String[] {"/ops/desk", "/session", "/ops/invariants"}) {
+            HttpResponse<String> answer = send(request(path).header("Authorization", BASIC).GET());
+            assertThat(answer.headers().firstValue("Cache-Control").orElseThrow()).as(path).contains("no-store");
+        }
+        assertThat(get("/console/desk.html").headers().firstValue("Cache-Control").orElseThrow()).as("the way to the sign-in page").contains("no-store");
+    }
+
     @Test
     void aBrowserIsSentToSignInAndTheConsoleGetsA401() throws Exception {
         HttpResponse<String> page = send(request("/console/desk.html").header("Accept", "text/html,*/*;q=0.8").GET());
