@@ -24,7 +24,8 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * and the participant callback (which has its own token). Browsers sign in with a form and get a
  * session protected by a CSRF token; scripts such as {@code demo.sh} use HTTP Basic.
  *
- * <p>If guests are let in, they may send exactly the {@code GET} requests in {@link #GUEST_MAY_READ}.
+ * <p>If guests are let in, they may send exactly the requests in {@link #GUEST_MAY_READ} and
+ * {@link #GUEST_MAY_DO}.
  * Everything that is not listed is for the operator, so a new endpoint is closed to guests by itself.
  */
 @Configuration
@@ -38,10 +39,11 @@ class WebSecurity {
     /** What the console's pages load. {@link Guests} says what is left out of the answers. */
     static final String[] GUEST_MAY_READ = {"/console/*", "/session", "/ops/desk", "/ops/payments/*/history",
             "/ops/incoming-payments", "/ops/incoming-payments/*", "/ops/ledger-entries/*", "/ops/settlement-cycles", "/ops/settlement-cycles/*",
-            "/ops/reconciliation-exceptions", "/ops/refused-statements", "/sim/banks", "/sim/lab", "/sim/lab/runs/*/books"};
+            "/ops/reconciliation-exceptions", "/ops/refused-statements", "/sim/banks", "/sim/lab", "/sim/lab/runs/*/books",
+            "/payments", "/accounts", "/accounts/*", "/accounts/*/statement"};
 
-    /** What a guest may start. Each makes synthetic money of its own and touches nobody else's. */
-    static final String[] GUEST_MAY_DO = {"/sim/lab/runs"};
+    /** What a guest may start. Runs of the lab use money of their own, and {@link GuestAccounts} limits the others. */
+    static final String[] GUEST_MAY_DO = {"/sim/lab/runs", "/sim/accounts", "/sim/accounts/*/deposits", "/payments"};
 
     /** Requests made by the console's own JavaScript get a plain 401 instead of a redirect. */
     private static final RequestMatcher CONSOLE_FETCH = request -> "fetch".equals(request.getHeader("X-Requested-With"));

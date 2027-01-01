@@ -2,6 +2,7 @@ package dev.settle.core.incoming;
 
 import dev.settle.core.incoming.IncomingInCycle.Received;
 import dev.settle.core.incoming.IncomingPayment.State;
+import dev.settle.core.payments.PaymentState;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -38,6 +39,33 @@ class IncomingPaymentRepository {
         return jdbc.sql("SELECT * FROM incoming_payment WHERE participant_code = ? AND message_id = ?")
                 .params(participantCode, messageId)
                 .query((rs, row) -> new Stored(map(rs), rs.getString("payload"))).optional();
+    }
+
+    Optional<IncomingPayment> find(UUID id) {
+        return jdbc.sql("SELECT * FROM incoming_payment WHERE id = ?").param(id).query((rs, row) -> map(rs)).optional();
+    }
+
+    /** Makes returns of one payment take turns until the transaction ends. */
+    void lock(UUID id) {
+        jdbc.sql("SELECT 1 FROM incoming_payment WHERE id = ? FOR NO KEY UPDATE").param(id).query(Integer.class).single();
+    }
+
+    void insertReturn(UUID id, UUID paymentId, String operator, String reason) {
+        jdbc.sql("INSERT INTO incoming_payment_return (incoming_payment_id, payment_id, operator, reason) VALUES (?, ?, ?, ?)")
+                .params(id, paymentId, operator, reason).update();
+    }
+
+    List<ReturnIncoming.Return> returns(UUID id) {
+        return jdbc.sql("""
+                        SELECT r.*, p.state, p.rejection_reason FROM incoming_payment_return r JOIN payment p ON p.id = r.payment_id
+                         WHERE r.incoming_payment_id = ? ORDER BY r.id
+                        """)
+                .param(id).query((rs, row) -> {
+                    ReturnIncoming.State state = ReturnIncoming.State.of(PaymentState.valueOf(rs.getString("state")));
+                    return new ReturnIncoming.Return(rs.getObject("payment_id", UUID.class), state,
+                            state == ReturnIncoming.State.FAILED ? rs.getString("rejection_reason") : null, rs.getString("operator"),
+                            rs.getString("reason"), rs.getTimestamp("requested_at").toInstant());
+                }).list();
     }
 
     /** The message in which this reference was credited before. */

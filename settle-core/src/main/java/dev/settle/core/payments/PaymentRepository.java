@@ -8,10 +8,13 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -187,6 +190,12 @@ class PaymentRepository {
                 .param(id)
                 .query(PAYMENT)
                 .optional();
+    }
+
+    Map<UUID, PaymentState> states(Collection<UUID> ids) {
+        return jdbc.sql("SELECT id, state FROM payment WHERE id = ANY(?)").param(ids.toArray(UUID[]::new))
+                .query((rs, row) -> Map.entry(rs.getObject("id", UUID.class), PaymentState.valueOf(rs.getString("state"))))
+                .list().stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
     /** Reads the payment and locks its row until the transaction ends. */

@@ -353,6 +353,21 @@ public class InvariantChecker {
                                    FROM incoming_payment_event WHERE what <> 'REUSED_ID' GROUP BY 1) h ON h.id = i.id
                      WHERE h.states IS DISTINCT FROM CASE i.state WHEN 'SETTLED' THEN 'CREDITED,SETTLED' ELSE i.state END
                     """),
+            new Check("I4", "incoming payment is returned more than once", """
+                    SELECT 'incoming payment ' || r.incoming_payment_id || ': ' || count(*) || ' returns that did not fail'
+                      FROM incoming_payment_return r JOIN payment p ON p.id = r.payment_id
+                     WHERE p.state NOT IN ('REJECTED', 'REVERSED')
+                     GROUP BY r.incoming_payment_id HAVING count(*) > 1
+                    """),
+            new Check("I4", "return does not send an incoming payment back to where it came from", """
+                    SELECT 'payment ' || p.id || ' as the return of ' || i.id
+                      FROM incoming_payment_return r
+                      JOIN payment p ON p.id = r.payment_id
+                      JOIN incoming_payment i ON i.id = r.incoming_payment_id
+                     WHERE i.state = 'REJECTED'
+                        OR (p.payer_account_id, p.creditor_agent, p.creditor_account, p.amount, p.currency)
+                           IS DISTINCT FROM (i.account_id, i.participant_code, i.debtor_account, i.amount, i.currency)
+                    """),
             new Check("S3", "settlement cycles of a currency overlap or leave a gap", """
                     SELECT 'cycle ' || id || ' opens at ' || opens_at || ', the one before closes at ' || previous
                       FROM (SELECT id, opens_at, lag(closes_at) OVER (PARTITION BY currency ORDER BY opens_at) AS previous

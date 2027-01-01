@@ -6,9 +6,12 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -128,11 +131,16 @@ public class SettlementCycles implements ClearingCycles {
     }
 
     public List<SettlementPosition> positions(long cycleId) {
-        return jdbc.sql("SELECT * FROM settlement_position WHERE cycle_id = ? ORDER BY bank_code")
-                .param(cycleId)
-                .query((rs, row) -> new SettlementPosition(rs.getString("bank_code"), rs.getInt("payment_count"),
-                        rs.getInt("incoming_count"), rs.getLong("incoming_amount"), rs.getLong("net_amount")))
-                .list();
+        return positions(List.of(cycleId)).getOrDefault(cycleId, List.of());
+    }
+
+    /** By cycle, in one query. A cycle without payments is left out. */
+    public Map<Long, List<SettlementPosition>> positions(Collection<Long> cycleIds) {
+        return jdbc.sql("SELECT * FROM settlement_position WHERE cycle_id = ANY(?) ORDER BY bank_code")
+                .param(cycleIds.toArray(Long[]::new))
+                .query((rs, row) -> Map.entry(rs.getLong("cycle_id"), new SettlementPosition(rs.getString("bank_code"), rs.getInt("payment_count"),
+                        rs.getInt("incoming_count"), rs.getLong("incoming_amount"), rs.getLong("net_amount"))))
+                .list().stream().collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
     }
 
     void addPosition(long cycleId, SettlementPosition position) {

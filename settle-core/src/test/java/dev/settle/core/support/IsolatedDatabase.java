@@ -57,11 +57,20 @@ public final class IsolatedDatabase implements AutoCloseable {
      * that maintain balances themselves, to show what goes wrong then. The ledger cannot be used any more.
      */
     public void leaveBalancesToTheCaller() {
-        JdbcClient owner = JdbcClient.create(new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                PostgresTestcontainer.jdbcUrl(name), PostgresTestcontainer.POSTGRES.getUsername(), PostgresTestcontainer.POSTGRES.getPassword()));
+        JdbcClient owner = owner();
         owner.sql("ALTER TABLE posting DISABLE TRIGGER posting_changes_balance").update();
         owner.sql("ALTER TABLE account_balance DISABLE TRIGGER account_balance_only_by_posting").update();
         owner.sql("GRANT UPDATE ON account_balance TO settle_app").update();
+    }
+
+    /** Lets the planner know what is in the tables, as autovacuum does after a while. */
+    public void analyze() {
+        owner().sql("VACUUM ANALYZE").update();
+    }
+
+    private JdbcClient owner() {
+        return JdbcClient.create(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                PostgresTestcontainer.jdbcUrl(name), PostgresTestcontainer.POSTGRES.getUsername(), PostgresTestcontainer.POSTGRES.getPassword()));
     }
 
     public HikariDataSource dataSource() {

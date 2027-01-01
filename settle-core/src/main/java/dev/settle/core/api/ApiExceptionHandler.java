@@ -1,5 +1,6 @@
 package dev.settle.core.api;
 
+import dev.settle.core.console.Page;
 import dev.settle.core.db.TemporaryDatabaseFailure;
 import dev.settle.core.idempotency.IdempotencyInProgressException;
 import dev.settle.core.idempotency.IdempotencyKeyReusedException;
@@ -45,6 +46,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(BadRequestException.class)
     ProblemDetail badRequest(BadRequestException e) {
+        return problem(HttpStatus.BAD_REQUEST, "invalid-request", e.getMessage());
+    }
+
+    @ExceptionHandler(Page.InvalidCursorException.class)
+    ProblemDetail invalidCursor(Page.InvalidCursorException e) {
         return problem(HttpStatus.BAD_REQUEST, "invalid-request", e.getMessage());
     }
 
@@ -113,10 +119,13 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     protected ResponseEntity<Object> createResponseEntity(Object body, HttpHeaders headers, HttpStatusCode status,
             WebRequest request) {
         if (body instanceof ProblemDetail problem && !String.valueOf(problem.getType()).startsWith("https:")) {
-            if (status.isSameCodeAs(HttpStatus.BAD_REQUEST)) {
-                problem.setType(type("invalid-request"));
-            } else if (status.isSameCodeAs(HttpStatus.NOT_FOUND)) {
-                problem.setType(type("not-found"));
+            switch (HttpStatus.resolve(status.value())) {
+                case BAD_REQUEST -> problem.setType(type("invalid-request"));
+                case NOT_FOUND -> problem.setType(type("not-found"));
+                case METHOD_NOT_ALLOWED -> problem.setType(type("method-not-allowed"));
+                case NOT_ACCEPTABLE -> problem.setType(type("not-acceptable"));
+                case UNSUPPORTED_MEDIA_TYPE -> problem.setType(type("unsupported-media-type"));
+                case null, default -> { } // about:blank, which means that the status says it all
             }
         }
         return super.createResponseEntity(body, headers, status, request);

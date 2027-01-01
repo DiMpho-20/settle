@@ -17,6 +17,7 @@ import dev.settle.core.reconciliation.StatementMatcher.Result;
 import dev.settle.core.reconciliation.StatementReader.InvalidStatementException;
 import dev.settle.core.settlement.SettlementCycle;
 import dev.settle.core.settlement.SettlementCycles;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -201,7 +202,12 @@ public class Reconciliation {
 
     /** The statements received for a cycle; a bank that is not listed has not delivered one. */
     public List<StatementSummary> statements(long cycleId) {
-        return repository.statements(cycleId);
+        return statements(List.of(cycleId)).getOrDefault(cycleId, List.of());
+    }
+
+    /** The same for several cycles in one query. A cycle without statements is left out. */
+    public Map<Long, List<StatementSummary>> statements(Collection<Long> cycleIds) {
+        return repository.statements(cycleIds);
     }
 
     /** Statements that could not be used, latest refusal first. */

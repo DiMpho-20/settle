@@ -10,12 +10,14 @@ import dev.settle.core.settlement.SettlementCycle;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.springframework.jdbc.core.RowMapper;
@@ -312,23 +314,24 @@ class ReconciliationRepository {
                 .params(itemId, by.operator().trim(), by.reason().trim()).update();
     }
 
-    List<StatementSummary> statements(long cycleId) {
+    /** By cycle, in one query. */
+    Map<Long, List<StatementSummary>> statements(Collection<Long> cycleIds) {
         return jdbc.sql("""
-                        SELECT s.participant_code, s.received_at, s.entry_count, s.total_amount,
+                        SELECT s.cycle_id, s.participant_code, s.received_at, s.entry_count, s.total_amount,
                                count(i.id) FILTER (WHERE i.result = 'MATCHED')::int AS matched,
                                count(i.id) FILTER (WHERE i.result <> 'MATCHED')::int AS exceptions,
                                count(i.id) FILTER (WHERE i.result <> 'MATCHED' AND r.item_id IS NULL)::int AS open
                           FROM participant_statement s
                           LEFT JOIN reconciliation_item i ON i.statement_id = s.id
                           LEFT JOIN reconciliation_resolution r ON r.item_id = i.id
-                         WHERE s.cycle_id = ?
+                         WHERE s.cycle_id = ANY(?)
                          GROUP BY s.id ORDER BY s.participant_code
                         """)
-                .param(cycleId)
-                .query((rs, row) -> new StatementSummary(rs.getString("participant_code"),
+                .param(cycleIds.toArray(Long[]::new))
+                .query((rs, row) -> Map.entry(rs.getLong("cycle_id"), new StatementSummary(rs.getString("participant_code"),
                         rs.getTimestamp("received_at").toInstant(), rs.getInt("entry_count"), rs.getLong("total_amount"),
-                        rs.getInt("matched"), rs.getInt("exceptions"), rs.getInt("open")))
-                .list();
+                        rs.getInt("matched"), rs.getInt("exceptions"), rs.getInt("open"))))
+                .list().stream().collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
     }
 
     /** The ids that could be Settle's. Anything else a bank writes there cannot name a payment. */

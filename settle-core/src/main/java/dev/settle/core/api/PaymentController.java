@@ -1,5 +1,7 @@
 package dev.settle.core.api;
 
+import dev.settle.core.console.Page;
+import dev.settle.core.console.PaymentBrowser;
 import dev.settle.core.idempotency.IdempotencyService;
 import dev.settle.core.idempotency.StoredResponse;
 import dev.settle.core.ledger.AccountId;
@@ -9,12 +11,20 @@ import dev.settle.core.payments.Beneficiary;
 import dev.settle.core.payments.InTransitGate;
 import dev.settle.core.payments.Payment;
 import dev.settle.core.payments.PaymentService;
+import dev.settle.core.payments.PaymentState;
+import dev.settle.core.payments.PaymentValidationException;
 import dev.settle.core.payments.SubmitPayment;
+import dev.settle.core.security.GuestAccounts;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.time.Instant;
+import java.util.Collection;
 import java.util.Currency;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -27,6 +37,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,10 +54,14 @@ class PaymentController {
     private final AccountGate accounts;
     private final InTransitGate gate;
     private final JsonMapper json;
+    private final PaymentBrowser browser;
+    private final GuestAccounts guests;
     private final Counter replays;
 
     PaymentController(PaymentService payments, IdempotencyService idempotency, AccountGate accounts, InTransitGate gate, JsonMapper json,
-                      MeterRegistry metrics) {
+                      PaymentBrowser browser, GuestAccounts guests, MeterRegistry metrics) {
+        this.browser = browser;
+        this.guests = guests;
         this.payments = payments;
         this.idempotency = idempotency;
         this.accounts = accounts;
@@ -63,9 +78,15 @@ class PaymentController {
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<String> submit(
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
-            @RequestBody PaymentRequest request) {
+            @RequestBody PaymentRequest request, HttpServletRequest caller) {
         String key = Requests.idempotencyKey(idempotencyKey);
         SubmitPayment command = toCommand(request);
+        // The same answer as for an account that does not exist.
+        for (AccountId account : command.payee() == null ? List.of(command.payer()) : List.of(command.payer(), command.payee())) {
+            if (!guests.mayUse(caller, account.value())) {
+                throw new PaymentValidationException("account " + account + " does not exist");
+            }
+        }
 
         Supplier<StoredResponse> once = () -> idempotency.execute(SCOPE, key, command.fingerprint(), beforeV14(command), () -> {
             Payment payment = payments.submit(command);
@@ -100,6 +121,36 @@ class PaymentController {
             return Optional.empty();
         }
     }
+
+    /**
+     * Payments page by page, the newest first. {@code state} can be given several times, and
+     * {@code reference} is how it begins. A guest may look for accounts and references only among the
+     * payments of their own accounts, because a hit would say something about somebody else.
+     */
+    @GetMapping
+    Page<PaymentBrowser.Listed> list(@RequestParam(required = false) Set<PaymentState> state,
+                                     @RequestParam(required = false) Instant from, @RequestParam(required = false) Instant to,
+                                     @RequestParam(required = false) Long payerAccountId, @RequestParam(required = false) Long payeeAccountId,
+                                     @RequestParam(required = false) Long accountId,
+                                     @RequestParam(required = false) String bank, @RequestParam(required = false) String reference,
+                                     @RequestParam(defaultValue = "newest") Order order,
+                                     @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "25") int limit,
+                                     HttpServletRequest request) {
+        Requests.period(from, to);
+        String beginning = reference == null || reference.isBlank() ? null : reference;
+        List<Long> own = guests.limitedTo(request);
+        boolean personal = payerAccountId != null || payeeAccountId != null || accountId != null || beginning != null;
+        Collection<Long> of = own == null || !personal ? null : own;
+        if (accountId != null) {
+            of = own == null || own.contains(accountId) ? List.of(accountId) : List.of();
+        }
+        Page<PaymentBrowser.Listed> page = browser.find(new PaymentBrowser.Filter(state, from, to, payerAccountId, payeeAccountId, bank,
+                beginning, of, order == Order.oldest), cursor, Requests.pageSize(limit));
+        return own == null ? page : new Page<>(page.items().stream().map(payment -> GuestView.of(payment, own)).toList(), page.next());
+    }
+
+    /** As it is written in the address. */
+    enum Order { newest, oldest }
 
     @GetMapping("/{id}")
     PaymentResponse get(@PathVariable UUID id) {

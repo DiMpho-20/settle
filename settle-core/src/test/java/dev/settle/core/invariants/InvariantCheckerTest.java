@@ -522,6 +522,20 @@ class InvariantCheckerTest {
     }
 
     @Test
+    void detectsAPaymentThatIsReturnedTwiceOrToSomewhereElse() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            UUID incoming = credited(jdbc, "CREDITED", cycle(jdbc, "XTS", "OPEN"), 100);
+            long account = jdbc.sql("SELECT account_id FROM incoming_payment WHERE id = ?").param(incoming).query(Long.class).single();
+            for (String state : List.of("REVERSED", "ACCEPTED", "ACCEPTED")) {
+                UUID payment = payment(jdbc, state, account, account(jdbc, "ZAR"), 100);
+                jdbc.sql("INSERT INTO incoming_payment_return (incoming_payment_id, payment_id, operator, reason) VALUES (?, ?, 'x', 'x')")
+                        .params(incoming, payment).update();
+            }
+        });
+        assertThat(details(violations, "I4")).hasSize(4).anyMatch(detail -> detail.endsWith("2 returns that did not fail"));
+    }
+
+    @Test
     void detectsAnIncomingPaymentLeftOutOfItsSettledCycle() throws Exception {
         List<Violation> violations = withPlantedState(jdbc -> credited(jdbc, "CREDITED", cycle(jdbc, "XTS", "SETTLED"), 100));
         assertThat(details(violations, "S3")).singleElement().asString().contains("is CREDITED", "cycle " + lastCycle + " is SETTLED");

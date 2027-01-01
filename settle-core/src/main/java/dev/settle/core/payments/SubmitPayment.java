@@ -43,7 +43,7 @@ public record SubmitPayment(AccountId payer, AccountId payee, Beneficiary benefi
             throw new PaymentValidationException("give exactly one of a payee account or a beneficiary");
         }
         if (amount.minorUnits() <= 0) {
-            throw new PaymentValidationException("amount must be positive");
+            throw new PaymentValidationException("amount must be more than zero");
         }
         if (reference != null && reference.length() > 140) {
             throw new PaymentValidationException("reference must be at most 140 characters");

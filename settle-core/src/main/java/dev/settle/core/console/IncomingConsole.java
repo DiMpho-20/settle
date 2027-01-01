@@ -1,5 +1,7 @@
 package dev.settle.core.console;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import dev.settle.core.incoming.ReturnIncoming;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -26,19 +28,27 @@ public class IncomingConsole {
      */
     public record Incoming(UUID id, String bankCode, String state, String amount, String currency, String debtorName,
                            String creditor, String creditorAccount, String reference, String messageId, String endToEndId,
-                           String reasonCode, String reason, Instant expiresAt, Instant decidedAt, Long settlementCycleId) {}
+                           String reasonCode, String reason, Instant expiresAt, Instant decidedAt, Long settlementCycleId,
+                           @JsonIgnore boolean fromKnownAccount) {}
 
     /** @param what CREDITED, REJECTED, SETTLED, or REUSED_ID for other content under the same message id */
     public record Event(Instant at, String what, String detail) {}
 
-    /** @param entries the ledger entry that credited it; none if it was rejected */
-    public record History(Incoming payment, List<Event> events, List<LedgerEntry> entries) {}
+    /**
+     * @param entries the ledger entry that credited it; none if it was rejected
+     * @param returns attempts to send the money back, the first one first
+     * @param returnable whether it can be sent back now
+     */
+    public record History(Incoming payment, List<Event> events, List<LedgerEntry> entries, List<ReturnIncoming.Return> returns,
+                          boolean returnable) {}
 
     private final JdbcClient jdbc;
     private final LedgerEntries ledgerEntries;
+    private final ReturnIncoming returns;
 
-    IncomingConsole(JdbcClient jdbc, LedgerEntries ledgerEntries) {
+    IncomingConsole(JdbcClient jdbc, LedgerEntries ledgerEntries, ReturnIncoming returns) {
         this.jdbc = jdbc;
+        this.returns = returns;
         this.ledgerEntries = ledgerEntries;
     }
 
@@ -55,7 +65,11 @@ public class IncomingConsole {
 
     public Optional<History> history(UUID id) {
         return jdbc.sql(SELECT + " WHERE p.id = ?").param(id).query(IncomingConsole::map).optional()
-                .map(payment -> new History(payment, events(id), ledgerEntries.ofIncomingPayment(id)));
+                .map(payment -> {
+                    List<ReturnIncoming.Return> attempts = returns.of(id);
+                    return new History(payment, events(id), ledgerEntries.ofIncomingPayment(id), attempts, !payment.state().equals("REJECTED")
+                            && payment.fromKnownAccount() && attempts.stream().allMatch(attempt -> attempt.state() == ReturnIncoming.State.FAILED));
+                });
     }
 
     private List<Event> events(UUID id) {
@@ -71,6 +85,7 @@ public class IncomingConsole {
                 rs.getString("creditor_name"), rs.getString("creditor_account"), rs.getString("reference"),
                 rs.getString("message_id"), rs.getString("end_to_end_id"), rs.getString("reason_code"), rs.getString("reason"),
                 rs.getTimestamp("expires_at") == null ? null : rs.getTimestamp("expires_at").toInstant(),
-                rs.getTimestamp("decided_at").toInstant(), rs.getObject("settlement_cycle_id", Long.class));
+                rs.getTimestamp("decided_at").toInstant(), rs.getObject("settlement_cycle_id", Long.class),
+                rs.getString("debtor_account") != null);
     }
 }
