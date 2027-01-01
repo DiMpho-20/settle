@@ -9,7 +9,7 @@ Where Settle stands after Sprint 14, for whoever goes on with it.
 | Branch | `sprint-14`, based on `main` at `cf3ba2d`. The state that was tested is its last commit |
 | Milestones | 0 to 8 of [Sprint 14](MILESTONES.md#sprint-14-audit-remediation) are complete |
 | Findings | 21 of 24 resolved, 2 decided on purpose, 1 blocked ([each one](AUDIT_REMEDIATION.md)) |
-| Online | [dm20-settle.onrender.com](https://dm20-settle.onrender.com) runs `main`. Sprint 14 arrives there with its merge |
+| Online | [dm20-settle.onrender.com](https://dm20-settle.onrender.com) runs Sprint 14 since 1 January 2027 |
 | Known failures | None |
 
 ## Test results

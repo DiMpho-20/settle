@@ -4,6 +4,12 @@ Welcome to the technical documentation for **Settle**, a payment ledger and swit
 
 Everything is simulated. There are no real banks and no real money.
 
+## Live
+
+- **[Settle](https://dm20-settle.onrender.com):** the running app. Choose **Log in**, then **Look around as a guest**. The free server sleeps when nobody uses it, so the first page can take two to three minutes.
+- **API base URL:** `https://dm20-settle.onrender.com`, with every endpoint in the [API reference](api/reference.md).
+- **[Source code](https://github.com/DiMpho-20/settle)** on GitHub.
+
 ## Quick Links
 
 - **[Technical Tour](tour.md):** the whole system on one page.
@@ -173,7 +179,7 @@ Sprint 13 turns one bank into several, and lets them pay Settle's customers ([PR
 
 ## Sprint 14 Summary
 
-Sprint 14 closes the findings of the [second audit](implementation/AUDIT_REMEDIATION.md) and adds what was still missing.
+Sprint 14 closes the findings of the [second audit](implementation/AUDIT_REMEDIATION.md) and adds what was still missing ([PR 75](https://github.com/DiMpho-20/settle/pull/75)).
 
 - **Payments and accounts in the console:** every payment can be found and made there, and each account has a statement.
 - **Returns:** an operator can [send an incoming payment back](design/incoming-payments.md#sending-one-back), once.
