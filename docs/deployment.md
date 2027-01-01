@@ -1,20 +1,22 @@
 # Deploying Settle
 
-Settle runs online on [Render](https://render.com)'s **free tier ($0)**. Three pieces are described in [`render.yaml`](https://github.com/DiMpho-20/settle/blob/main/render.yaml), a Render Blueprint:
+Settle runs online for **$0**: the two applications on [Render](https://render.com)'s free tier and the database on [Neon](https://neon.com)'s free plan. The two Render services are described in [`render.yaml`](https://github.com/DiMpho-20/settle/blob/main/render.yaml), a Render Blueprint. The Neon database is created by hand once:
 
 | Piece | Render type | Reachable from |
 |---|---|---|
 | `dm20-settle`: settle-core (API, operator desk, failure lab) | Free web service | The internet, behind the operator login |
 | `dm20-settle-bank`: the simulated bank | Free web service | The internet, but it only serves callers holding the shared token |
-| `settle-db`: PostgreSQL 18 | Free Render Postgres | Only Render services (`ipAllowList: []`) |
+| `settle`: PostgreSQL 18 | Neon Free project | Anyone holding the connection string, always over TLS |
 
-Everything runs in Frankfurt, the closest Render region to South Africa.
+Everything runs in Frankfurt (Neon's `AWS Europe Central 1`), the closest region to South Africa.
+
+Why not Render's own free database: it expires 30 days after it is created and is deleted after a further 14 days. Neon's free database does not expire.
 
 > Simulation only. The deployed app moves synthetic money between synthetic accounts and a simulated bank. It never connects to a real bank.
 
 ## What the free tier means for Settle
 
-These are Render's free-tier rules as of December 2026, and how Settle copes with each:
+These are the free-tier rules as of January 2027, and how Settle copes with each:
 
 | Free-tier rule | Effect on Settle | What the setup does about it |
 |---|---|---|
@@ -22,7 +24,8 @@ These are Render's free-tier rules as of December 2026, and how Settle copes wit
 | The bank sleeps too | An instruction sent to a sleeping bank times out | Settle pings the bank every 10 minutes while Settle is awake (`SETTLE_SWITCH_KEEP_AWAKE_INTERVAL`). It retries an instruction up to 40 times (`SETTLE_OUTBOX_MAXATTEMPTS`) and waits 3 minutes before an instruction expires (`SETTLE_INSTRUCTION_LIFETIME`), so a waking bank still gets it. Rehearsed: a payment sent while the bank was down for 60 seconds ended CLEARED, not refunded |
 | Free web services can't receive private-network traffic | Settle and the bank must call each other over their public `https://…onrender.com` URLs | Every bank endpoint except `/actuator/health` needs the shared `Settle-Participant-Token`, and Settle sends it on every call |
 | 750 free instance hours a month for the whole workspace, and sleeping doesn't count | Two services awake all the time would need about 1,460 hours | They only run while someone uses the demo, so this is fine for occasional use |
-| A free Postgres database **expires 30 days after creation**, and is deleted after a further 14-day grace period. Only one free database per workspace, 1 GB, no backups | The demo's data disappears after about 6 weeks | Before day 30, either upgrade the database to the paid `0.1c-256mb` plan ($6/month, keeps the data) or delete it and apply the Blueprint again for a fresh, empty demo |
+| Neon Free: 100 compute hours (CU-hours) a project a month, 1 GB of storage. The database suspends after 5 minutes without queries and wakes in well under a second | Settle queries the database every half second while it is awake, so the database is awake exactly while Settle is, plus 5 minutes | Fix the compute size at 0.25 CU (minimum and maximum). Settle keeps the bank awake, so the two Render services share the 750 hours about equally: at most about 375 hours of Settle, which is about 94 CU-hours. If the month's CU-hours still run out, Neon suspends the database until the next month. Nothing is deleted |
+| Settle wakes from sleep | A sleeping Render service is stopped, so Settle starts from scratch and opens new connections | The first connection wakes the database. The pool waits up to 5 seconds for a connection, which is enough |
 | No persistent disks | The bank's books are in memory and reset when it sleeps or restarts | Settle's own records are in PostgreSQL and are kept. Crash-and-recover demos with the bank's journal are for Docker Compose. A bank that forgot its books also sends statements without those payments, so reconciliation reports them as `MISSING_FROM_STATEMENT` |
 
 ## What protects the public deployment
@@ -41,24 +44,32 @@ The Blueprint sets `SETTLE_SECURITY_ENABLED=true`. With that on:
   - With more than one bank, give each a secret of its own. Otherwise one could speak for another.
   - It is checked before the body is read, so a caller without it cannot make Settle hold one.
   - Settle sends it on every call to the bank, and the bank answers 401 without it. Without it, anyone could read the bank's accounts or change its failure behaviour.
-- **Least privilege.** Settle connects as `settle_app`, which cannot update or delete ledger history. Flyway creates that role on first start, using the owner credentials from the database's connection string.
+- **Least privilege.** Settle connects as `settle_app`, which cannot update or delete ledger history. Flyway creates that role on first start, using the owner credentials from the database's connection string (`neondb_owner` on Neon, which may create roles). Neon refuses a weak password for a role created this way; the one Render generates is long enough.
+- **Encrypted database connection.** The `sslmode=require` and `channel_binding=require` of Neon's connection string are passed on to the JDBC driver.
 - **Failure lab.** A running scenario changes how the bank treats *every* payment until it ends. Only the signed-in operator can start one, and leaving the page puts the bank back to normal.
 
 ## First deployment
 
-These steps are done by the account owner in the Render dashboard. No card is needed for the free tier.
+These steps are done by the account owner in the Neon and Render dashboards. Neither needs a card for the free tier.
 
-1. Sign in to Render, then choose **New → Blueprint**.
-2. Connect GitHub, choose the `settle` repository and the `main` branch.
-3. When Render asks for the values marked `sync: false`, enter:
+1. **Create the database on Neon.** Sign in to [Neon](https://console.neon.tech) and create a project:
+   - name `settle`, PostgreSQL 18, region AWS Europe Central 1 (Frankfurt);
+   - under the compute's settings, set both the minimum and the maximum size to **0.25 CU**;
+   - click **Connect**, turn **Connection pooling off** and copy the connection string. It starts with `postgresql://neondb_owner:` and ends with `?sslmode=require&channel_binding=require`.
+
+   Use the direct string, not the pooled one (with `-pooler` in its host name). Neon's pooler hands a connection to another client between transactions, while Settle sets its time limits once per connection and Flyway holds a lock for the whole migration. Settle has its own pool of 10 connections.
+2. Sign in to Render, then choose **New → Blueprint**.
+3. Connect GitHub, choose the `settle` repository and the `main` branch.
+4. When Render asks for the values marked `sync: false`, enter:
+   - `SETTLE_DATABASE_URL`: the Neon connection string from step 1.
    - `SETTLE_OPERATOR_USERNAME`: the operator's user name.
    - `SETTLE_OPERATOR_PASSWORD`: a password of at least 12 characters. Keep it in a password manager. It is never stored in the repository.
-4. Click **Apply**. Render creates the database, builds both Docker images and starts them. The first build takes several minutes.
-5. **Check the two URLs.** The Blueprint assumes `https://dm20-settle.onrender.com` and `https://dm20-settle-bank.onrender.com`. If Render gave either service a different URL (shown at the top of its page), set it under **Environment** and save. Each change redeploys the service.
+5. Click **Apply**. Render builds both Docker images and starts them. The first build takes several minutes. On its first start Settle creates its tables in Neon.
+6. **Check the two URLs.** The Blueprint assumes `https://dm20-settle.onrender.com` and `https://dm20-settle-bank.onrender.com`. If Render gave either service a different URL (shown at the top of its page), set it under **Environment** and save. Each change redeploys the service.
    - `SETTLE_SIMA_URL` on `dm20-settle` is the bank's URL.
    - `SIM_SETTLE_URL` on `dm20-settle-bank` is Settle's URL.
-6. Open Settle's URL. You get the sign-in page. Sign in and the operator desk opens.
-7. From your own machine, run the demo against it:
+7. Open Settle's URL. You get the sign-in page. Sign in and the operator desk opens.
+8. From your own machine, run the demo against it:
 
    ```bash
    SETTLE_URL=https://dm20-settle.onrender.com SETTLE_USER=<user> SETTLE_PASSWORD=<password> ./scripts/demo.sh
@@ -73,14 +84,14 @@ To get an always-on demo whose bank is never on the public internet (about $20 a
 - Set `plan: 0.5c-512mb` on both services.
 - Make the bank `type: pserv`, a private service. Remove its `healthCheckPath`.
 - Point Settle at it with `SETTLE_SIMA_HOSTPORT` (`fromService … property: hostport`) instead of `SETTLE_SIMA_URL`, and the bank at Settle with `SIM_SETTLE_HOSTPORT`.
-- Set `plan: 0.1c-256mb` on the database. The keep-awake ping and the longer timings can then go.
+- Keep the Neon database, or move to a paid database on Render (`0.1c-256mb`, $6/month, with `SETTLE_DATABASE_URL` `fromDatabase … property: connectionString`) so that it can be reached from Render's private network only. The keep-awake ping and the longer timings can then go.
 
 ## Configuration reference
 
 | Variable | Service | Meaning |
 |---|---|---|
 | `PORT` | both | Port the app listens on (8080 Settle, 8090 bank) |
-| `SETTLE_DATABASE_URL` | Settle | `postgres://user:password@host:port/db` from Render; turned into the JDBC URL and the owner credentials |
+| `SETTLE_DATABASE_URL` | Settle | `postgresql://user:password@host[:port]/db[?sslmode=…&channel_binding=…]` from Neon or Render; turned into the JDBC URL and the owner credentials |
 | `SETTLE_DB_URL`, `SETTLE_DB_OWNER`, `SETTLE_DB_OWNER_PASSWORD` | Settle | Explicit alternatives to `SETTLE_DATABASE_URL` (used by Docker Compose) |
 | `SETTLE_DB_USER`, `SETTLE_DB_PASSWORD` | Settle | The least-privileged application role and its password (generated on Render) |
 | `SETTLE_SIMA_URL` or `SETTLE_SIMA_HOSTPORT` | Settle | Where the simulated bank is |
@@ -112,6 +123,8 @@ Results:
 - `demo.sh` with the operator login ran all six steps: the payment to the bank cleared and the payment to an unknown account was reversed.
 - With the bank stopped for 60 seconds while a payment was sent, the payment ended CLEARED once the bank was back.
 - Memory after the demo: Settle about 215 MB and the bank about 170 MB, both of 512 MB.
+
+That rehearsal used PostgreSQL in Docker, not Neon. The move to Neon (January 2027) was checked against Neon's documentation and by tests of how the connection string is read, but it has not been tried against a Neon database before the first deployment.
 
 ## Known limits of the deployed demo
 
