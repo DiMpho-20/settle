@@ -37,7 +37,7 @@ trap 'behave "{}" 2>/dev/null || true' EXIT
 
 ALICE=$(curl -fsS -X POST "$BASE/sim/accounts" -H 'Content-Type: application/json' \
   -d '{"name":"Alice","currency":"ZAR"}' | json_field id)
-curl -fsS -X POST "$BASE/sim/accounts/$ALICE/deposits" -H 'Content-Type: application/json' -d '{"amount":"100.00"}'
+curl -fsS -X POST "$BASE/sim/accounts/$ALICE/deposits" -H 'Content-Type: application/json' -H "Idempotency-Key: deposit-$RANDOM-$RANDOM-$RANDOM" -d '{"amount":"100.00"}'
 behave '{}'
 
 echo "== 1. Two payments clear, so Settle owes the bank for both"

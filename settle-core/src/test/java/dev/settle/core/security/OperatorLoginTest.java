@@ -1,8 +1,8 @@
 package dev.settle.core.security;
 
-import dev.settle.core.paymentswitch.ParticipantTokens;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.settle.core.paymentswitch.ParticipantTokens;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.MutableClock;
 import java.net.CookieManager;
@@ -15,6 +15,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -69,10 +70,29 @@ class OperatorLoginTest {
         }
     }
 
+    /** Files are kept and compared, answers about money are never kept. */
+    @Test
+    void browsersKeepFilesAndNotAnswers() throws Exception {
+        for (String file : new String[] {"/home/entry.css", "/console/common.js", "/console/login.html"}) {
+            HttpResponse<String> first = get(file);
+            assertThat(first.headers().firstValue("Cache-Control")).as(file).hasValue("no-cache, private");
+            String tag = first.headers().firstValue("ETag").orElseThrow();
+            assertThat(send(request(file).header("If-None-Match", tag).GET()).statusCode()).as(file).isEqualTo(304);
+            assertThat(send(request(file).header("If-None-Match", "\"another\"").GET()).statusCode()).as(file).isEqualTo(200);
+        }
+        assertThat(get("/console/schibsted-grotesk.woff2").headers().firstValue("Cache-Control")).hasValue("max-age=2592000, private");
+        for (String path : new String[] {"/ops/desk", "/session", "/ops/invariants"}) {
+            HttpResponse<String> answer = send(request(path).header("Authorization", BASIC).GET());
+            assertThat(answer.headers().firstValue("Cache-Control").orElseThrow()).as(path).contains("no-store");
+        }
+        assertThat(get("/console/desk.html").headers().firstValue("Cache-Control").orElseThrow()).as("the way to the sign-in page").contains("no-store");
+    }
+
     /** The list of public files is written out here on purpose: opening another one has to be done in two places. */
     @Test
     void theHomepageNeedsNoLoginAndNothingElseBecamePublic() throws Exception {
-        Set<String> open = Set.of("/home/sign-up.html", "/home/sign-up.js", "/home/card.css", "/home/call.js", "/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js", "/home/entry.css", "/home/flower.js", "/console/login.html", "/console/login.js",
+        Set<String> open = Set.of("/home/sign-up.html", "/home/sign-up.js", "/home/card.css", "/home/call.js", "/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js",
+                "/home/entry.css", "/home/flower.js", "/console/login.html", "/console/login.js",
                 "/console/common.js", "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt");
         assertThat(get("/").statusCode()).isEqualTo(200);
         Resource[] files = new PathMatchingResourcePatternResolver().getResources("classpath:/static/**/*.*");
@@ -192,6 +212,36 @@ class OperatorLoginTest {
         assertThat(basic("correct horse battery").statusCode()).isEqualTo(200);
         assertThat(basic("guess").statusCode()).as("counted from the start again").isEqualTo(401);
         assertThat(basic("correct horse battery").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void guessesSentAtTheSameMomentAreNotAllLookedAt() throws Exception {
+        List<Integer> answers = atOnce(30, i -> basic("guess " + i));
+        assertThat(answers).containsOnly(401, 429);
+        assertThat(answers.stream().filter(status -> status == 401)).hasSize(LoginThrottle.FREE_ATTEMPTS);
+        clock.advance(Duration.ofMinutes(2));
+        assertThat(basic("correct horse battery").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void aScriptCanSendManyRequestsWithTheRightPasswordAtOnce() throws Exception {
+        assertThat(atOnce(30, i -> basic("correct horse battery"))).containsOnly(200);
+    }
+
+    private interface Call {
+        HttpResponse<String> send(int number) throws Exception;
+    }
+
+    private static List<Integer> atOnce(int times, Call call) throws Exception {
+        try (var clients = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            List<java.util.concurrent.Callable<Integer>> calls = java.util.stream.IntStream.range(0, times)
+                    .<java.util.concurrent.Callable<Integer>>mapToObj(i -> () -> call.send(i).statusCode()).toList();
+            List<Integer> answers = new java.util.ArrayList<>();
+            for (var answer : clients.invokeAll(calls)) {
+                answers.add(answer.get());
+            }
+            return answers;
+        }
     }
 
     @AfterEach

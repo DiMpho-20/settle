@@ -8,7 +8,7 @@ This page documents every endpoint of Settle, and of the simulated bank it talks
 
 - every endpoint needs the operator login, except the health check and the reports from other banks. Scripts send it with HTTP Basic;
 - a [customer](#customers) reaches `/me` with their own login, and everything else answers `403`;
-- a [guest](#post-loginguest), if guests are let in, may read what the console shows, without names. Everything else answers `403`;
+- a [guest](../operations/access.md), if guests are let in, may read what the console shows, without names, and pay from demo accounts of their own. Everything else answers `403`;
 - what a bank sends needs the `Settle-Participant-Token` header, with that bank's own secret if it has one.
 
 Without them the answer is `401`, or the sign-in page for a browser.
@@ -40,6 +40,9 @@ Errors are RFC 9457 problem details, with content type `application/problem+json
 | `not-found` | `404` | No such payment, account, bank, event or report |
 | `idempotency-request-in-progress` | `409` | The first request with this key is still running. Try again after `Retry-After` seconds |
 | `too-many-failed-logins` | `429` | Five logins from this address failed. `Retry-After` says for how many seconds further ones are refused |
+| `too-many-requests` | `429` | This address sent more than its [limit](../operations/access.md#limits-for-each-address). `Retry-After` says when it can go on |
+| `scenario-unavailable` | `409` | The failure lab cannot show this failure with this bank |
+| `method-not-allowed`, `not-acceptable`, `unsupported-media-type` | `405`, `406`, `415` | The request does not fit the endpoint |
 | `repair-not-allowed` | `409` | The operator action would be unsafe or pointless. Nothing changed |
 | `money-on-its-way` | `409` | The account cannot be deleted yet, because a payment could still come back to it |
 | `account-closed` | `409` | The account is closed and takes no more entries |
@@ -53,7 +56,7 @@ Errors are RFC 9457 problem details, with content type `application/problem+json
 | `temporarily-unavailable` | `503` | Settle could not do it just now, for example because a lock or a database connection did not become free in time. Send the same request again after `Retry-After` seconds, with the same `Idempotency-Key` if it had one |
 | `bank-unavailable` | `503` | A simulated bank did not answer a simulation endpoint |
 
-Errors say what is wrong in terms of the request and never show internals. Other statuses that the web server answers by itself, such as `405` and `415`, are problem details without a `type`.
+Errors say what is wrong in terms of the request and never show internals.
 
 **Requests are read strictly.** All of these get `400` with the name of the field:
 
@@ -114,9 +117,81 @@ Returns the payment in the same shape. `state` is one of the states in the [doma
 
 **Errors:** `404`
 
+### `GET /payments`
+
+Payments page by page, the newest first. All parameters are optional and can be combined.
+
+| Parameter | Finds payments |
+|---|---|
+| `state` | in this state. Can be given several times |
+| `from`, `to` | made at or after `from` and before `to` (ISO 8601) |
+| `payerAccountId`, `payeeAccountId`, `accountId` | paid by, to, or either |
+| `bank` | to this bank |
+| `reference` | whose reference begins like this, in any case |
+| `order` | `newest` (default) or `oldest` first |
+| `limit` | 1 to 100 on each page, 25 by default |
+| `cursor` | after the last page: its `next` |
+
+**Response `200`:**
+
+```json
+{
+  "items": [
+    {
+      "id": "c154f3a7-9fca-40e8-8b98-ff171a2f8b01",
+      "state": "CLEARED",
+      "payerAccountId": 3,
+      "payer": "Alice",
+      "payeeAccountId": null,
+      "payee": "SIMA B-100",
+      "payeeBank": "SIMA",
+      "amount": "40.00",
+      "currency": "ZAR",
+      "reference": "invoice 1001",
+      "rejectionReason": null,
+      "returnsIncomingPayment": null,
+      "createdAt": "2026-12-22T14:24:28.679614Z",
+      "updatedAt": "2026-12-22T14:24:30.102117Z"
+    }
+  ],
+  "next": "AAZAAbQ0c..."
+}
+```
+
+`next` is `null` on the last page. A page begins after the last row of the one before, so payments that arrive meanwhile neither repeat nor hide any.
+
+**Errors:** `400`
+
 ---
 
 ## Accounts
+
+### `GET /accounts`
+
+Customers' accounts, the newest first, in pages like those of payments: `id`, `code`, `name`, `currency` and `balance`. `search` is the beginning of a name or an account code.
+
+### `GET /accounts/{id}/statement`
+
+What moved on a customer's account, the newest first. Takes `from`, `to`, `limit` and `cursor`. Returns the `account`, `next`, and `lines`:
+
+```json
+{
+  "id": 41,
+  "at": "2026-12-22T14:24:28.679614Z",
+  "type": "PAYMENT_ACCEPTED",
+  "direction": "DEBIT",
+  "amount": "40.00",
+  "balanceAfter": "60.00",
+  "description": "Payment to",
+  "counterparty": "SIMA B-100",
+  "reference": "invoice 1001",
+  "paymentId": "c154f3a7-9fca-40e8-8b98-ff171a2f8b01"
+}
+```
+
+`direction` is `DEBIT` if money left the account. `balanceAfter` comes from the ledger's entries, not from a stored number.
+
+**Errors:** `400`, `404` (also for Settle's own accounts)
 
 ### `GET /accounts/{id}`
 
@@ -261,9 +336,30 @@ For operators: the last 50 incoming payments, newest first. `?reference=` finds 
 
 ### `GET /ops/incoming-payments/{id}`
 
-One of them: the `payment` as above; `events`, its history with `at`, `what` (`CREDITED`, `REJECTED`, `SETTLED` or `REUSED_ID`) and `detail`; and `entries`, the [ledger entry](#get-opsledger-entriesid) that credited it.
+One of them: the `payment` as above; `events`, its history with `at`, `what` (`CREDITED`, `REJECTED`, `SETTLED` or `REUSED_ID`) and `detail`; and `entries`, the [ledger entry](#get-opsledger-entriesid) that credited it. `returns` lists the attempts to send it back.
 
 **Errors:** `404`
+
+### `POST /ops/incoming-payments/{id}/return`
+
+Sends the whole amount back to the account it came from, as a payment of its own ([how](../design/incoming-payments.md#sending-one-back)). Needs an `Idempotency-Key`, and `operator` and `reason` as [below](#operations).
+
+**Response `202`** while the other bank has not confirmed it, or `201` if it failed at once:
+
+```json
+{
+  "paymentId": "0d6c0f8e-7a4f-4c38-9a0e-5f1f6a7f3c11",
+  "state": "PENDING",
+  "failure": null,
+  "requestedBy": "Dineo",
+  "reason": "Sent to the wrong customer",
+  "requestedAt": "2027-01-01T10:15:02.118204Z"
+}
+```
+
+`state` is `PENDING`, `RETURNED` or `FAILED` with the payment's reason in `failure`. After `FAILED` the customer has the money, and it can be tried again.
+
+**Errors:** `400`, `404`, `409` (it was never credited, is being returned, or was returned; or the bank did not say where it came from), `422`, `503`
 
 ---
 
@@ -415,6 +511,10 @@ One cycle: what each bank is paid, and how its statement compares.
   "status": "SETTLED",
   "settledAt": "2026-12-23T09:25:01.611771Z",
   "journalEntryId": 4,
+  "centralBank": {
+    "state": "CONFIRMED", "attempts": 0, "problem": null, "askedAt": "2026-12-23T09:25:01.480112Z",
+    "nextAttemptAt": null, "confirmedAt": "2026-12-23T09:25:01.590340Z"
+  },
   "positions": [
     { "bankCode": "SETTLE", "own": true, "payments": 1, "outgoing": "40.00", "incomingPayments": 1, "incoming": "25.00", "net": "-15.00" },
     { "bankCode": "SIMA", "own": false, "payments": 1, "outgoing": "40.00", "incomingPayments": 1, "incoming": "25.00", "net": "15.00" }
@@ -433,7 +533,7 @@ One cycle: what each bank is paid, and how its statement compares.
 }
 ```
 
-`outgoing` is what Settle's customers paid to the bank's in `payments`, and `incoming` what came back in `incomingPayments`. A positive `net` is money the bank receives, a negative one what it pays. `total` adds up all lines of a statement, whatever their direction. While a cycle is `OPEN`, the positions are what has cleared so far, without a line for Settle. A bank missing from `statements` has not delivered a usable one yet.
+`centralBank` is the request to move the money: `ASKING` without an answer, `REFUSED`, or `CONFIRMED`, which settles the cycle. It is `null` while the cycle takes payments, and if nothing cleared in it. `outgoing` is what Settle's customers paid to the bank's in `payments`, and `incoming` what came back in `incomingPayments`. A positive `net` is money the bank receives, a negative one what it pays. `total` adds up all lines of a statement, whatever their direction. While a cycle is `OPEN`, the positions are what has cleared so far, without a line for Settle. A bank missing from `statements` has not delivered a usable one yet.
 
 **Errors:** `404`
 
@@ -503,7 +603,7 @@ Statements that a bank sent and Settle could not use, at most 100. Only those wi
 
 | Field | Holds |
 |---|---|
-| `kind` | `UNREADABLE` (not a statement), `TOO_LARGE`, or `INVALID` (not the one asked for, or it contradicts itself) |
+| `kind` | `UNREADABLE` (not a statement), `TOO_LARGE`, `INVALID` (not the one asked for, or it contradicts itself), or `LOST` (the bank no longer has its books for that period) |
 | `reason` | Why the latest one was refused |
 | `answerStart`, `answerLength` | The beginning of the latest answer and its length in characters; `null` if it was too large |
 | `times`, `firstRefusedAt`, `lastRefusedAt` | How often, and since when |
@@ -579,13 +679,13 @@ Whether a login is required here, and who is signed in. Locally:
 
 ### `POST /login/guest`
 
-Starts a session as a guest ([what it may do](../adr/0016-guest-access.md)). It needs the CSRF token that the sign-in page sets, like every change made with a session.
+Starts a session as a guest ([what it may do](../operations/access.md)). It needs the CSRF token that the sign-in page sets, like every change made with a session.
 
 **Response `204`**, with a session cookie. The session ends after 15 minutes without a request.
 
 **Errors:** `403` without the CSRF token, `404` if guests are not let in, `429` with `Retry-After` while there are too many guests
 
-A guest may then send `GET` to `/session`, `/ops/desk`, `/ops/payments/{id}/history`, `/ops/ledger-entries/{id}`, `/ops/settlement-cycles`, `/ops/settlement-cycles/{id}`, `/ops/reconciliation-exceptions`, `/ops/refused-statements`, `/ops/incoming-payments` and `/ops/incoming-payments/{id}`. Customers appear as `A customer`, operators as `an operator`, and reasons, details and texts from banks are `null`.
+What the console's pages load is then readable. Customers appear as `A customer`, operators as `an operator`, and reasons, references, details and texts from banks are `null`. Lists show the guest's own accounts and payments in full.
 
 ### `GET /login/options`
 
@@ -625,8 +725,8 @@ Opens a customer account.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `name` | string | No | Defaults to the account's code |
-| `currency` | string | Yes | ISO 4217 code |
+| `name` | string | No | 1 to 140 characters, not only spaces. Defaults to the account's code |
+| `currency` | string | Yes | ISO 4217 code of a currency with amounts, so not `XXX` or `XAU` |
 | `overdraftLimit` | string | No | How far below zero it may go. Default: not at all |
 
 **Response `201`:**
@@ -637,9 +737,69 @@ Opens a customer account.
 
 ### `POST /sim/accounts/{id}/deposits`
 
-Adds synthetic money. Takes `amount` and answers `204`.
+Adds synthetic money to a customer's account.
 
-**Errors:** `400`, `404`
+| Header | Required | Notes |
+|---|---|---|
+| `Idempotency-Key` | Yes | As for [payments](#post-payments). The same deposit with the same key is credited once |
+
+Takes `amount`, a positive decimal string, and answers `204` with `Idempotent-Replayed`.
+
+**Errors:** `400`; `404` if there is no such account; `422` if the amount is zero, if the key was used for a different deposit, or if the account is not a customer's. Settle's own accounts, such as money in transit, never take deposits
+
+### `GET /sim/lab`
+
+What the failure lab can run with the bank in `?bank=`, and how long it takes with the settings of this installation. Guests may ask.
+
+**Response `200`:**
+
+```json
+{
+  "bank": "SIMA",
+  "keepsBooks": true,
+  "account": "B-200",
+  "amount": "250.00",
+  "instructionLifetimeSeconds": 20,
+  "scenarios": [
+    { "scenario": "LOSE_ANSWER", "available": true, "unavailableBecause": null, "expectedSeconds": 3, "givesUpAfterSeconds": 99 }
+  ]
+}
+```
+
+`keepsBooks` is `null` if the bank does not answer.
+
+**Errors:** `404` (unknown bank)
+
+### `POST /sim/lab/runs`
+
+Starts a run: one payment of a new account, whose instruction alone meets the failure. Takes `bank` and `scenario` (the names [below](#put-simbankscodescenario), except `NORMAL`). Guests may start every run but `CRASH_BANK`.
+
+**Response `202`:** `paymentId`, `scenario`, `expectedSeconds`, `givesUpAfterSeconds`. Follow it with `GET /ops/payments/{id}/history`.
+
+**Errors:** `400`, `404` (unknown bank), `409` `scenario-unavailable` with the reason in `detail`, `503` (the bank does not answer)
+
+### `GET /sim/lab/runs/{paymentId}/books`
+
+Both sides' books: `timesPaid` (how often the bank credited this payment), `payerStarted`, `payerHas`, and `violations` of the invariants.
+
+**Errors:** `404` if the lab did not make that payment, `503`
+
+### `GET /sim/central-bank`
+
+How the simulated central bank behaves (`scenario`, `requests`), and in `holdings` what its settlements have moved for each bank.
+
+### `PUT /sim/central-bank/behaviour`
+
+Makes the next requests to settle fail. Takes `scenario` and `requests` (1 to 100, default 1), and answers with the same as `GET`.
+
+| `scenario` | What the central bank does |
+|---|---|
+| `NORMAL` | Moves the money and confirms |
+| `LOSE_ANSWER` | Moves the money, but the answer is lost |
+| `STAY_SILENT` | Does nothing and does not answer |
+| `REFUSE` | Refuses |
+
+**Errors:** `400`
 
 ### `GET /sim/banks`
 
@@ -647,7 +807,7 @@ The simulated banks: `[{ "code": "SIMA", "name": "Simulated Bank A" }, ...]`
 
 ### `PUT /sim/banks/{code}/scenario`
 
-Makes a simulated bank fail in a named way until it is changed. Takes `scenario` and answers `204`.
+Makes a simulated bank fail in a named way for every payment until it is changed. Takes `scenario` and answers `204`.
 
 | `scenario` | What the bank does |
 |---|---|
@@ -713,10 +873,13 @@ A separate application, at `http://localhost:8090` for Bank A and `http://localh
 | `POST /instructions` | Receives a payment instruction and answers `202`. The outcome follows as a status report. Message fields are in [Off-us payments](../design/off-us-payments.md#messages) |
 | `GET /instructions/{messageId}` | Status enquiry: the report, or `404` naming an instruction it never received |
 | `POST /payments`, `GET /payments/{messageId}` | Sends a payment to Settle, and says what became of it |
-| `GET /statements?currency=&from=&to=` | What the bank booked in a period, in both directions. `409` while the period is not over |
+| `GET /statements?currency=&from=&to=` | What the bank booked in a period, in both directions. `409` while the period is not over, `410` if the bank restarted since it began and kept no journal |
+| `GET /about` | Its code, whether its books survive a restart (`keepsBooks`), and since when they are complete |
+| `GET /credits/{endToEndId}` | How often it credited a payment from Settle |
 | `GET /accounts/{account}` | An account's balance in cents. `B-100`, `B-200` and `B-300` exist |
 | `PUT /admin/settings` | Changes `settleUrl` and `reportDelayMillis` |
 | `PUT /admin/behaviour` | Chooses how it fails. The fields are in [Failure handling](../design/failure-handling.md#making-the-bank-misbehave) |
+| `PUT /admin/behaviour/references/{reference}` | The same for payments with this reference, for 15 minutes |
 
 ---
 

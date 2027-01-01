@@ -10,15 +10,20 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.convert.DurationStyle;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.JdbcClientAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.BadSqlGrammarException;
 
 /**
  * Checks a database from the command line: {@code java -jar settle-core.jar --check-invariants}.
  * It uses the application's database settings but starts nothing else: no migrations, no web
  * server, no background work. It only reads.
+ *
+ * <p>{@code --migrate} brings the database to this version first. That is for a restored copy of a
+ * database that an earlier version wrote; without it such a database cannot be checked.
  *
  * <p>{@code --stuck-after=10m} also reports payments and messages unfinished for that long. Exit
  * code 0 means every check passed, 1 that something was found, 2 that the check could not run.
@@ -26,6 +31,7 @@ import org.springframework.context.annotation.Import;
 public final class InvariantCheckCommand {
 
     static final String FLAG = "--check-invariants";
+    private static final String MIGRATE = "--migrate";
     private static final String STUCK_AFTER = "--stuck-after=";
     private static final int MAX_ROWS_SHOWN = 20;
 
@@ -33,6 +39,10 @@ public final class InvariantCheckCommand {
             JdbcClientAutoConfiguration.class})
     @Import(InvariantChecker.class)
     static class DatabaseOnly {}
+
+    @Import(DatabaseOnly.class)
+    @ImportAutoConfiguration(FlywayAutoConfiguration.class)
+    static class WithMigrations {}
 
     private InvariantCheckCommand() {}
 
@@ -44,12 +54,16 @@ public final class InvariantCheckCommand {
         try {
             Duration limit = Arrays.stream(args).filter(arg -> arg.startsWith(STUCK_AFTER)).findFirst()
                     .map(arg -> DurationStyle.detectAndParse(arg.substring(STUCK_AFTER.length()))).orElse(null);
-            var application = new SpringApplicationBuilder(DatabaseOnly.class).web(WebApplicationType.NONE)
+            var application = new SpringApplicationBuilder(Arrays.asList(args).contains(MIGRATE) ? WithMigrations.class : DatabaseOnly.class).web(WebApplicationType.NONE)
                     .bannerMode(Banner.Mode.OFF)
                     .properties("logging.level.root=WARN", "spring.datasource.hikari.read-only=true");
             try (var context = application.run(args)) {
                 return report(context.getBean(InvariantChecker.class), limit, out);
             }
+        } catch (BadSqlGrammarException e) {
+            out.println("The check could not run, because the database lacks a table or column of this version: " + e.getMostSpecificCause().getMessage()
+                    + "\nIf an earlier version wrote it, run this on a copy with " + MIGRATE + ", or start Settle on it once.");
+            return 2;
         } catch (RuntimeException e) {
             out.println("The check could not run: " + e.getMessage());
             return 2;

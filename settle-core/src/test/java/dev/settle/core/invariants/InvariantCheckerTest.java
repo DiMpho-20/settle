@@ -521,6 +521,63 @@ class InvariantCheckerTest {
         assertThat(details(violations, "I3")).singleElement().asString().endsWith("is CREDITED, history says CREDITED,SETTLED");
     }
 
+    /** A-16. The narrow check finds what the full one says about the payment, and nothing about others. */
+    @Test
+    void theCheckOfOnePaymentFindsWhatIsWrongWithItAndOnlyThat() throws Exception {
+        try (Connection connection = PostgresTestcontainer.ownerConnection()) {
+            try {
+                JdbcClient jdbc = JdbcClient.create(new SingleConnectionDataSource(connection, true));
+                jdbc.sql("SET LOCAL session_replication_role = replica").update();
+                long payer = account(jdbc, "ZAR");
+                long payee = account(jdbc, "ZAR");
+                UUID broken = payment(jdbc, "CLEARED", payer, payee, 100);
+                paymentEntry(jdbc, broken, "ON_US_TRANSFER", payer, payee, 99);
+                posting(jdbc, entry(jdbc, "ZAR"), payer, 5, false); // and a balance that no longer adds up
+                UUID other = payment(jdbc, "UNKNOWN", account(jdbc, "ZAR"), account(jdbc, "ZAR"), 100);
+                InvariantChecker checker = new InvariantChecker(jdbc);
+
+                List<Violation> narrow = checker.check(broken);
+                assertThat(narrow).extracting(Violation::invariantId).contains("P3", "P4", "L4");
+                assertThat(checker.check()).containsAll(narrow);
+                assertThat(narrow).noneMatch(violation -> violation.detail().contains(other.toString()));
+                assertThat(checker.check(other)).isNotEmpty().allMatch(violation -> violation.detail().contains(other.toString()));
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
+    void detectsACycleThatTheCentralBankDidNotConfirmOrMovedOtherAmountsFor() throws Exception {
+        List<Violation> unconfirmed = withPlantedState(jdbc ->
+                jdbc.sql("UPDATE settlement_cycle SET closed_at = now() WHERE id = ?").param(cycle(jdbc, "XTS", "SETTLED")).update());
+        assertThat(details(unconfirmed, "S4")).singleElement().asString().endsWith("request is missing, and the central bank knows nothing of it");
+
+        List<Violation> different = withPlantedState(jdbc -> {
+            long cycle = cycle(jdbc, "XTS", "SETTLED");
+            jdbc.sql("UPDATE settlement_cycle SET closed_at = now() WHERE id = ?").param(cycle).update();
+            jdbc.sql("INSERT INTO settlement_instruction (cycle_id, state, asked_at, next_attempt_at, confirmed_at) VALUES (?, 'CONFIRMED', now(), now(), now())").param(cycle).update();
+            jdbc.sql("INSERT INTO central_bank_settlement (reference, currency) VALUES (?, 'XTS')").param("settlement:" + cycle).update();
+            position(jdbc, cycle, "SIMA", 100);
+            jdbc.sql("INSERT INTO central_bank_position (reference, bank_code, net_amount) VALUES (?, 'SIMA', 90)").param("settlement:" + cycle).update();
+        });
+        assertThat(details(different, "S4")).singleElement().asString().endsWith("bank SIMA: settled 100, moved 90");
+    }
+
+    @Test
+    void detectsAPaymentThatIsReturnedTwiceOrToSomewhereElse() throws Exception {
+        List<Violation> violations = withPlantedState(jdbc -> {
+            UUID incoming = credited(jdbc, "CREDITED", cycle(jdbc, "XTS", "OPEN"), 100);
+            long account = jdbc.sql("SELECT account_id FROM incoming_payment WHERE id = ?").param(incoming).query(Long.class).single();
+            for (String state : List.of("REVERSED", "ACCEPTED", "ACCEPTED")) {
+                UUID payment = payment(jdbc, state, account, account(jdbc, "ZAR"), 100);
+                jdbc.sql("INSERT INTO incoming_payment_return (incoming_payment_id, payment_id, operator, reason) VALUES (?, ?, 'x', 'x')")
+                        .params(incoming, payment).update();
+            }
+        });
+        assertThat(details(violations, "I4")).hasSize(4).anyMatch(detail -> detail.endsWith("2 returns that did not fail"));
+    }
+
     @Test
     void detectsAnIncomingPaymentLeftOutOfItsSettledCycle() throws Exception {
         List<Violation> violations = withPlantedState(jdbc -> credited(jdbc, "CREDITED", cycle(jdbc, "XTS", "SETTLED"), 100));

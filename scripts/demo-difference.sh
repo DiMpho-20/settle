@@ -26,7 +26,7 @@ trap 'behave "{}" 2>/dev/null || true' EXIT
 
 PAYER=$(curl -fsS -X POST "$BASE/sim/accounts" -H 'Content-Type: application/json' \
   -d '{"name":"Alice","currency":"ZAR"}' | field id)
-curl -fsS -X POST "$BASE/sim/accounts/$PAYER/deposits" -H 'Content-Type: application/json' -d '{"amount":"500.00"}'
+curl -fsS -X POST "$BASE/sim/accounts/$PAYER/deposits" -H 'Content-Type: application/json' -H "Idempotency-Key: deposit-$RANDOM-$RANDOM-$RANDOM" -d '{"amount":"500.00"}'
 
 echo "The bank writes one cent too much for the first payment of its next statement."
 BEFORE=$(differing)

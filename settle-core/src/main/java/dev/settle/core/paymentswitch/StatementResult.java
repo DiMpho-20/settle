@@ -19,7 +19,9 @@ public record StatementResult(Problem problem, String detail, BankStatement stat
         /** The answer is not a statement. */
         UNREADABLE,
         /** The answer was larger than Settle reads. */
-        TOO_LARGE
+        TOO_LARGE,
+        /** The bank says that it no longer has its books for the period. */
+        LOST
     }
 
     static StatementResult none(Problem problem, String detail, String payload) {

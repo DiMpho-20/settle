@@ -10,6 +10,7 @@ import dev.settle.core.paymentswitch.PaymentSwitch;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -70,14 +71,16 @@ public class PaymentRepairs {
     }
 
     public List<DeadLetter> deadLetters(int limit) {
-        return outbox.deadLetters(limit).stream()
-                .map(event -> new DeadLetter(event, payments.find(event.paymentId()).orElseThrow().state()))
+        List<OutboxEvent> events = outbox.deadLetters(limit);
+        Map<UUID, PaymentState> states = payments.states(events.stream().map(OutboxEvent::paymentId).toList());
+        return events.stream().map(event -> new DeadLetter(event, states.get(event.paymentId())))
                 .toList();
     }
 
     public List<ReportConflict> conflicts(int limit) {
-        return inbound.conflicts(limit).stream()
-                .map(report -> new ReportConflict(report, actions.reviewOf(report).orElse(null)))
+        List<InboundMessageLog.Conflict> reports = inbound.conflicts(limit);
+        Map<Long, OperatorAction> reviews = actions.reviewsOf(reports);
+        return reports.stream().map(report -> new ReportConflict(report, reviews.get(report.id())))
                 .toList();
     }
 

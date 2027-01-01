@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 /** What a visitor without an account may do, and above all what not. */
 @IntegrationTest
 @TestPropertySource(properties = {
+        "settle.http.limits.enabled=false", // all its requests come from one address; RequestLimitTest is about them
         "settle.security.enabled=true",
         "settle.security.operator-username=operator",
         "settle.security.operator-password=correct horse battery",
@@ -45,7 +47,9 @@ class GuestAccessTest {
     /** Written out here on purpose: opening something else to guests has to be done in two places. */
     static final Set<String> READABLE = Set.of("/", "/session", "/ops/desk", "/ops/payments/{id}/history",
             "/ops/incoming-payments", "/ops/incoming-payments/{id}", "/ops/ledger-entries/{id}", "/ops/settlement-cycles", "/ops/settlement-cycles/{id}",
-            "/ops/reconciliation-exceptions", "/ops/refused-statements");
+            "/ops/reconciliation-exceptions", "/ops/refused-statements", "/sim/banks", "/sim/lab", "/sim/lab/runs/{paymentId}/books",
+            "/payments", "/accounts", "/accounts/{id}", "/accounts/{id}/statement");
+    static final Set<String> MAY_DO = Set.of("/sim/lab/runs", "/sim/accounts", "/sim/accounts/{id}/deposits", "/payments");
     /** These do not ask who is signed in. Banks have a token instead. */
     static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/sign-up", "/error", "/participants/{code}/status-reports",
             "/participants/{code}/instructions", "/participants/{code}/instructions/{messageId}");
@@ -89,7 +93,7 @@ class GuestAccessTest {
 
     /** Goes through every endpoint there is, so that a new one is closed until somebody decides otherwise. */
     @Test
-    void aGuestReadsWhatTheConsoleShowsAndNothingElse() throws Exception {
+    void aGuestUsesWhatTheConsoleOffersAndNothingElse() throws Exception {
         enter();
         Set<String> let = new TreeSet<>();
         List<String> asked = new ArrayList<>();
@@ -111,12 +115,83 @@ class GuestAccessTest {
                 }
             }
         }
-        assertThat(asked).as("the endpoints were found").contains("POST /payments", "GET /accounts/{id}",
+        assertThat(asked).as("the endpoints were found").contains("POST /payments", "GET /accounts/{id}", "POST /ops/incoming-payments/{id}/return",
                 "POST /ops/payments/{id}/resolution", "POST /ops/dead-letters/{eventId}/retry").hasSizeGreaterThan(20);
-        assertThat(let).containsExactlyInAnyOrderElementsOf(READABLE.stream().map(path -> "GET " + path).toList());
+        assertThat(let).containsExactlyInAnyOrderElementsOf(Stream.concat(
+                READABLE.stream().map(path -> "GET " + path), MAY_DO.stream().map(path -> "POST " + path)).toList());
         for (String other : List.of("/actuator/prometheus", "/actuator/metrics", "/swagger-ui.html", "/swagger-ui/index.html", "/v3/api-docs")) {
             assertThat(get(other).statusCode()).as(other).isEqualTo(403);
         }
+    }
+
+    /** A guest has accounts to try payments with. Those of everyone else do not exist for a guest. */
+    @Test
+    void aGuestPaysFromTheirOwnAccountsAndNoOthers() throws Exception {
+        String unique = Integer.toString(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
+        String bank = "GPB" + unique;
+        participants.upsert(bank, "Bank", "http://localhost:1");
+        String someone = account("Zanele-" + unique);
+        send("POST", "/sim/accounts/" + someone + "/deposits", "{\"amount\":\"50.00\"}", BASIC);
+        String theirs = pay(someone, "\"payeeAccountId\":" + account("Bongani-" + unique) + ",\"reference\":\"rent " + unique + "\"");
+
+        enter();
+        assertThat(get("/accounts").body()).isEqualTo("{\"items\":[],\"next\":null}");
+        String mine = field(send("POST", "/sim/accounts", "{\"name\":\"Mine-" + unique + "\",\"currency\":\"ZAR\"}"), "\"id\":(\\d+)");
+        String other = field(send("POST", "/sim/accounts", "{\"name\":\"Other-" + unique + "\",\"currency\":\"ZAR\"}"), "\"id\":(\\d+)");
+        assertThat(send("POST", "/sim/accounts/" + mine + "/deposits", "{\"amount\":\"100.00\"}").statusCode()).isEqualTo(204);
+        assertThat(send("POST", "/sim/accounts/" + mine + "/deposits", "{\"amount\":\"10000.01\"}").statusCode()).as("too much").isEqualTo(422);
+        assertThat(send("POST", "/sim/accounts", "{\"currency\":\"ZAR\",\"overdraftLimit\":\"5.00\"}").statusCode()).as("an overdraft").isEqualTo(422);
+        String body = "{\"payerAccountId\":%s,%s,\"amount\":\"1.00\",\"currency\":\"ZAR\",\"reference\":\"lunch " + unique + "\"}";
+        assertThat(send("POST", "/payments", body.formatted(mine, "\"payeeAccountId\":" + other)).statusCode()).isEqualTo(201);
+        assertThat(send("POST", "/payments", body.formatted(mine, "\"beneficiary\":{\"bankCode\":\"" + bank + "\",\"accountNumber\":\"B-1\"}")).statusCode()).isEqualTo(202);
+
+        // Somebody else's account, as payer, as payee, and to look at: always as if it did not exist.
+        HttpResponse<String> stolen = send("POST", "/payments", body.formatted(someone, "\"payeeAccountId\":" + mine));
+        HttpResponse<String> absent = send("POST", "/payments", body.formatted("999999999", "\"payeeAccountId\":" + mine));
+        assertThat(stolen.statusCode()).isEqualTo(422);
+        assertThat(stolen.body().replace(someone, "")).isEqualTo(absent.body().replace("999999999", ""));
+        assertThat(send("POST", "/payments", body.formatted(mine, "\"payeeAccountId\":" + someone)).statusCode()).isEqualTo(422);
+        assertThat(get("/accounts/" + someone).statusCode()).isEqualTo(404);
+        assertThat(get("/accounts/" + someone + "/statement").statusCode()).isEqualTo(404);
+        assertThat(send("POST", "/sim/accounts/" + someone + "/deposits", "{\"amount\":\"1.00\"}").statusCode()).isEqualTo(404);
+        assertThat(asOperator("/accounts/" + someone).body()).contains("\"balance\":\"40.00\"");
+
+        assertThat(get("/accounts").body()).contains("Mine-" + unique, "Other-" + unique).doesNotContain("Zanele");
+        assertThat(get("/accounts/" + mine + "/statement").body()).contains("\"balanceAfter\":\"98.00\"", "lunch " + unique);
+        // The list has everybody's payments, and names only in the guest's own.
+        String list = get("/payments?limit=100").body();
+        assertThat(list).contains(theirs, "\"payer\":\"A customer\"", "Mine-" + unique).doesNotContain("Zanele", "Bongani", "rent " + unique);
+        assertThat(get("/payments?reference=rent").body()).as("a search says nothing about others").doesNotContain(theirs);
+        assertThat(get("/payments?payerAccountId=" + someone).body()).contains("\"items\":[]");
+        assertThat(get("/payments?accountId=" + someone).body()).contains("\"items\":[]");
+        assertThat(get("/payments?reference=lunch").body()).contains("Mine-" + unique);
+
+        // Another guest starts with nothing.
+        enter();
+        assertThat(get("/accounts/" + mine).statusCode()).isEqualTo(404);
+        assertThat(send("POST", "/payments", body.formatted(mine, "\"payeeAccountId\":" + other)).statusCode()).isEqualTo(422);
+    }
+
+    @Test
+    void aGuestOpensOnlySoManyAccounts() throws Exception {
+        enter();
+        for (int i = 0; i < 10; i++) {
+            assertThat(send("POST", "/sim/accounts", "{\"currency\":\"ZAR\"}").statusCode()).isEqualTo(201);
+        }
+        assertThat(send("POST", "/sim/accounts", "{\"currency\":\"ZAR\"}").statusCode()).isEqualTo(422);
+    }
+
+    /** Everyone's payments to the bank would wait for it. */
+    @Test
+    void aGuestBreaksOnePaymentButNotABank() throws Exception {
+        String bank = "GCB" + ThreadLocalRandom.current().nextInt(100_000, 1_000_000);
+        participants.upsert(bank, "Bank", "http://localhost:1");
+        enter();
+
+        assertThat(get("/sim/lab?bank=" + bank).body()).contains("Only an operator can stop a bank");
+        HttpResponse<String> crash = send("POST", "/sim/lab/runs", "{\"bank\":\"%s\",\"scenario\":\"CRASH_BANK\"}".formatted(bank));
+        assertThat(crash.statusCode()).as(crash.body()).isIn(409, 503);
+        assertThat(send("PUT", "/sim/banks/" + bank + "/scenario", "{\"scenario\":\"CRASH_BANK\"}").statusCode()).isEqualTo(403);
     }
 
     @Test

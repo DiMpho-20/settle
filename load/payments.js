@@ -52,7 +52,7 @@ export function setup() {
       exec.test.abort(`could not open an account: HTTP ${account.status}`);
     }
     const id = account.json('id');
-    post(`/sim/accounts/${id}/deposits`, { amount: '1000000.00' });
+    post(`/sim/accounts/${id}/deposits`, { amount: '1000000.00' }, { 'Idempotency-Key': `load-deposit-${id}` });
     open.push(id);
   }
   return { accounts: open };

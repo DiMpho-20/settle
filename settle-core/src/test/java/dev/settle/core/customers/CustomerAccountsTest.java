@@ -36,6 +36,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 @IntegrationTest
 @ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(properties = {
+        "settle.http.limits.enabled=false", // all its requests come from one address; RequestLimitTest is about them
         "settle.security.enabled=true",
         "settle.security.operator-username=operator",
         "settle.security.operator-password=correct horse battery",
@@ -306,10 +307,35 @@ class CustomerAccountsTest {
 
         long id = ledger.accountByCode(account).orElseThrow().id().value();
         HttpResponse<String> deposit = HttpClient.newHttpClient().send(HttpRequest.newBuilder(java.net.URI.create(
-                "http://localhost:" + port + "/sim/accounts/" + id + "/deposits")).header("Content-Type", "application/json")
+                "http://localhost:" + port + "/sim/accounts/" + id + "/deposits")).header("Content-Type", "application/json").header("Idempotency-Key", UUID.randomUUID().toString())
                 .header("Authorization", "Basic " + Base64.getEncoder().encodeToString("operator:correct horse battery".getBytes(StandardCharsets.UTF_8)))
                 .POST(HttpRequest.BodyPublishers.ofString("{\"amount\":\"5\"}")).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(deposit.statusCode()).isEqualTo(409);
+    }
+
+    /** An operator can return what came in. The customer sees where it went. */
+    @Test
+    void moneyThatWasSentBackIsCalledThat() throws Exception {
+        String unique = UUID.randomUUID().toString();
+        String account = customer();
+        String bank = bank();
+        HttpResponse<String> fromABank = HttpClient.newHttpClient().send(HttpRequest.newBuilder(java.net.URI.create(
+                "http://localhost:" + port + "/participants/" + bank + "/instructions")).header("Content-Type", "application/json")
+                .header("Settle-Participant-Token", "bank-secret").POST(HttpRequest.BodyPublishers.ofString("""
+                {"messageId":"M-%1$s","endToEndId":"E-%1$s","amount":"3.00","currency":"ZAR","debtorName":"Lerato","debtorAccount":"ACC-1",
+                 "debtorAgent":"%2$s","creditorName":"Thandi","creditorAccount":"%3$s","creditorAgent":"SETTLE"}""".formatted(unique, bank, account))).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(fromABank.body()).contains("ACSC");
+        UUID received = jdbc.sql("SELECT id FROM incoming_payment WHERE end_to_end_id = ?").param("E-" + unique).query(UUID.class).single();
+        HttpResponse<String> returned = HttpClient.newHttpClient().send(HttpRequest.newBuilder(java.net.URI.create(
+                "http://localhost:" + port + "/ops/incoming-payments/" + received + "/return")).header("Content-Type", "application/json").header("Idempotency-Key", unique)
+                .header("Authorization", "Basic " + Base64.getEncoder().encodeToString("operator:correct horse battery".getBytes(StandardCharsets.UTF_8)))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"reason\":\"sent by mistake\"}")).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(returned.statusCode()).as(returned.body()).isEqualTo(202);
+
+        String mine = visitor.get("/me/payments").body();
+        assertThat(mine).containsPattern("\"direction\":\"OUT\"[^}]*\"sentBack\":true").containsPattern("\"direction\":\"IN\"[^}]*\"sentBack\":false")
+                .doesNotContain("Lerato", "operator");
     }
 
     @Test
@@ -383,7 +409,8 @@ class CustomerAccountsTest {
                     // What is kept in a session is stored as bytes, with the text readable in between.
                     boolean bytes = column.equals(List.of("spring_session_attributes", "attribute_bytes"));
                     long rows = jdbc.sql("SELECT count(*) FROM " + column.get(0) + " WHERE "
-                            + (bytes ? "position(convert_to(:text, 'UTF8') in " + column.get(1) + ")" : "position(:text in " + column.get(1) + "::text)") + " > 0").param("text", text).query(Long.class).single();
+                            + (bytes ? "position(convert_to(:text, 'UTF8') in " + column.get(1) + ")" : "position(:text in " + column.get(1) + "::text)") + " > 0")
+                            .param("text", text).query(Long.class).single();
                     if (rows > 0) {
                         found.add(column.get(0) + "." + column.get(1));
                     }

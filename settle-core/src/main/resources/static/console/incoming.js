@@ -1,4 +1,5 @@
-import { $, api, clock, el, entryRows, fill, guest, money, notice, pill } from './common.js';
+import { $, api, clock, el, entryRows, failed, fill, guest, loaded, money, newKey, notice, pill, showDetail, when } from './common.js';
+import { REASONS as PAYMENT_REASONS, step as line } from './payment.js';
 
 const REFRESH_MS = 3000;
 const AMOUNT = '250.00';
@@ -32,6 +33,8 @@ let selected;
 let detail;
 let running = null;
 let last = null;
+let returning = false;
+let returnKey = null;
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const payer = p => p.debtorName ? p.debtorName + (p.debtorName.endsWith(p.bankCode) ? '' : ` at ${p.bankCode}`) : `a customer of ${p.bankCode}`;
@@ -47,8 +50,8 @@ function row(p) {
   const text = { CREDITED: `${p.bankCode} pays for it after the cut-off`, SETTLED: `${p.bankCode} has paid for it`,
     REJECTED: `Turned away: ${REASONS[p.reasonCode] ?? p.reasonCode}` }[p.state];
   button.append(state, el('span', 'who', `${payer(p)} pays ${payee(p)}`), el('span', 'amount', money(p.amount, p.currency)),
-    el('span'), el('span', 'muted', text), el('span', 'when small muted', clock(p.decidedAt)));
-  button.onclick = () => select(p.id);
+    el('span'), el('span', 'muted', text), el('span', 'when small muted', when(p.decidedAt)));
+  button.onclick = () => { select(p.id); showDetail(); };
   return button;
 }
 
@@ -86,6 +89,7 @@ function renderDetail() {
   $('amount').textContent = money(p.amount, p.currency);
   $('parties').textContent = `from ${payer(p)} to ${payee(p)}`;
   $('steps').replaceChildren(...events.map(step));
+  renderReturns();
   const facts = [['Reference', p.endToEndId], ['Message', p.messageId], ['For', p.reference],
     ['Expires', p.expiresAt && clock(p.expiresAt)]].filter(([, value]) => value);
   $('facts-section').hidden = looksOnly || facts.length === 0;
@@ -96,10 +100,67 @@ function renderDetail() {
   if (p.settlementCycleId != null) $('to-cycle').href = 'settlement.html#cycle-' + p.settlementCycleId;
 }
 
+const RETURNS = {
+  PENDING: ['next', 'On its way back', 'The money has left the customer. The bank has not confirmed it yet.'],
+  RETURNED: ['', 'Returned', 'The bank has given it back to the payer.'],
+  FAILED: ['warn', 'Not returned', 'The customer has the money.'],
+};
+
+/** What became of sending it back, and the form for it while that is possible. */
+function renderReturns() {
+  const { payment: p, returns, returnable } = detail;
+  $('returns-section').hidden = returns.length === 0;
+  $('returns').replaceChildren(...returns.map(made => {
+    const [tone, title, text] = RETURNS[made.state];
+    const why = made.failure ? ` ${PAYMENT_REASONS[made.failure] ?? made.failure}.` : '';
+    const item = line(tone, title, `${text}${why}${made.requestedBy ? ` Asked for by ${made.requestedBy}: ${made.reason}` : ''}`, when(made.requestedAt));
+    const link = el('a', 'small', 'See the payment');
+    link.href = 'payments.html#payment-' + made.paymentId;
+    item.children[1].append(link);
+    return item;
+  }));
+  $('action').hidden = looksOnly || !returnable;
+  $('action-text').textContent = `Settle pays ${money(p.amount, p.currency)} from ${payee(p)} to the account it came from. The customer needs to have that much. This cannot be undone.`;
+  updateSubmit();
+}
+
+function updateSubmit() {
+  $('submit').disabled = returning || !$('operator').value.trim() || !$('reason').value.trim();
+}
+
+async function sendBack(event) {
+  event.preventDefault();
+  if ($('submit').disabled) return;
+  const id = selected;
+  const by = { operator: $('operator').value.trim(), reason: $('reason').value.trim() };
+  // The same key for the same request, so that pressing again after a lost answer returns nothing twice.
+  const request = JSON.stringify([id, by]);
+  if (returnKey?.request !== request) returnKey = { request, key: newKey() };
+  returning = true;
+  updateSubmit();
+  try {
+    await api(`/ops/incoming-payments/${id}/return`, 'POST', by, { 'Idempotency-Key': returnKey.key });
+    returnKey = null;
+    $('reason').value = '';
+    $('error').hidden = true;
+    await refresh();
+  } catch (e) {
+    $('error').textContent = e.noAnswer ? 'Settle did not answer, so it is not known whether this was done. Press again: it is done once at most.' : `Not done: ${e.message}.`;
+    $('error').hidden = false;
+  } finally {
+    returning = false;
+    updateSubmit();
+  }
+}
+
+$('action').addEventListener('input', updateSubmit);
+$('action').addEventListener('submit', sendBack);
+
 function select(id) {
+  if (id !== selected) { $('reason').value = ''; $('error').hidden = true; }
   selected = id;
   detail = null;
-  window.history.replaceState(null, '', '#payment-' + id);
+  window.history.replaceState(window.history.state, '', '#payment-' + id);
   return refresh();
 }
 
@@ -115,9 +176,9 @@ async function refresh() {
     notice(chosen?.failed && chosen.failed + '.');
     renderList();
     renderDetail();
+    loaded();
   } catch (e) {
-    if (!loadedAt) $('heading').textContent = 'Incoming payments cannot be shown';
-    notice(`${e.message}${/[.?]$/.test(e.message) ? '' : '.'}${loadedAt ? ` This is what was known at ${clock(loadedAt)}.` : ''}`);
+    failed(e, 'Incoming payments cannot be shown', loadedAt, refresh);
   }
 }
 
@@ -193,7 +254,7 @@ $('search').addEventListener('submit', async event => {
   $('search-error').hidden = true;
   try {
     const [found] = await api(`/ops/incoming-payments?reference=${encodeURIComponent(reference)}`);
-    if (found) return void await select(found.id);
+    if (found) { showDetail(); return void await select(found.id); }
     $('search-error').textContent = 'No bank has sent a payment with this message id or reference.';
   } catch (e) {
     $('search-error').textContent = e.message + '.';
@@ -202,9 +263,10 @@ $('search').addEventListener('submit', async event => {
 });
 $('search').hidden = looksOnly; // the ids are the bank's words, which a guest does not see
 
+let banksKnown;
 if (!looksOnly) {
   // Only a simulation can make a bank do something. Without one there is nothing to try.
-  api('/sim/banks').then(banks => {
+  banksKnown = api('/sim/banks').then(banks => {
     $('bank').replaceChildren(...banks.map(({ code, name }) => {
       const option = el('option', '', `${name} (${code})`);
       option.value = code;
@@ -218,11 +280,13 @@ if (!looksOnly) {
 }
 
 const paymentInAddress = () => location.hash.match(/^#payment-([0-9a-f-]{36})$/)?.[1];
-addEventListener('hashchange', () => { const id = paymentInAddress(); if (id && id !== selected) select(id); });
+addEventListener('hashchange', () => { const id = paymentInAddress(); if (id && id !== selected) { select(id); showDetail(); } });
 
 async function loop() {
   if (!document.hidden) await refresh();
   setTimeout(loop, REFRESH_MS);
 }
 selected = paymentInAddress();
+if (selected) showDetail();
+await banksKnown;
 loop();

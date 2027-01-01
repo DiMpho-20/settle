@@ -37,7 +37,7 @@ done
 [ "$READY" = 2 ] || fail "$READY of the two instances answered within two minutes"
 
 ALICE="$(curl -fsS -X POST "$BASE/sim/accounts" -H 'Content-Type: application/json' -d '{"name":"Alice","currency":"ZAR"}' | field id)"
-curl -fsS -X POST "$BASE/sim/accounts/$ALICE/deposits" -H 'Content-Type: application/json' -d '{"amount":"100.00"}' > /dev/null
+curl -fsS -X POST "$BASE/sim/accounts/$ALICE/deposits" -H 'Content-Type: application/json' -H "Idempotency-Key: deposit-$RANDOM-$RANDOM-$RANDOM" -d '{"amount":"100.00"}' > /dev/null
 
 echo "== 1. The same request, ten times at once"
 KEY="demo-$RANDOM-$RANDOM"

@@ -13,6 +13,7 @@ import dev.settle.core.observability.PaymentContext;
 import dev.settle.core.outbox.Outbox;
 import dev.settle.core.paymentswitch.ParticipantRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -85,7 +86,7 @@ public class PaymentService {
                     .debit(command.payer(), command.amount().minorUnits())
                     .credit(command.payee(), command.amount().minorUnits())
                     .build());
-            record(id, result, PaymentState.COMPLETED, "ledger entry posted");
+            record(id, result, PaymentState.COMPLETED, "ledger entry posted", null);
             return payments.find(id).orElseThrow();
         });
     }
@@ -110,7 +111,7 @@ public class PaymentService {
                     .debit(command.payer(), command.amount().minorUnits())
                     .credit(internalAccounts.inTransit(command.amount().currency()), command.amount().minorUnits())
                     .build());
-            record(id, result, PaymentState.ACCEPTED, "funds moved to in-transit");
+            record(id, result, PaymentState.ACCEPTED, "funds moved to in-transit", command.instructionLifetime());
             Payment payment = payments.find(id).orElseThrow();
             if (payment.state() == PaymentState.ACCEPTED) {
                 outbox.append(id, clock.instant());
@@ -135,14 +136,24 @@ public class PaymentService {
         return payments.countSince(payer, since);
     }
 
-    private void record(UUID id, PostingResult result, PaymentState onSuccess, String cause) {
+    private void record(UUID id, PostingResult result, PaymentState onSuccess, String cause, Duration lifetime) {
         switch (result) {
             case PostingResult.Posted posted ->
                     payments.transition(id, PaymentState.RECEIVED, onSuccess, cause, posted.entryId(), null,
-                            onSuccess.isInFlight() ? clock.instant().plus(resolution.reportDeadline()) : null);
+                            onSuccess.isInFlight() ? clock.instant().plus(resolution.deadline(lifetime)) : null);
             case PostingResult.Rejected rejected ->
                     payments.transition(id, PaymentState.RECEIVED, PaymentState.REJECTED, rejected.message(),
                             null, rejected.reason().name());
+        }
+    }
+
+    /**
+     * Customer accounts are liability accounts opened with the CUST- code prefix. Internal accounts
+     * (in-transit, due-to, funding) can never be used directly by a payment or a deposit.
+     */
+    public static void requireCustomerAccount(Account account) {
+        if (account.type() != AccountType.LIABILITY || !account.code().startsWith(CUSTOMER_ACCOUNT_PREFIX)) {
+            throw new PaymentValidationException("account " + account.id() + " is not a customer account");
         }
     }
 
@@ -153,11 +164,7 @@ public class PaymentService {
         } catch (LedgerException e) {
             throw new PaymentValidationException("account " + id + " does not exist");
         }
-        // Customer accounts are liability accounts opened with the CUST- code prefix; internal
-        // accounts (in-transit, due-to, funding) can never be used directly by a payment.
-        if (account.type() != AccountType.LIABILITY || !account.code().startsWith(CUSTOMER_ACCOUNT_PREFIX)) {
-            throw new PaymentValidationException("account " + id + " is not a customer account");
-        }
+        requireCustomerAccount(account);
         if (!account.currency().equals(command.amount().currency())) {
             throw new PaymentValidationException(
                     "account " + id + " is in " + account.currency() + ", not " + command.amount().currency());

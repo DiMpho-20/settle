@@ -70,15 +70,28 @@ class ArchitectureTest {
     static final ArchRule settlementDoesNotKnowReconciliation = classes()
             .that().resideInAPackage("dev.settle.core.settlement..")
             .should().onlyDependOnClassesThat()
-            .resideInAnyPackage("dev.settle.core.settlement..", "dev.settle.core.payments..", "dev.settle.core.incoming..",
+            .resideInAnyPackage("dev.settle.core.settlement..", "dev.settle.core.payments..", "dev.settle.core.incoming..", "dev.settle.core.centralbank..",
                     "dev.settle.core.ledger..", "dev.settle.core.paymentswitch..", "dev.settle.core.db..", "dev.settle.core.faults..",
                     "java..", "org.springframework..", "org.slf4j..");
+
+    /** It stands for another institution, so it can know nothing of what happens inside Settle. */
+    @ArchTest
+    static final ArchRule theCentralBankKnowsNothingOfSettle = classes()
+            .that().resideInAPackage("dev.settle.core.centralbank..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage("dev.settle.core.centralbank..", "java..", "org.springframework..", "org.slf4j..");
 
     /** Reconciliation reports differences. It has no way to post a correction by itself. */
     @ArchTest
     static final ArchRule reconciliationCannotTouchTheLedger = noClasses()
             .that().resideInAPackage("dev.settle.core.reconciliation..")
             .should().dependOnClassesThat().resideInAnyPackage("dev.settle.core.ledger..");
+
+    /** What only a simulator has uses the payments like any other client, and no payment depends on it. */
+    @ArchTest
+    static final ArchRule onlyTheApiUsesTheSimulation = noClasses()
+            .that().resideOutsideOfPackages("dev.settle.core.simulation..", "dev.settle.core.api..")
+            .should().dependOnClassesThat().resideInAnyPackage("dev.settle.core.simulation..");
 
     @ArchTest
     static final ArchRule switchNeverTouchesLedgerOrPayments = classes()

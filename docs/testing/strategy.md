@@ -25,7 +25,8 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 | Chaos / fault injection | Crashes between steps, killed simulator processes, dropped DB connections, network latency and partitions | Fault points, real processes, a proxy that breaks connections | Two short runs on every push; ten longer ones nightly |
 | Reconciliation | Statements with missing, extra, duplicated and mismatched lines | Generated statements | Every push |
 | Regression | A test for every bug found, next to the tests of the same feature | JUnit | Every push |
-| Browser | The console as a person uses it: login, guest, failure lab, repairs, settlement, phone width | Playwright with an installed Chrome (`-Pbrowser`) | Every push |
+| Code analysis | Format, and likely mistakes in Java and in the pages' JavaScript | Checkstyle, SpotBugs, ESLint (`./mvnw verify -Panalysis -DskipTests`) | Every push |
+| Browser | The console as a person uses it: login, guest, payments, accounts, failure lab, repairs, settlement, phone width | Playwright with an installed Chrome (`-Pbrowser`) | Every push |
 | Safeguards | Each listed protection is taken out of a copy of the code, and a test has to fail | `scripts/check-safeguards.py` | Nightly |
 | Compose stack | The images build, the stack starts, `scripts/demo.sh` gets the expected results, the invariant checker finds nothing, and a backup is restored and used, and two instances survive the kill of one | Docker Compose | Every push |
 | Dependencies | Published vulnerabilities in libraries and images | OSV-Scanner ([scope and results](dependency-security.md)) | Weekly, and when a dependency changes |
@@ -118,9 +119,11 @@ Maintained here as tests are written. Every row must link at least one test befo
 | M2 | `StatusReportTest` (each inbound report applied at most once, by message id), `CrashBetweenStepsTest`, `InvariantCheckerTest`, `SimulatedBankHttpTest` (participant side) |
 | M1 | `CrashBetweenStepsTest`, `DeliveryRetryTest` (database refuses an accepted payment without an event), `InvariantCheckerTest`; checker runs after every integration test |
 | I1, I2, I3 | `ReceiveInstructionTest`, `IncomingPaymentRowProtectionTest`, `TwoInstancesTest`, `InvariantCheckerTest`, `ChaosTest`; checker runs after every integration test |
+| I4 | `ReturnIncomingTest`, `InvariantCheckerTest` |
 | All of the above together | `ChaosTest` |
 | S1, S2 | `SettlementTest`, `InvariantCheckerTest`; checker runs after every integration test |
 | S3 | `CutOffsTest`, `SettlementTest`, `SettlementMigrationTest`, `InvariantCheckerTest`; checker runs after every integration test |
+| S4 | `CentralBankTest` (refusal, silence, lost answer, crash between the two books, several instances), `InvariantCheckerTest` |
 | V3 | `StatementMatcherTest` (random damage to a correct statement is found exactly), `ReconciliationTest`, `SettlementEndToEndTest` (the bank's own statements over HTTP), `StalledBankTest` (cycles settle while calls to the bank hang), `InvariantCheckerTest`, `ChaosTest` |
 | V1 | `FailureScenariosTest` (payments reach a final state once the bank recovers), `OffUsRoutingTest` (a call ends even if the bank stops halfway through its answer), `PaymentLifecyclePropertyTest`, `ChaosTest` |
 | V2 | `DeliveryRetryTest` (every event ends delivered or as a dead letter operators can see), `PaymentLifecyclePropertyTest`, `ChaosTest` |

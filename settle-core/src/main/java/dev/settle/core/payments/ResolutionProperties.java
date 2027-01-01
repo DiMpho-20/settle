@@ -35,6 +35,17 @@ public record ResolutionProperties(Boolean enabled, Duration sweepInterval, Dura
         }
     }
 
+    /** How long the bank may accept a payment's instruction. {@code own} is what was asked for it, or null. */
+    Duration lifetime(Duration own) {
+        return own == null || own.compareTo(instructionLifetime) > 0 ? instructionLifetime : own;
+    }
+
+    /** When to ask about a payment without news. There is no use in waiting longer than its instruction lives. */
+    Duration deadline(Duration own) {
+        Duration settled = lifetime(own).plus(clockSkewMargin);
+        return own == null || settled.compareTo(reportDeadline) > 0 ? reportDeadline : settled;
+    }
+
     /** The wait after enquiry number {@code enquiry}, counted from 1. */
     Duration delayAfter(int enquiry) {
         Duration delay = firstEnquiryDelay;

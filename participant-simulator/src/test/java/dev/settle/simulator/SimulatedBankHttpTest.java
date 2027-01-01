@@ -246,6 +246,45 @@ class SimulatedBankHttpTest {
         assertThat(statementStatus(from, Instant.now().plusSeconds(60))).as("the period is not over").isEqualTo(409);
     }
 
+    @Test
+    void aFailureForOneReferenceLeavesTheOthersAlone() {
+        http.put().uri("/admin/behaviour/references/{r}", "Failure lab 1").contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("instructionFault", "LOSE", "holdMillis", 1)).retrieve().toBodilessEntity();
+        var broken = instruction("B-100", "1.00", "Failure lab 1");
+        var usual = instruction("B-100", "1.00", "Rent");
+
+        assertThat(send(broken)).isEqualTo(504);
+        assertThat(send(usual)).isEqualTo(202);
+
+        assertThat(credits(broken)).isZero();
+        assertThat(credits(usual)).isEqualTo(1);
+    }
+
+    @Test
+    void aPaymentDeliveredTwiceIsCreditedOnce() {
+        var instruction = instruction("B-100", "1.00");
+        send(instruction);
+        send(instruction);
+
+        assertThat(credits(instruction)).isEqualTo(1);
+    }
+
+    /** A statement with the lines before the restart missing would accuse Settle of payments never made. */
+    @Test
+    void aBankWithoutAJournalRefusesAStatementForTheTimeBeforeItStarted() {
+        Map<?, ?> about = http.get().uri("/about").retrieve().body(Map.class);
+        assertThat(about.get("keepsBooks")).isEqualTo(false);
+        Instant since = Instant.parse((String) about.get("booksSince"));
+
+        assertThat(statementStatus(since.minusSeconds(1), Instant.now())).isEqualTo(410);
+        assertThat(statementStatus(since, Instant.now())).isEqualTo(200);
+    }
+
+    private int credits(CreditTransferInstruction instruction) {
+        Map<?, ?> body = http.get().uri("/credits/{id}", instruction.endToEndId()).retrieve().body(Map.class);
+        return ((Number) body.get("credits")).intValue();
+    }
+
     private BankStatement statement(Instant from) {
         return http.get().uri("/statements?currency=ZAR&from={from}&to={to}", from, Instant.now()).retrieve()
                 .body(BankStatement.class);
@@ -283,10 +322,14 @@ class SimulatedBankHttpTest {
     }
 
     private CreditTransferInstruction instruction(String account, String amount) {
+        return instruction(account, amount, null);
+    }
+
+    private CreditTransferInstruction instruction(String account, String amount, String reference) {
         String messageId = "MSG-" + UUID.randomUUID();
         sent.add(messageId);
         return new CreditTransferInstruction(messageId, Instant.now(), UUID.randomUUID().toString(),
-                amount, "ZAR", "Alice", "CUST-1", "SETTLE", "Bob", account, "SIMA", null,
+                amount, "ZAR", "Alice", "CUST-1", "SETTLE", "Bob", account, "SIMA", reference,
                 Instant.now().plusSeconds(20));
     }
 }

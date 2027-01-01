@@ -33,6 +33,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
@@ -197,6 +199,20 @@ class UnknownOutcomeTest {
     void anyOther404IsNotEvidence() {
         Payment payment = unacknowledged();
         bank.answerEnquiries(404, id -> "{\"status\":404,\"error\":\"Not Found\"}");
+        clock.advance(PAST_EXPIRY);
+
+        sweep();
+
+        assertThat(state(payment)).isEqualTo(PaymentState.UNKNOWN);
+        assertThat(enquiries(payment)).containsExactly(Outcome.INVALID_ANSWER);
+    }
+
+    /** Valid JSON that says nothing. */
+    @ParameterizedTest
+    @ValueSource(ints = {200, 404})
+    void theAnswerNullIsNotEvidence(int status) {
+        Payment payment = unacknowledged();
+        bank.answerEnquiries(status, id -> "null");
         clock.advance(PAST_EXPIRY);
 
         sweep();

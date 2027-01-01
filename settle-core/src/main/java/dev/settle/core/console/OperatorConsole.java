@@ -5,6 +5,7 @@ import dev.settle.core.payments.ResolutionProperties;
 import dev.settle.core.payments.UnresolvedPayment;
 import dev.settle.core.payments.UnresolvedPayments;
 import dev.settle.core.reconciliation.Reconciliation;
+import dev.settle.core.reconciliation.RefusedStatement;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -47,7 +48,8 @@ public class OperatorConsole {
         Instant now = clock.instant();
         List<Desk.Item> open = new ArrayList<>(conflicts());
         open.addAll(inFlight(now));
-        return new Desk(now, inTransit(), open, reconciliation.refused(true, MAX_OPEN), finished());
+        return new Desk(now, inTransit(), open, reconciliation.refused(true, MAX_OPEN).stream()
+                .filter(refused -> refused.kind() != RefusedStatement.Kind.LOST).toList(), finished());
     }
 
     /** Everything recorded about a payment, in order. Empty if there is no such payment. */

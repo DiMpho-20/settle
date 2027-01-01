@@ -20,7 +20,7 @@ The invariant checker verifies this for every payment in the database (P5). When
 
 "I have not received it" is only true at the moment it is said. An instruction delayed in the network can arrive a second later and be credited, after Settle has refunded the payer.
 
-Each instruction therefore carries an `expiryDateTime` (20 s after it is created). The receiving bank must reject an instruction that first arrives at or after that instant (`RJCT`, `TM01`). Once it has passed, "never received" also means "never will be". Because the two banks' clocks differ, Settle adds a margin (5 s) before it believes the answer. The time that counts is when the question was asked, not when the answer came.
+Each instruction therefore carries an `expiryDateTime` (20 s after it is created, or `settle.resolution.instruction-lifetime`; a run of the failure lab stores a shorter one with its payment). The receiving bank must reject an instruction that first arrives at or after that instant (`RJCT`, `TM01`). Once it has passed, "never received" also means "never will be". Because the two banks' clocks differ, Settle adds a margin (5 s) before it believes the answer. The time that counts is when the question was asked, not when the answer came.
 
 Four more conditions keep weak evidence out:
 
@@ -86,7 +86,9 @@ Instructions Settle gave up on, and the actions operators can take, are in [outb
 | `enquiriesUnavailable` | Enquiries get `503` |
 | `statementFault` | Statements are wrong or unavailable ([settlement](settlement.md#trying-it)) |
 
-The faults affect the network and the process, never the bank's books. With `SIM_JOURNAL` set, the bank writes every instruction and decision to a file before acting on it and recovers from that file after a crash. Compose does this.
+`PUT /admin/behaviour/references/{reference}` takes the same settings for payments with that reference only, for 15 minutes. The failure lab uses it.
+
+The faults affect the network and the process, never the bank's books. With `SIM_JOURNAL` set, the bank writes every instruction and decision to a file before acting on it and recovers from that file after a crash. Compose does this. Without it, a restarted bank has forgotten what it booked: `GET /about` says so (`keepsBooks`), and a statement for a period that began before the restart gets `410`.
 
 ## Limits
 

@@ -136,7 +136,7 @@ The stories were written after the features, to describe them. Work was planned 
 |---|---|---|---|---|
 | 1 | A payment was made | I open its history | Every step is shown in order | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/ConsoleApiTest.java 'ConsoleApiTest.historyTellsTheWholeStoryInOrder') |
 | 2 | The bank contradicted itself | I open the desk | The conflict stays open until someone reviews it | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/ConsoleApiTest.java 'ConsoleApiTest.anUnreviewedConflictIsOpenUntilSomeoneReviewsIt') |
-| 3 | I choose a failure in the lab | I make a payment | The bank fails that way until I set it back to normal | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/api/ConsoleApiTest.java 'ConsoleApiTest.labScenarioLosesTheAnswerUntilTheBankIsNormalAgain') |
+| 3 | I choose a failure in the lab | I make a payment | Only that payment meets the failure, and both sides' books are compared | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/FailureLabTest.java 'FailureLabTest.everyFailureEndsAsItSaysWithTheTimingsOfTheOnlineInstallation') |
 
 ---
 

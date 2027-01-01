@@ -1,4 +1,4 @@
-import { $, api, clock, el, entryRows, fill, guest, money, notice, pill, total } from './common.js';
+import { $, api, clock, el, entryRows, failed, fill, guest, loaded, money, notice, pill, showDetail, total } from './common.js';
 
 const REFRESH_MS = 4000;
 const MOST_DIFFERENCES = 100; // what the API returns at most
@@ -32,9 +32,10 @@ const waitingFor = cycle => banksIn(cycle).map(p => p.bankCode)
   .filter(code => ![...cycle.statements, ...refusedOf(cycle)].some(s => s.bankCode === code));
 
 function stateOf(cycle) {
-  if (cycle.status === 'OPEN') return 'OPEN';
+  if (cycle.status === 'OPEN') return !cycle.centralBank ? 'OPEN' : cycle.centralBank.state === 'REFUSED' ? 'REFUSED' : 'WAITING';
   if (cycle.statements.some(s => s.openExceptions > 0)) return 'DIFFERENCE';
-  if (refusedOf(cycle).length) return 'REFUSED';
+  if (refusedOf(cycle).some(r => r.kind !== 'LOST')) return 'REFUSED';
+  if (refusedOf(cycle).length) return 'UNCHECKED';
   if (waitingFor(cycle).length || cycle.statements.length === 0) return 'WAITING';
   return cycle.statements.some(s => s.exceptions > 0) ? 'EXPLAINED' : 'MATCHED';
 }
@@ -52,17 +53,32 @@ function verdict(statement, cycle) {
     statement.openExceptions && `${statement.openExceptions} to explain`, explained && `${explained} explained`].filter(Boolean).join(', ');
 }
 
+/** What the central bank made of Settle's request. Until it confirms, nothing of the cycle is settled. */
+function confirmation({ centralBank: { state, attempts, problem, confirmedAt, nextAttemptAt }, status }) {
+  const asked = `Settle asked ${attempts === 1 ? 'once' : attempts + ' times'} without a confirmation`;
+  if (state === 'CONFIRMED') {
+    return `It moved the money and confirmed at ${clock(confirmedAt)}.${attempts ? ` Before that, ${asked}. The money moved once.` : ''}`
+      + (status === 'OPEN' ? ' Settle is posting its entry.' : '');
+  }
+  if (!attempts) return 'Settle is asking it to move the money.';
+  const why = problem.startsWith('it ') ? problem[0].toUpperCase() + problem.slice(1) : `It refused: ${problem}`;
+  return `${why}. ${asked} and asks again at ${clock(nextAttemptAt)}. Until then the cycle is not settled.`;
+}
+
 function summary(cycle) {
+  if (cycle.status === 'OPEN' && cycle.centralBank) {
+    return `${count(paymentsIn(cycle), 'payment')}. ${cycle.centralBank.state === 'REFUSED' ? 'The central bank refused to settle it' : 'The central bank has not confirmed it yet'}.`;
+  }
   if (cycle.status === 'OPEN') {
     const closes = Date.parse(cycle.closesAt) > Date.now() ? `Closes at ${clock(cycle.closesAt).slice(0, 5)}` : 'Closing now';
     return `${count(paymentsIn(cycle), 'payment')} so far. ${closes}.`;
   }
   return [...cycle.statements.map(s => `${s.bankCode}: ${verdict(s, cycle)}`),
-    ...refusedOf(cycle).map(r => `${r.bankCode} sent a statement Settle cannot use`),
+    ...refusedOf(cycle).map(r => r.kind === 'LOST' ? `${r.bankCode} lost its books for this cycle` : `${r.bankCode} sent a statement Settle cannot use`),
     ...waitingFor(cycle).map(code => `${code} has sent no statement yet`)].join('. ') || 'Nothing cleared. No bank has sent a statement yet';
 }
 
-const NEXT = { OPEN: 'Still open', REFUSED: 'Asking again', WAITING: 'Asking again', EXPLAINED: 'Finished', MATCHED: 'Finished' };
+const NEXT = { OPEN: 'Still open', REFUSED: 'Asking again', UNCHECKED: 'Cannot be checked', WAITING: 'Asking again', EXPLAINED: 'Finished', MATCHED: 'Finished' };
 
 function row(cycle) {
   const button = el('button', 'item');
@@ -74,8 +90,8 @@ function row(cycle) {
   const toExplain = cycle.statements.reduce((sum, s) => sum + s.openExceptions, 0);
   button.append(state, el('span', 'who', `${period(cycle)}, ${cycle.currency}`),
     el('span', 'amount', money(moved(cycle), cycle.currency)), el('span', 'age'), el('span', 'muted', summary(cycle)),
-    el('span', 'when small muted', toExplain ? `${toExplain} to explain` : NEXT[stateOf(cycle)]));
-  button.onclick = () => select(cycle.id);
+    el('span', 'when small muted', toExplain ? `${toExplain} to explain` : cycle.status === 'OPEN' && cycle.centralBank ? 'Asking again' : NEXT[stateOf(cycle)]));
+  button.onclick = () => { select(cycle.id); showDetail(); };
   return button;
 }
 
@@ -157,7 +173,9 @@ function bankRows(cycle) {
   if (cycle.status === 'OPEN') return [el('li', 'muted', 'Settle asks for statements once the cycle has closed.')];
   const rows = [
     ...cycle.statements.map(s => bankRow(s.bankCode, `booked ${money(s.total, cycle.currency)} in ${count(s.lines, 'line')}: ${verdict(s, cycle)}.`)),
-    ...refusedOf(cycle).map(r => bankRow(r.bankCode, `sent a statement Settle cannot use, ${r.times === 1 ? 'once' : r.times + ' times'}${r.reason ? ': ' + r.reason : ''}. Settle keeps asking.`)),
+    ...refusedOf(cycle).map(r => r.kind === 'LOST'
+      ? bankRow(r.bankCode, 'restarted during this cycle and keeps its books in memory only, so it cannot say what it booked. The payments stay settled, but nobody can compare them.')
+      : bankRow(r.bankCode, `sent a statement Settle cannot use, ${r.times === 1 ? 'once' : r.times + ' times'}${r.reason ? ': ' + r.reason : ''}. Settle keeps asking.`)),
     ...waitingFor(cycle).map(code => bankRow(code, 'has sent no statement yet. Settle keeps asking.'))];
   return rows.length ? rows : [el('li', 'muted', 'No bank has sent a statement yet. Settle keeps asking.')];
 }
@@ -188,6 +206,8 @@ function renderDetail() {
       : `${isOpen ? 'owed' : fromBanks ? 'received' : 'paid'} in the end, with ${count(banks.length, 'bank')},`} for ${count(paymentsIn(cycle), 'payment')}, ${period(cycle)}`;
   $('positions-section').hidden = banks.length === 0;
   $('positions').replaceChildren(...positionRows(banks, cycle.currency));
+  $('central-bank-section').hidden = !cycle.centralBank;
+  $('confirmation').textContent = cycle.centralBank ? confirmation(cycle) : '';
   $('banks').replaceChildren(...bankRows(cycle));
 
   const unexplained = differences.filter(d => !d.resolvedAt);
@@ -204,7 +224,7 @@ function renderDetail() {
 
   $('entry').replaceChildren(...(entry ? entryRows([entry]) : []));
   $('no-entry').hidden = !!entry;
-  $('no-entry').textContent = isOpen ? 'It is posted after the cut-off, once for all banks.' : 'Nothing cleared in this cycle, so there was nothing to pay.';
+  $('no-entry').textContent = isOpen ? cycle.centralBank ? 'It is posted when the central bank confirms.' : 'It is posted after the cut-off, once for all banks.' : 'Nothing cleared in this cycle, so there was nothing to pay.';
 }
 
 function clearForm() {
@@ -235,10 +255,25 @@ async function submit(event) {
   }
 }
 
+const SCENARIO_NOW = { NORMAL: 'The central bank works as usual.', REFUSE: 'The next request will be refused.',
+  LOSE_ANSWER: 'The answer to the next request will be lost.', STAY_SILENT: 'The next request will get no answer.' };
+
+/** An operator's own experiment; guests see only what comes of it. */
+async function showScenario(change) {
+  if (looksOnly) return;
+  $('central-bank').hidden = false;
+  try {
+    const { scenario } = change ? await api('/sim/central-bank/behaviour', 'PUT', change) : await api('/sim/central-bank');
+    $('scenario-now').textContent = SCENARIO_NOW[scenario];
+  } catch (e) {
+    $('scenario-now').textContent = `${change ? 'Not changed' : 'Not known what it does next'}: ${e.message}.`;
+  }
+}
+
 function select(id) {
   selected = id;
   detail = null;
-  window.history.replaceState(null, '', '#cycle-' + id); // so that the address can be passed on
+  window.history.replaceState(window.history.state, '', '#cycle-' + id); // so that the address can be passed on
   refresh();
 }
 
@@ -253,8 +288,9 @@ async function detailOf(id) {
 async function refresh() {
   try {
     const wanted = selected;
+    showScenario();
     const [latest, newRefused, newOpen, newDetail] = await Promise.all([api('/ops/settlement-cycles'),
-      api('/ops/refused-statements'), api('/ops/reconciliation-exceptions'), 
+      api('/ops/refused-statements'), api('/ops/reconciliation-exceptions'),
       // One cycle that cannot be read, such as a wrong number in the address, must not hide the others.
       wanted && detailOf(wanted).catch(e => ({ failed: e.message }))]);
     // Old cycles leave the list, but not while something in them still needs a person.
@@ -274,20 +310,25 @@ async function refresh() {
     }
     renderList();
     renderDetail();
+    loaded();
   } catch (e) {
-    if (!loadedAt) $('heading').textContent = 'Settlement cannot be shown';
-    notice(`${e.message}${/[.?]$/.test(e.message) ? '' : '.'}${loadedAt ? ` This is what was known at ${clock(loadedAt)}.` : ''}`);
+    failed(e, 'Settlement cannot be shown', loadedAt, refresh);
   }
 }
 
 const cycleInAddress = () => Number(location.hash.match(/^#cycle-(\d+)$/)?.[1]) || undefined;
 $('action').addEventListener('input', updateSubmit);
 $('action').addEventListener('submit', submit);
-addEventListener('hashchange', () => { const id = cycleInAddress(); if (id && id !== selected) select(id); });
+$('central-bank').addEventListener('submit', event => {
+  event.preventDefault();
+  showScenario({ scenario: $('scenario').value });
+});
+addEventListener('hashchange', () => { const id = cycleInAddress(); if (id && id !== selected) { select(id); showDetail(); } });
 
 async function loop() {
   if (!document.hidden && !busy) await refresh();
   setTimeout(loop, REFRESH_MS);
 }
 selected = cycleInAddress();
+if (selected) showDetail();
 loop();

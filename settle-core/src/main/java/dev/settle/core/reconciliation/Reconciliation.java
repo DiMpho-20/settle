@@ -17,6 +17,7 @@ import dev.settle.core.reconciliation.StatementMatcher.Result;
 import dev.settle.core.reconciliation.StatementReader.InvalidStatementException;
 import dev.settle.core.settlement.SettlementCycle;
 import dev.settle.core.settlement.SettlementCycles;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -129,6 +130,7 @@ public class Reconciliation {
         if (answer.statement() == null) {
             switch (answer.problem()) {
                 case UNREADABLE -> refuse(cycleId, participantCode, Kind.UNREADABLE, answer.detail(), answer.payload());
+                case LOST -> refuse(cycleId, participantCode, Kind.LOST, "it no longer has its books for this cycle", answer.payload());
                 case TOO_LARGE -> refuse(cycleId, participantCode, Kind.TOO_LARGE, answer.detail(), null);
                 default -> log.warn("No statement from {} for settlement cycle {}: {}", participantCode, cycleId, answer.detail());
             }
@@ -200,7 +202,12 @@ public class Reconciliation {
 
     /** The statements received for a cycle; a bank that is not listed has not delivered one. */
     public List<StatementSummary> statements(long cycleId) {
-        return repository.statements(cycleId);
+        return statements(List.of(cycleId)).getOrDefault(cycleId, List.of());
+    }
+
+    /** The same for several cycles in one query. A cycle without statements is left out. */
+    public Map<Long, List<StatementSummary>> statements(Collection<Long> cycleIds) {
+        return repository.statements(cycleIds);
     }
 
     /** Statements that could not be used, latest refusal first. */

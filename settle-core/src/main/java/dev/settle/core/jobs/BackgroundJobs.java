@@ -26,6 +26,11 @@ class BackgroundJobs {
     }
 
     @Bean
+    JobScheduler clockJob() {
+        return new JobScheduler("clock");
+    }
+
+    @Bean
     JobScheduler reconciliationJob() {
         return new JobScheduler("reconciliation");
     }

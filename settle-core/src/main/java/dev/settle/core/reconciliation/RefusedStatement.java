@@ -23,6 +23,8 @@ public record RefusedStatement(String bankCode, long cycleId, String currency, L
         /** Larger than {@code settle.switch.max-statement-size}. */
         TOO_LARGE,
         /** A statement, but not the one asked for, or one that contradicts itself. */
-        INVALID
+        INVALID,
+        /** No statement: the bank lost its books for the cycle. It is not asked again, and nobody can do anything about it. */
+        LOST
     }
 }

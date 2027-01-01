@@ -1,5 +1,6 @@
 package dev.settle.core.api;
 
+import dev.settle.core.console.Page;
 import dev.settle.core.customers.InvalidSignUpException;
 import dev.settle.core.customers.MoneyOnItsWayException;
 import dev.settle.core.db.TemporaryDatabaseFailure;
@@ -11,6 +12,7 @@ import dev.settle.core.ledger.LedgerException;
 import dev.settle.core.payments.InTransitGate;
 import dev.settle.core.payments.PaymentValidationException;
 import dev.settle.core.payments.RepairNotAllowedException;
+import dev.settle.core.simulation.BankUnavailableException;
 import java.net.URI;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,8 +20,8 @@ import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
-import org.springframework.http.ResponseEntity;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -46,6 +48,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(BadRequestException.class)
     ProblemDetail badRequest(BadRequestException e) {
+        return problem(HttpStatus.BAD_REQUEST, "invalid-request", e.getMessage());
+    }
+
+    @ExceptionHandler(Page.InvalidCursorException.class)
+    ProblemDetail invalidCursor(Page.InvalidCursorException e) {
         return problem(HttpStatus.BAD_REQUEST, "invalid-request", e.getMessage());
     }
 
@@ -105,6 +112,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.SERVICE_UNAVAILABLE, "bank-unavailable", e.getMessage());
     }
 
+    @ExceptionHandler(ScenarioUnavailableException.class)
+    ProblemDetail scenarioUnavailable(ScenarioUnavailableException e) {
+        return problem(HttpStatus.CONFLICT, "scenario-unavailable", e.getMessage());
+    }
+
     @ExceptionHandler(RequestTooLargeException.class)
     ProblemDetail tooLarge(RequestTooLargeException e) {
         return problem(HttpStatus.CONTENT_TOO_LARGE, "request-too-large", e.getMessage());
@@ -128,10 +140,13 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     protected ResponseEntity<Object> createResponseEntity(Object body, HttpHeaders headers, HttpStatusCode status,
             WebRequest request) {
         if (body instanceof ProblemDetail problem && !String.valueOf(problem.getType()).startsWith("https:")) {
-            if (status.isSameCodeAs(HttpStatus.BAD_REQUEST)) {
-                problem.setType(type("invalid-request"));
-            } else if (status.isSameCodeAs(HttpStatus.NOT_FOUND)) {
-                problem.setType(type("not-found"));
+            switch (HttpStatus.resolve(status.value())) {
+                case BAD_REQUEST -> problem.setType(type("invalid-request"));
+                case NOT_FOUND -> problem.setType(type("not-found"));
+                case METHOD_NOT_ALLOWED -> problem.setType(type("method-not-allowed"));
+                case NOT_ACCEPTABLE -> problem.setType(type("not-acceptable"));
+                case UNSUPPORTED_MEDIA_TYPE -> problem.setType(type("unsupported-media-type"));
+                case null, default -> { } // about:blank, which means that the status says it all
             }
         }
         return super.createResponseEntity(body, headers, status, request);

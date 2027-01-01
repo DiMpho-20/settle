@@ -86,13 +86,21 @@ logging:
 settle:
   http:
     max-request-size: 64KB    # a payment or a status report takes less than 2 KB
+    # What one address may ask. See docs/operations/access.md. Counted only while a login is required, unless set.
+    limits:
+      enabled: ${SETTLE_LIMITS_ENABLED:}
+      all: { burst: 300, per-minute: 1200 }      # an open page of the console asks about 60 times a minute
+      changes: { burst: 60, per-minute: 60 }     # payments, runs of the failure lab, repairs, logins
+      checks: { burst: 10, per-minute: 20 }      # the invariant checker
+      at-once: 8                                 # of one address; fewer than the database connections
+      checks-at-once: 2                          # of all addresses
   security:
     # Off for local runs and tests. A deployment turns it on and must set all three values.
     enabled: ${SETTLE_SECURITY_ENABLED:false}
     operator-username: ${SETTLE_OPERATOR_USERNAME:}
     operator-password: ${SETTLE_OPERATOR_PASSWORD:}
     participant-token: ${SETTLE_PARTICIPANT_TOKEN:}
-    # Lets visitors look at the console without an account. They change nothing and see no names.
+    # Lets visitors use the console without an account. What they may do is in docs/operations/access.md.
     guest:
       enabled: ${SETTLE_GUEST_ENABLED:false}
       session-timeout: 15m

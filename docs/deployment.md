@@ -35,19 +35,20 @@ The Blueprint sets `SETTLE_SECURITY_ENABLED=true`. With that on:
 - **Operator login.** Every Settle page and endpoint needs the operator login, except `/actuator/health` (with `/actuator/health/jobs`, which shows only job names and durations), the homepage, the pages to log in and sign up, and the participant callback. That covers the desk, the failure lab, the API, Swagger and the `/ops` repairs.
   - Browsers sign in with a form and get a session protected by a CSRF token.
   - Scripts use HTTP Basic, for example `SETTLE_USER=… SETTLE_PASSWORD=… SETTLE_URL=https://… ./scripts/demo.sh`.
-- **Guests, if wanted.** `SETTLE_GUEST_ENABLED=true` adds "Look around as a guest" to the sign-in page. A guest can change nothing and sees no names ([ADR-0016](adr/0016-guest-access.md)). The Blueprint leaves it off.
+- **Guests, if wanted.** `SETTLE_GUEST_ENABLED=true` adds "Look around as a guest" to the sign-in page. A guest sees no names, and can use demo accounts of their own and the failure lab ([what exactly](operations/access.md)). The Blueprint turns it on.
+- **Limits for each address.** One visitor cannot use up the small free server ([the numbers](operations/access.md#limits-for-each-address)).
 - **Customers.** Anybody can sign up with a name, an email and a password, and gets a practice account. They reach that account and nothing else ([ADR-0031](adr/0031-customer-accounts.md)). Their name, email and password hash are in the table `customer` in Neon. `SETTLE_SIGN_UP_ENABLED=false` closes sign-up; those who have an account keep it.
 - **Body limit.** Both applications refuse a request body larger than 64 KB with 413, counting it if its length is not declared.
-- **Slow guessing.** After five failed logins from one address, further ones are refused for a second, then for twice as long after each failure, up to a minute. Behind Render's proxy the address comes from the `X-Forwarded-For` header (`SERVER_FORWARD_HEADERS_STRATEGY=native`). This has not been tried on Render yet.
+- **Slow guessing.** After five failed logins from one address, further ones are refused for a second, then for twice as long after each failure, up to a minute. Attempts sent at the same moment are counted when they begin, so a flood of guesses gets no more tries than single ones. Requests with the right password wait for each other for a moment. Behind Render's proxy the address comes from the `X-Forwarded-For` header (`SERVER_FORWARD_HEADERS_STRATEGY=native`), read from its end so that a caller cannot choose it ([how](operations/access.md#behind-a-proxy)).
 - **Startup checks.** Settle refuses to start if the operator password is shorter than 12 characters or the shared token is missing.
 - **Shared token, both ways.** Render generates the token once and gives it to both services through the `settle-participants` environment group.
   - The bank must send it with status reports and payments, or Settle answers 401. Without it, anyone could clear or reverse a payment, or credit an account.
   - With more than one bank, give each a secret of its own. Otherwise one could speak for another.
   - It is checked before the body is read, so a caller without it cannot make Settle hold one.
   - Settle sends it on every call to the bank, and the bank answers 401 without it. Without it, anyone could read the bank's accounts or change its failure behaviour.
-- **Least privilege.** Settle connects as `settle_app`, which cannot update or delete ledger history. Flyway creates that role on first start, using the owner credentials from the database's connection string (`neondb_owner` on Neon, which may create roles). Neon refuses a weak password for a role created this way; the one Render generates is long enough.
+- **Least privilege.** Settle connects as `settle_app`, which cannot update or delete ledger history or write a balance. Flyway creates that role on first start, using the owner credentials from the database's connection string (`neondb_owner` on Neon, which may create roles). Neon refuses a weak password for a role created this way; the one Render generates is long enough.
 - **Encrypted database connection.** The `sslmode=require` and `channel_binding=require` of Neon's connection string are passed on to the JDBC driver.
-- **Failure lab.** A running scenario changes how the bank treats *every* payment until it ends. Only the signed-in operator can start one, and leaving the page puts the bank back to normal.
+- **Failure lab.** A run is a payment of its own and leaves other payments alone. The free bank has no disk and keeps its books in memory, so "Crash the bank" is not offered there, and after a restart it answers that its statement for the time before is lost ([ADR-0021](adr/0021-a-lab-run-breaks-one-payment.md)).
 
 ## First deployment
 
@@ -76,7 +77,7 @@ These steps are done by the account owner in the Neon and Render dashboards. Nei
    SETTLE_URL=https://dm20-settle.onrender.com SETTLE_USER=<user> SETTLE_PASSWORD=<password> ./scripts/demo.sh
    ```
 
-`autoDeployTrigger: checksPass` makes Render redeploy only after CI passes on a new commit to `main`.
+`autoDeployTrigger: checksPass` makes Render redeploy only after CI passes on a new commit to `main`. New variables in `render.yaml` arrive when Render syncs the Blueprint: open the Blueprint in the dashboard and check that its last sync is the new commit, or press **Manual sync**.
 
 ## Moving to paid plans later
 
@@ -98,7 +99,9 @@ To get an always-on demo whose bank is never on the public internet (about $20 a
 | `SETTLE_SIMA_URL` or `SETTLE_SIMA_HOSTPORT` | Settle | Where the simulated bank is |
 | `SETTLE_SECURITY_ENABLED` | Settle | Turns the login and the token check on (off by default) |
 | `SETTLE_OPERATOR_USERNAME`, `SETTLE_OPERATOR_PASSWORD` | Settle | The operator login |
-| `SETTLE_GUEST_ENABLED` | Settle | Lets visitors look around without an account (off by default) |
+| `SETTLE_GUEST_ENABLED` | Settle | Lets visitors use the console without an account (off by default, on in the Blueprint) |
+| `SETTLE_LIMITS_ENABLED` | Settle | Limits for each address; on with the login unless set |
+| `SERVER_FORWARD_HEADERS_STRATEGY`, `SERVER_TOMCAT_REMOTEIP_TRUSTED_PROXIES` | Settle | `native`, and the proxies whose word about a visitor's address counts |
 | `SETTLE_SIGN_UP_ENABLED` | Settle | Whether new customers can sign up, where a login is required (on by default) |
 | `SETTLE_SIMA_TOKEN`, `SETTLE_SIMB_TOKEN` | Settle | A secret for one bank alone. That bank gets the same value as `SIM_SETTLE_TOKEN` |
 | `SETTLE_SIMB_URL` | Settle | Where a second bank is. Without it there is only one |
@@ -130,6 +133,6 @@ That rehearsal used PostgreSQL in Docker, not Neon. The move to Neon (January 20
 
 ## Known limits of the deployed demo
 
-- **One operator login.** Besides it there are customers, who have only their own account, and guests, who only look. That is enough for a portfolio demo, but a real operator console would use single sign-on.
+- **One operator login.** Besides it there are customers, who have only their own account, and guests, who have demo accounts of their own. That is enough for a portfolio demo, but a real operator console would use single sign-on.
 - **No emails.** An address is not checked when somebody signs up, and a forgotten password cannot be reset.
 - **Slow first visit.** The first visit after a quiet spell can wait two to three minutes while Render wakes the service and Settle starts (103 seconds on the first deployment). The bank, which Settle wakes with its first ping, takes about as long again.

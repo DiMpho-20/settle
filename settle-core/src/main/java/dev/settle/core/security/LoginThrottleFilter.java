@@ -25,6 +25,8 @@ class LoginThrottleFilter extends OncePerRequestFilter implements ApplicationLis
 
     private final LoginThrottle throttle;
     private final RequestMatcher bringsAPassword;
+    /** The address whose place this request holds, until its password has been looked at. */
+    private final ThreadLocal<String> place = new ThreadLocal<>();
 
     LoginThrottleFilter(LoginThrottle throttle, RequestMatcher bringsAPassword) {
         this.throttle = throttle;
@@ -34,9 +36,18 @@ class LoginThrottleFilter extends OncePerRequestFilter implements ApplicationLis
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        Duration pause = bringsAPassword.matches(request) ? throttle.pauseFor(request.getRemoteAddr()) : Duration.ZERO;
-        if (pause.isZero()) {
+        if (!bringsAPassword.matches(request)) {
             chain.doFilter(request, response);
+            return;
+        }
+        Duration pause = throttle.begin(request.getRemoteAddr());
+        if (pause.isZero()) {
+            place.set(request.getRemoteAddr());
+            try {
+                chain.doFilter(request, response);
+            } finally {
+                giveThePlaceBack(); // nothing to do unless no password was looked at after all
+            }
             return;
         }
         long seconds = pause.plusMillis(999).toSeconds();
@@ -61,6 +72,18 @@ class LoginThrottleFilter extends OncePerRequestFilter implements ApplicationLis
         } else if (event instanceof AuthenticationSuccessEvent && isOperator(event)) {
             // Not for a customer: anybody can become one, and could then clear the count between guesses.
             throttle.succeeded(from.getRemoteAddress());
+        } else {
+            return;
+        }
+        giveThePlaceBack();
+    }
+
+    /** As soon as the password has been looked at. The rest of the request can take longer. */
+    private void giveThePlaceBack() {
+        String address = place.get();
+        if (address != null) {
+            place.remove();
+            throttle.ended(address);
         }
     }
 

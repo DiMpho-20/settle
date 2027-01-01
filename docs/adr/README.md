@@ -23,6 +23,12 @@ Each ADR records one significant decision: its context, the decision, the altern
 | [0017](0017-several-banks-by-configuration.md) | Banks are configuration, and one bank's trouble stays its own | Accepted |
 | [0018](0018-incoming-payments-decided-at-once.md) | An incoming payment is decided at once, and expiry makes silence safe | Accepted |
 | [0019](0019-public-homepage.md) | The homepage is public, and its animation never touches the payment system | Proposed |
+| [0020](0020-the-database-keeps-the-cached-balances.md) | The database keeps the cached balances | Accepted |
+| [0021](0021-a-lab-run-breaks-one-payment.md) | A lab run breaks one payment, not a bank | Accepted |
+| [0022](0022-a-return-is-a-payment.md) | A return is a payment | Accepted |
+| [0023](0023-settled-when-the-central-bank-says-so.md) | A cycle is settled when the central bank says so | Accepted |
+| [0024](0024-the-database-tells-the-time.md) | The database tells the time | Accepted |
+| [0025](0025-guests-may-use-money-of-their-own.md) | Guests may use money of their own | Accepted |
 | [0031](0031-customer-accounts.md) | Customers have accounts of their own, and their personal data stays out of the ledger | Proposed |
 
 "Proposed" ADRs become "Accepted" once reviewed. The status is about the decision. A line "Implementation" says how far the code is. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.

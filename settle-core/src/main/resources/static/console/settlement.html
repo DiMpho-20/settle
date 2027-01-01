@@ -6,26 +6,47 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>Settlement · Settle</title>
   <link rel="icon" href="data:,">
+  <link rel="preload" href="schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="console.css">
+  <link rel="modulepreload" href="common.js">
 </head>
 <body>
-<div class="app">
-  <nav class="menu" aria-label="Main">
+<div class="app loading">
+  <nav class="menu" id="menu" aria-label="Main">
     <div class="brand">Settle</div>
-    <a href="desk.html"><span>Operator desk</span></a>
-    <a href="incoming.html"><span>Incoming</span></a>
-    <a href="settlement.html" aria-current="page"><span>Settlement</span><span id="count"></span></a>
-    <a href="lab.html"><span>Failure lab</span></a>
-    <a href="/swagger-ui.html"><span>API docs</span></a>
-    <p>Simulator. No real banks and no real money.</p>
+    <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="menu-links">Menu</button>
+    <div class="links" id="menu-links">
+      <a href="desk.html"><span>Operator desk</span></a>
+      <a href="payments.html"><span>Payments</span></a>
+      <a href="accounts.html"><span>Accounts</span></a>
+      <a href="incoming.html"><span>Incoming</span></a>
+      <a href="settlement.html" aria-current="page"><span>Settlement</span><span id="count"></span></a>
+      <a href="lab.html"><span>Failure lab</span></a>
+      <a href="/swagger-ui.html"><span>API docs</span></a>
+      <p>Simulator. No real banks and no real money.</p>
+    </div>
   </nav>
   <main class="work">
     <p class="notice" id="notice" role="alert" hidden></p>
     <h1 id="heading">Loading</h1>
     <p class="muted">After each cut-off Settle and every bank pay each other the difference, then compares the bank's statement with its own payments.</p>
     <div class="queue" id="cycles"></div>
+    <form class="action" id="central-bank" hidden>
+      <h2>Make the central bank fail</h2>
+      <p>A cycle is settled when the central bank confirms it. Choose what becomes of the next request. Settle has to ask again, and the money must move once.</p>
+      <label for="scenario">The next request</label>
+      <select id="scenario">
+        <option value="REFUSE">is refused, because Settle has too little money there</option>
+        <option value="LOSE_ANSWER">is carried out, but its answer is lost</option>
+        <option value="STAY_SILENT">gets no answer, and nothing is moved</option>
+        <option value="NORMAL">is confirmed as usual</option>
+      </select>
+      <button class="submit" id="use-scenario">Use for the next request</button>
+      <p class="small" id="scenario-now" role="status"></p>
+    </form>
   </main>
-  <aside class="detail" aria-label="Selected settlement cycle">
+  <section class="detail" aria-label="Selected settlement cycle">
+    <button type="button" class="back" id="back">Back to the list</button>
     <p class="muted" id="nothing-selected">Choose a cycle to see what was paid and what the banks say.</p>
     <div id="selected" hidden>
       <span class="pill" id="state"></span>
@@ -34,6 +55,10 @@
       <section id="positions-section">
         <h2>What was netted</h2>
         <table class="ledger" id="positions"></table>
+      </section>
+      <section id="central-bank-section" hidden>
+        <h2>What the central bank says</h2>
+        <p id="confirmation"></p>
       </section>
       <h2>What the banks say</h2>
       <ul class="banks" id="banks"></ul>
@@ -56,7 +81,7 @@
       <p class="muted" id="no-entry"></p>
       <table class="ledger" id="entry"></table>
     </div>
-  </aside>
+  </section>
 </div>
 <script type="module" src="settlement.js"></script>
 </body>

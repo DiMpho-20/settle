@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Restores a backup into a NEW database and checks the books in it. The database in use is not touched.
+# Restores a backup into a NEW database, brings it to the version of this Settle and checks the books in it.
+# The database in use is not touched.
 #
 #   scripts/restore.sh <file> [new database]      default: settle_restored
 #
@@ -23,7 +24,7 @@ done
 check_with_compose() {
   docker compose run --rm -T --no-deps \
     -e "SETTLE_DB_URL=jdbc:postgresql://postgres:5432/$SETTLE_RESTORED?currentSchema=settle" \
-    settle-core java -jar /app/app.jar --check-invariants
+    settle-core java -jar /app/app.jar --check-invariants --migrate
 }
 sql() { $PG psql --username="$OWNER" --dbname="$1" --quiet --no-align --tuples-only --set=ON_ERROR_STOP=1; }
 
@@ -55,5 +56,5 @@ SELECT '  ' || count(*) || ' journal entries, the last at ' || coalesce(max(crea
 SELECT '  ' || count(*) || ' payments, ' || count(*) FILTER (WHERE next_check_at IS NOT NULL) || ' of them in flight' FROM settle.payment;
 SQL
 
-echo "Checking the books:"
+echo "Bringing the copy to the version of this Settle, if it is older, and checking the books:"
 ${SETTLE_CHECK:-check_with_compose}

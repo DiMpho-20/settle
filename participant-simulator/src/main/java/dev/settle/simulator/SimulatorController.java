@@ -1,6 +1,5 @@
 package dev.settle.simulator;
 
-import dev.settle.messages.BankStatement;
 import dev.settle.messages.CreditTransferInstruction;
 import dev.settle.messages.InstructionNotReceived;
 import jakarta.servlet.http.HttpServletResponse;
@@ -61,7 +60,7 @@ class SimulatorController {
         if (!bank.bankCode().equals(instruction.creditorAgent())) {
             return ResponseEntity.badRequest().body(Map.of("error", "not the creditor agent"));
         }
-        Behaviour behaviour = settings.behaviour();
+        Behaviour behaviour = settings.behaviourFor(instruction);
         Optional<Boolean> accepted = processor.accept(instruction, behaviour);
         if (behaviour.instructionFault() == Behaviour.InstructionFault.STALL_ANSWER) {
             sendHalfAnAnswer(response, behaviour.hold());
@@ -113,15 +112,23 @@ class SimulatorController {
         return bank.sent(messageId).map(payment -> ResponseEntity.ok(Sent.of(payment))).orElse(ResponseEntity.notFound().build());
     }
 
-    /** What the bank booked in a period. 409 while the period is not over. */
+    /**
+     * What the bank booked in a period. 409 while the period is not over, and 410 if the bank has
+     * restarted since it began and kept no journal: it no longer knows all of it, and a statement
+     * with lines missing would accuse Settle of payments that were never made.
+     */
     @GetMapping("/statements")
-    ResponseEntity<BankStatement> statement(@RequestParam String currency, @RequestParam Instant from,
+    ResponseEntity<?> statement(@RequestParam String currency, @RequestParam Instant from,
                                             @RequestParam Instant to) {
         if (settings.behaviour().statementFault() == Behaviour.StatementFault.UNAVAILABLE) {
             return ResponseEntity.status(503).build();
         }
+        if (!bank.remembers(from)) {
+            return ResponseEntity.status(410).body(Map.of("error", bank.bankCode() + " keeps its books in memory and restarted at "
+                    + bank.booksSince() + ", so it cannot say what it booked from " + from));
+        }
         return statements.write(currency, from, to)
-                .map(ResponseEntity::ok)
+                .<ResponseEntity<?>>map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.status(409).build());
     }
 
@@ -130,6 +137,20 @@ class SimulatorController {
         return bank.balanceOf(account)
                 .map(balance -> ResponseEntity.ok(Map.<String, Object>of("account", account, "balanceMinorUnits", balance)))
                 .orElse(ResponseEntity.notFound().build());
+    }
+
+    /** @param keepsBooks whether the books survive a restart */
+    record About(String bankCode, boolean keepsBooks, Instant booksSince) {}
+
+    @GetMapping("/about")
+    About about() {
+        return new About(bank.bankCode(), bank.keepsBooks(), bank.booksSince());
+    }
+
+    /** How often the bank credited this payment from Settle, which should be once or never. */
+    @GetMapping("/credits/{endToEndId}")
+    Map<String, Object> credits(@PathVariable String endToEndId) {
+        return Map.of("endToEndId", endToEndId, "credits", bank.creditsFor(endToEndId));
     }
 
     @PutMapping("/admin/settings")
@@ -142,6 +163,13 @@ class SimulatorController {
     @PutMapping("/admin/behaviour")
     ResponseEntity<Behaviour> behaviour(@RequestBody Behaviour behaviour) {
         settings.behave(behaviour);
+        return ResponseEntity.ok(behaviour);
+    }
+
+    /** The same for instructions with this reference only. It is forgotten after a quarter of an hour. */
+    @PutMapping("/admin/behaviour/references/{reference}")
+    ResponseEntity<Behaviour> behaviour(@PathVariable String reference, @RequestBody Behaviour behaviour) {
+        settings.behave(reference, behaviour);
         return ResponseEntity.ok(behaviour);
     }
 

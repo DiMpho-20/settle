@@ -6,7 +6,9 @@ import dev.settle.core.support.IsolatedDatabase;
 import dev.settle.core.support.PostgresTestcontainer;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.util.Map;
 import java.util.UUID;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -47,6 +49,24 @@ class InvariantCheckCommandTest {
         assertThat(check("jdbc:postgresql://localhost:1/none").exitCode()).isEqualTo(2);
     }
 
+    /** A backup that an earlier version made. */
+    @Test
+    void anOlderDatabaseIsCheckedOnlyAfterItWasMigrated() {
+        String name = "older_" + UUID.randomUUID().toString().replace("-", "");
+        PostgresTestcontainer.ownerJdbcClient().sql("CREATE DATABASE " + name).update();
+        String url = PostgresTestcontainer.jdbcUrl(name);
+        Flyway.configure().dataSource(url, "settle", "settle").schemas("settle").defaultSchema("settle")
+                .placeholders(Map.of("settle_app_password", "settle_app")).target("23").load().migrate();
+
+        Outcome asItIs = check(url);
+        assertThat(asItIs.output()).contains("the database lacks a table or column of this version", "--migrate");
+        assertThat(asItIs.exitCode()).isEqualTo(2);
+
+        Outcome migrated = check(url, "--migrate");
+        assertThat(migrated.output()).contains("All checks passed.");
+        assertThat(migrated.exitCode()).isZero();
+    }
+
     private static UUID acceptedTenMinutesAgo(JdbcClient jdbc) {
         UUID payment = UUID.randomUUID();
         jdbc.sql("INSERT INTO participant (code, name, base_url) VALUES ('SIMA', 'x', 'http://localhost:1')").update();
@@ -54,14 +74,15 @@ class InvariantCheckCommandTest {
                 INSERT INTO account (code, name, type, currency) VALUES ('CUST-X', 'x', 'LIABILITY', 'ZAR') RETURNING id
                 """).query(Long.class).single();
         jdbc.sql("""
-                WITH p AS (
-                    INSERT INTO payment (id, state, payer_account_id, creditor_agent, creditor_account, amount, currency,
-                                         next_check_at, created_at)
-                    VALUES (:id, 'ACCEPTED', :payer, 'SIMA', 'B-1', 100, 'ZAR', now(), now() - interval '10 minutes')
-                    RETURNING id)
+                INSERT INTO payment (id, state, payer_account_id, creditor_agent, creditor_account, amount, currency, created_at)
+                VALUES (:id, 'RECEIVED', :payer, 'SIMA', 'B-1', 100, 'ZAR', now() - interval '10 minutes')
+                """).param("id", payment).param("payer", payer).update();
+        // One statement, because an accepted payment without an outbox event is refused.
+        jdbc.sql("""
+                WITH p AS (UPDATE payment SET state = 'ACCEPTED', next_check_at = now() WHERE id = :id RETURNING id)
                 INSERT INTO outbox_event (event_type, payment_id, attempt_limit, next_attempt_at, created_at)
                 SELECT 'SEND_INSTRUCTION', id, 10, now(), now() - interval '10 minutes' FROM p
-                """).param("id", payment).param("payer", payer).update();
+                """).param("id", payment).update();
         return payment;
     }
 

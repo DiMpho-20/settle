@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.settle.core.support.IntegrationTest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
@@ -51,5 +54,24 @@ class SignUpLimitsTest {
         assertThat(visitor.logIn(mine, PASSWORD)).isEqualTo("/account/index.html");
         assertThat(visitor.logIn("operator", "guess number 5")).contains("error");
         assertThat(visitor.logIn("operator", "guess number 6")).isEqualTo("status 429");
+    }
+
+    /** Guesses sent at the same moment are counted like guesses one after the other. */
+    @Test
+    void askingForDeletionManyTimesAtOnceDoesNotBuyMoreGuesses() throws Exception {
+        String mine = UUID.randomUUID() + "@example.com";
+        Visitor visitor = new Visitor(port);
+        visitor.signUp("Thandi", mine, PASSWORD);
+        visitor.logIn(mine, PASSWORD);
+        List<CompletableFuture<Integer>> guesses = IntStream.range(0, 30).mapToObj(i -> CompletableFuture.supplyAsync(() -> {
+            try {
+                return visitor.post("/me/deletion", "{\"password\":\"guess number " + i + "\"}").statusCode();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }, task -> Thread.ofVirtual().start(task))).toList();
+        List<Integer> answers = guesses.stream().map(CompletableFuture::join).toList();
+        assertThat(answers).containsOnly(422, 429);
+        assertThat(answers).filteredOn(status -> status == 422).as("passwords that were looked at").hasSizeLessThanOrEqualTo(7); // one more after each pause
     }
 }

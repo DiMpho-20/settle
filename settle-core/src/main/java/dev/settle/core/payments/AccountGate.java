@@ -53,6 +53,11 @@ public class AccountGate {
         return enter(refunds, new int[] {Math.floorMod(payer.value(), refunds.length)}, 0, work);
     }
 
+    /** For synthetic money put on {@code account}. It takes turns with payments to the same account. */
+    public <T> T enterDeposit(AccountId account, Supplier<T> work) {
+        return enter(account, null, work);
+    }
+
     private static <T> T enter(Semaphore[] places, int[] needed, int next, Supplier<T> work) {
         if (next == needed.length) {
             return work.get();

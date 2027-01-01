@@ -6,7 +6,7 @@ or reverses one protection of the money. The tests named with it must pass on th
 and fail without the protection. A change that no longer fits the code is an error, so the list has
 to be kept up to date.
 
-    scripts/check-safeguards.py            all of them, about 10 minutes
+    scripts/check-safeguards.py            all of them, about 15 minutes
     scripts/check-safeguards.py outbox     only the ones whose name contains "outbox"
 
 Needs Docker, as the tests do. The working copy is not touched.
@@ -62,10 +62,24 @@ SAFEGUARDS = [
     ("a cycle can settle before its cut-off", CORE + "settlement/Settlement.java",
      "if (now.isBefore(cycle.closesAt())) {", "if (false) {", "SettlementTest"),
     ("a settled cycle is settled again", CORE + "settlement/Settlement.java",
-     "if (cycle.settled()) {", "if (false) {", "SettlementTest"),
+     "if (cycle.settled()) {\n                return new Closed", "if (false) {\n                return new Closed", "SettlementTest"),
+    ("two instances settle a cycle at the same time", CORE + "settlement/Settlement.java",
+     "if (cycle.settled()) {\n            return cycle;", "if (false) {\n            return cycle;", "SettlementTest,CentralBankTest"),
     ("failed logins are never slowed down", CORE + "security/LoginThrottle.java",
-     "if (failures == null || failures.count() < FREE_ATTEMPTS) {", "if (true) {",
+     "if (attempts == null || attempts.failures < FREE_ATTEMPTS) {", "if (true) {",
      "LoginThrottleTest,OperatorLoginTest"),
+    ("guesses sent at the same moment are all looked at", CORE + "security/LoginThrottle.java",
+     "if (attempts.running < attempts.places()) {", "if (true) {", "LoginThrottleTest,OperatorLoginTest"),
+    ("money can be put on one of Settle's own accounts", CORE + "simulation/SyntheticMoney.java",
+     "        PaymentService.requireCustomerAccount(account);\n", "", "DepositApiTest"),
+    ("a deposit sent twice is credited twice", CORE + "api/SimulationController.java",
+     "idempotency.execute(DEPOSIT_SCOPE, key,", "idempotency.execute(DEPOSIT_SCOPE, java.util.UUID.randomUUID().toString(),", "DepositApiTest"),
+    ("the application's role can write a balance", MIGRATIONS + "V31__balances_and_first_states_protected.sql",
+     "REVOKE INSERT, UPDATE ON account_balance FROM settle_app;", "", "BalanceProtectionTest"),
+    ("a balance can be changed without a posting", MIGRATIONS + "V31__balances_and_first_states_protected.sql",
+     "IF pg_trigger_depth() < 2 THEN", "IF false THEN", "BalanceProtectionTest"),
+    ("a payment can be created in a final state", MIGRATIONS + "V31__balances_and_first_states_protected.sql",
+     "IF NEW.state <> 'RECEIVED' OR", "IF false AND NEW.state <> 'RECEIVED' AND", "BalanceProtectionTest"),
     ("a guest may read every endpoint", CORE + "security/WebSecurity.java",
      ".anyRequest().hasRole(ROLE))", ".anyRequest().hasAnyRole(mayRead))", "GuestAccessTest"),
     ("a guest sees who the customers are", CORE + "security/Guests.java",
@@ -89,6 +103,31 @@ SAFEGUARDS = [
      "String expected = of(participantCode);", "String expected = own.containsValue(presented) ? presented : of(participantCode);", "ParticipantTokenTest,SeveralBanksTest"),
     ("a payment's amount can be changed later", MIGRATIONS + "V19__payment_rows_protected.sql",
      "BEFORE UPDATE", "BEFORE INSERT", "PaymentRowProtectionTest"),
+    ("the lab crashes a bank that would forget what it paid", CORE + "simulation/FailureLab.java",
+     "return keepsBooks ? Optional.empty()", "return true ? Optional.empty()", "FailureLabTest"),
+    ("a guest can stop a bank", CORE + "simulation/FailureLab.java",
+     "if (!mayStopTheBank) {", "if (false) {", "GuestAccessTest"),
+    ("an address can send as many requests as it likes", CORE + "security/RequestLimitFilter.java",
+     "if (admission.granted()) {", "if (true) {", "RequestLimitTest"),
+    ("a guest pays from someone else's account", CORE + "security/GuestAccounts.java",
+     "return !isGuest(request) || own(request).contains(account);", "return true;", "GuestAccessTest"),
+    ("passwords guessed at once when deleting an account are all looked at", CORE + "api/MyAccountController.java",
+     "Duration pause = attempts.begin(from.getRemoteAddr());", "Duration pause = attempts.pauseFor(from.getRemoteAddr());", "SignUpLimitsTest"),
+    ("an incoming payment is returned twice", MIGRATIONS + "V34__returned_incoming_payments.sql",
+     "AND p.state NOT IN ('REJECTED', 'REVERSED')) THEN", "AND false) THEN", "ReturnIncomingTest"),
+    ("an incoming payment is returned to somewhere else", MIGRATIONS + "V34__returned_incoming_payments.sql",
+     "AND p.creditor_agent = original.participant_code AND p.creditor_account = original.debtor_account", "", "ReturnIncomingTest"),
+    ("a cycle is settled that the central bank did not confirm", CORE + "settlement/Settlement.java",
+     "if (closed.request() == null || !confirmed(cycleId, closed.request())) {", "if (closed.request() == null || !confirmed(cycleId, closed.request()) && false) {",
+     "CentralBankTest"),
+    ("the database accepts a settlement without a confirmation", MIGRATIONS + "V35__central_bank_confirms_settlement.sql",
+     "IF NEW.journal_entry_id IS NOT NULL AND NOT EXISTS (", "IF false AND NOT EXISTS (", "CentralBankTest"),
+    ("the central bank moves the money again when it is asked again", CORE + "settlement/Settlement.java",
+     'return "settlement:" + cycleId;', 'return "settlement:" + cycleId + ":" + System.nanoTime();', "CentralBankTest"),
+    ("a slow instance puts a payment into a cycle that is being settled", CORE + "settlement/SettlementCycles.java",
+     "earliest = cycle.map(SettlementCycle::closesAt).orElse(earliest);", "", "CentralBankTest"),
+    ("an instance goes by the clock of its machine", CORE + "db/DatabaseClock.java",
+     "return reading == null ? machine.instant() :", "return true ? machine.instant() :", "DatabaseClockTest"),
 ]
 
 

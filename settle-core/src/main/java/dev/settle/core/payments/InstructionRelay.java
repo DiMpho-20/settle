@@ -156,7 +156,8 @@ public class InstructionRelay implements DisposableBean {
         if (!outbox.delivered(event, clock.instant())) {
             return false; // another relay took over this event and owns its result
         }
-        Instant deadline = clock.instant().plus(resolution.reportDeadline());
+        Instant deadline = clock.instant().plus(resolution.deadline(
+                payments.find(event.paymentId()).map(Payment::instructionLifetime).orElse(null)));
         return payments.transition(event.paymentId(), PaymentState.ACCEPTED, PaymentState.ROUTED, cause, null, null, deadline)
                 || payments.transition(event.paymentId(), PaymentState.UNKNOWN, PaymentState.ROUTED, cause, null, null, deadline);
     }
@@ -197,7 +198,7 @@ public class InstructionRelay implements DisposableBean {
                 payment.beneficiary().accountNumber(),
                 payment.beneficiary().bankCode(),
                 payment.reference(),
-                now.plus(resolution.instructionLifetime()));
+                now.plus(resolution.lifetime(payment.instructionLifetime())));
     }
 
     @Override

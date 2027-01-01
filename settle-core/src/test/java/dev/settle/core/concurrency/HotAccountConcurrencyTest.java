@@ -65,6 +65,7 @@ class HotAccountConcurrencyTest {
     void naiveImplementationLosesUpdates() throws Exception {
         Account payer = customer("PAYER", null, 1_000_000);
         Account payee = customer("PAYEE", null, 0);
+        db.leaveBalancesToTheCaller();
         TransferService naive = new NaiveTransferService(db.dataSource(), 20);
 
         ConcurrentRunner.run(THREADS, i -> naive.transfer(payer.id(), payee.id(), 100));
@@ -120,6 +121,7 @@ class HotAccountConcurrencyTest {
     void naiveImplementationOverdraws() throws Exception {
         Account payer = customer("PAYER", Money.of(0, ZAR), 10_000);
         Account payee = customer("PAYEE", null, 0);
+        db.leaveBalancesToTheCaller();
         TransferService naive = new NaiveTransferService(db.dataSource(), 20);
 
         ConcurrentRunner.run(THREADS, i -> naive.transfer(payer.id(), payee.id(), 300));

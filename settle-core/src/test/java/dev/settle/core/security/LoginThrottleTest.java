@@ -8,6 +8,9 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class LoginThrottleTest {
@@ -85,6 +88,52 @@ class LoginThrottleTest {
             fail("10." + (i >> 16) + "." + (i >> 8 & 255) + "." + (i & 255), 1);
         }
         assertThat(throttle.size()).isEqualTo(LoginThrottle.MAX_ADDRESSES);
+    }
+
+    /** All of them look at the throttle before any password has been checked, as a real flood does. */
+    @Test
+    void guessesSentTogetherGetNoMoreAttemptsThanGuessesSentOneByOne() throws Exception {
+        var lookedAt = new AtomicInteger();
+        var ready = new CountDownLatch(100);
+        try (var clients = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 100; i++) {
+                clients.submit(() -> {
+                    ready.countDown();
+                    ready.await();
+                    if (throttle.begin(HOME).isZero()) {
+                        lookedAt.incrementAndGet();
+                        Thread.sleep(50); // the password is compared
+                        throttle.failed(HOME);
+                        throttle.ended(HOME);
+                    }
+                    return null;
+                });
+            }
+        }
+        assertThat(lookedAt).hasValue(LoginThrottle.FREE_ATTEMPTS);
+        now = now.plusSeconds(1);
+        assertThat(throttle.begin(HOME)).as("one more after the pause").isZero();
+    }
+
+    @Test
+    void requestsWithTheRightPasswordWaitForEachOtherInsteadOfFailing() throws Exception {
+        var refused = new AtomicInteger();
+        try (var clients = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 40; i++) {
+                clients.submit(() -> {
+                    if (throttle.begin(HOME).isZero()) {
+                        Thread.sleep(5);
+                        throttle.succeeded(HOME);
+                        throttle.ended(HOME);
+                    } else {
+                        refused.incrementAndGet();
+                    }
+                    return null;
+                });
+            }
+        }
+        assertThat(refused).hasValue(0);
+        assertThat(throttle.size()).as("nothing is remembered").isZero();
     }
 
     private void fail(String address, int times) {

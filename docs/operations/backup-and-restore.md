@@ -22,7 +22,7 @@ A backup counts only once it has been restored. This does so without touching th
 scripts/restore.sh backups/settle-20261231T180000Z.dump
 ```
 
-It checks the checksum, restores into a **new** database (`settle_restored`), prints how far the data goes and runs every invariant check on it. The exit code is 0 only if all of that worked. Afterwards the copy can be dropped:
+It checks the checksum, restores into a **new** database (`settle_restored`), prints how far the data goes, brings a copy from an older version up to date with Settle's migrations, and runs every invariant check on it. The exit code is 0 only if all of that worked. Afterwards the copy can be dropped:
 
 ```bash
 docker compose exec postgres dropdb -U settle settle_restored
@@ -35,7 +35,7 @@ scripts/restore.sh backups/settle-20261231T180000Z.dump
 scripts/use-restored.sh
 ```
 
-The second script stops Settle, gives the restored database the name `settle`, keeps the old one as `settle_before_<time>` and starts Settle again. If the backup comes from an older version, Settle's migrations run at the start.
+The second script stops Settle, gives the restored database the name `settle`, keeps the old one as `settle_before_<time>` and starts Settle again. A backup from an older version was already brought up to date by `restore.sh`, in the copy.
 
 On a new server without the application's role, set `SETTLE_DB_PASSWORD` for `restore.sh`. A backup holds the permissions of the role but not the role.
 
@@ -46,7 +46,7 @@ On a new server without the application's role, set `SETTLE_DB_PASSWORD` for `re
     - Payments that were in flight at the backup are asked about or sent again. They have the same message ids as before, so a bank that has paid one does not pay it again.
     - Payments made *after* the backup are unknown to Settle. If a bank paid one, its next statement lists it, and reconciliation raises `UNKNOWN_PAYMENT`. The customer has to be debited by a new entry, which today needs a person with access to the ledger.
     - Clients that repeat a request from that time get a new payment, because its idempotency key is gone too. Compare with the banks' statements before clients are let back in.
-3. A cycle that settled after the backup is settled again from the restored data. With real money movements outside Settle, the earlier settlement would have to be compared by hand.
+3. A cycle that settled after the backup is settled again from the restored data. The simulated central bank lives in the same database, so it has forgotten that settlement as well, and moves the money again. A real one would recognise the reference `settlement:<cycle>` and repeat its earlier answer. If its amounts differ from the restored ones, Settle does not settle the cycle and a person has to compare them.
 
 The way to lose less is to back up more often, or to archive PostgreSQL's write-ahead log, which allows a restore to any moment. That is not set up here.
 

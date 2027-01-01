@@ -10,6 +10,8 @@ import dev.settle.core.support.MutableClock;
 import dev.settle.core.support.SimulatedBankProcess;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -224,7 +226,7 @@ class ConsoleApiTest {
     void everyScenarioIsOneTheBankUnderstands() {
         try (var bank = new SimulatedBankProcess("LABTEST3", List.of("L-1"), null, "http://localhost:" + port).start()) {
             participants.upsert("LABTEST3", "Lab bank", bank.url());
-            for (var scenario : FailureLabController.Scenario.values()) {
+            for (var scenario : dev.settle.core.simulation.Scenario.values()) {
                 assertThat(scenario("LABTEST3", scenario.name())).as(scenario.name()).isEqualTo(204);
             }
         }
@@ -287,6 +289,13 @@ class ConsoleApiTest {
 
     private List<Map<String, Object>> open(Predicate<Map<String, Object>> filter) {
         return list(get("/ops/desk").get("open")).stream().filter(filter).toList();
+    }
+
+    /** A-19. The time that is shown is the one that decides the order. */
+    @Test
+    void finishedPaymentsComeInTheOrderOfTheTimeTheyShow() {
+        List<Instant> changed = finished().stream().map(row -> Instant.parse((String) row.get("changedAt"))).toList();
+        assertThat(changed).isSortedAccordingTo(Comparator.reverseOrder());
     }
 
     private List<Map<String, Object>> finished() {

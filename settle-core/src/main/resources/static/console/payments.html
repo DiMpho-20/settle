@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Payments · Settle</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="console.css">
+  <link rel="modulepreload" href="common.js">
+  <link rel="modulepreload" href="payment.js">
+</head>
+<body>
+<div class="app loading">
+  <nav class="menu" id="menu" aria-label="Main">
+    <div class="brand">Settle</div>
+    <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="menu-links">Menu</button>
+    <div class="links" id="menu-links">
+      <a href="desk.html"><span>Operator desk</span></a>
+      <a href="payments.html" aria-current="page"><span>Payments</span></a>
+      <a href="accounts.html"><span>Accounts</span></a>
+      <a href="incoming.html"><span>Incoming</span></a>
+      <a href="settlement.html"><span>Settlement</span></a>
+      <a href="lab.html"><span>Failure lab</span></a>
+      <a href="/swagger-ui.html"><span>API docs</span></a>
+      <p>Simulator. No real banks and no real money.</p>
+    </div>
+  </nav>
+  <main class="work">
+    <p class="notice" id="notice" role="alert" hidden></p>
+    <h1 id="heading">Payments</h1>
+    <p class="muted">Every payment Settle has been asked to make, the newest first.</p>
+    <button type="button" class="wide" id="new" aria-expanded="false" aria-controls="make">Make a payment</button>
+    <form class="panel" id="make" novalidate hidden>
+      <div id="fields">
+        <div id="no-accounts" hidden>
+          <p>A payment needs an account with money in it.</p>
+          <button type="button" class="submit" id="demo">Open two demo accounts</button>
+        </div>
+        <div id="inputs">
+          <div class="pair">
+            <label class="field">From <select id="payer"></select></label>
+            <label class="field" id="payer-search">Find an account <input id="payer-find" type="search" autocomplete="off" maxlength="140" placeholder="Name or code"></label>
+          </div>
+          <fieldset class="choice" id="where" aria-label="Who is paid">
+            <button type="button" value="own" aria-pressed="true">A customer of Settle</button>
+            <button type="button" value="bank" aria-pressed="false">A customer of another bank</button>
+          </fieldset>
+          <div class="pair" id="to-own">
+            <label class="field">To <select id="payee"></select></label>
+            <label class="field" id="payee-search">Find an account <input id="payee-find" type="search" autocomplete="off" maxlength="140" placeholder="Name or code"></label>
+          </div>
+          <div id="to-bank" hidden>
+            <div class="pair">
+              <label class="field">Bank code <input id="to-code" list="banks" autocomplete="off" spellcheck="false" maxlength="35"></label>
+              <label class="field">Account number there <input id="to-account" autocomplete="off" spellcheck="false" maxlength="34"></label>
+            </div>
+            <label class="field">Name of the person paid (optional) <input id="to-name" autocomplete="off" maxlength="140"></label>
+            <p class="small muted" id="bank-hint" hidden>The simulated banks have an account B-200. They turn away payments to any other.</p>
+          </div>
+          <div class="pair">
+            <label class="field">Amount <input id="pay-amount" inputmode="decimal" autocomplete="off" maxlength="24" placeholder="125.50"></label>
+            <label class="field">Reference (optional) <input id="pay-reference" autocomplete="off" maxlength="140"></label>
+          </div>
+          <p class="error" id="make-error" role="alert" hidden></p>
+          <button class="submit" id="review">Check the payment</button>
+        </div>
+      </div>
+      <div id="confirm" hidden>
+        <h2 id="confirm-title" tabindex="-1"></h2>
+        <ul class="banks" id="confirm-facts"></ul>
+        <p class="small" id="confirm-note"></p>
+        <p class="error" id="confirm-error" role="alert" hidden></p>
+        <button class="submit" id="pay"></button>
+        <button type="button" class="quiet" id="change">Change it</button>
+      </div>
+    </form>
+    <div class="info" id="outcome" role="status" hidden><strong id="outcome-title"></strong><p id="outcome-text"></p></div>
+    <datalist id="banks"></datalist>
+    <form class="filters" id="filters" aria-label="Filter the payments">
+      <label class="field">State <select id="state-filter">
+        <option value="">All</option>
+        <option value="ACCEPTED,ROUTED,UNKNOWN">On their way</option>
+        <option value="UNKNOWN">Unknown outcome</option>
+        <option value="COMPLETED,CLEARED,SETTLED">Paid</option>
+        <option value="REJECTED">Rejected</option>
+        <option value="REVERSED">Refunded</option>
+      </select></label>
+      <label class="field">Bank <input id="bank-filter" list="banks" autocomplete="off" spellcheck="false" maxlength="35" placeholder="Any"></label>
+      <label class="field">Reference or id <input id="text-filter" type="search" autocomplete="off" spellcheck="false" maxlength="140" placeholder="How it begins"></label>
+      <label class="field">From <input id="from-filter" type="date"></label>
+      <label class="field">Until <input id="to-filter" type="date"></label>
+      <label class="field">Order <select id="order-filter"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+    </form>
+    <p class="chip" id="account-filter" hidden><span></span> <button type="button" class="link" id="account-clear">Show all accounts</button></p>
+    <p class="error" id="list-error" role="alert" hidden></p>
+    <p class="muted small" id="found" role="status"></p>
+    <div class="scroll"><table class="rows">
+      <thead><tr><th scope="col">Made</th><th scope="col">Payment</th><th scope="col">State</th><th scope="col">Reference</th><th scope="col">Amount</th></tr></thead>
+      <tbody id="list"></tbody>
+    </table></div>
+    <button type="button" class="quiet" id="more" hidden>Show more</button>
+  </main>
+  <section class="detail" aria-label="Selected payment">
+    <button type="button" class="back" id="back">Back to the list</button>
+    <p class="muted" id="nothing-selected">Choose a payment to see what happened to it.</p>
+    <div id="selected" hidden>
+      <span class="pill" id="state"></span>
+      <div class="sum" id="amount"></div>
+      <p class="parties" id="parties"></p>
+      <div class="info" id="info" hidden><strong id="info-title"></strong><p id="info-text"></p><a href="desk.html" id="to-desk" hidden>Open it on the operator desk</a></div>
+      <h2>What happened</h2>
+      <ol class="steps" id="steps"></ol>
+      <section id="entries-section" hidden>
+        <h2>Where the money went</h2>
+        <table class="ledger" id="entries"></table>
+      </section>
+      <a class="follow" id="to-cycle" hidden>See its settlement cycle</a>
+      <p class="small muted id">Payment <span id="payment-id"></span></p>
+    </div>
+  </section>
+</div>
+<script type="module" src="payments.js"></script>
+</body>
+</html>

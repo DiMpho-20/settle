@@ -339,11 +339,13 @@ class DeliveryRetryTest {
     @Test
     void theDatabaseRefusesAnAcceptedPaymentWithoutAnEvent() {
         UUID id = UUID.randomUUID();
-        assertThatThrownBy(() -> tx.run(s -> jdbc.sql("""
-                        INSERT INTO payment (id, state, payer_account_id, creditor_agent, creditor_account, amount,
-                                             currency, next_check_at)
-                        VALUES (?, 'ACCEPTED', ?, ?, 'B-1', 100, 'ZAR', now())
-                        """).params(id, alice.id().value(), bank.code()).update()))
+        assertThatThrownBy(() -> tx.run(s -> {
+            jdbc.sql("""
+                            INSERT INTO payment (id, state, payer_account_id, creditor_agent, creditor_account, amount, currency)
+                            VALUES (?, 'RECEIVED', ?, ?, 'B-1', 100, 'ZAR')
+                            """).params(id, alice.id().value(), bank.code()).update();
+            return jdbc.sql("UPDATE payment SET state = 'ACCEPTED', next_check_at = now() WHERE id = ?").param(id).update();
+        }))
                 .hasStackTraceContaining("accepted without an outbox event");
     }
 

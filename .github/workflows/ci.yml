@@ -37,6 +37,22 @@ jobs:
           name: test-reports
           path: "**/target/surefire-reports/"
 
+  analysis:
+    name: Code analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Format and likely mistakes in the Java code
+        run: ./mvnw -B verify -Panalysis -DskipTests
+      - name: Format and likely mistakes in the pages' JavaScript
+        run: npx --yes eslint@10.17.0 --config .github/lint/eslint.config.mjs settle-core/src/main/resources/static load
+
   browser:
     name: Console in a browser
     runs-on: ubuntu-latest

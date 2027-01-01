@@ -41,7 +41,7 @@ export async function api(path, method = 'GET', body, headers = {}) {
       body: body && JSON.stringify(body),
     });
   } catch {
-    throw new Error('Settle does not answer. Is it running?');
+    throw Object.assign(new Error('Settle does not answer. Is it running?'), { noAnswer: true });
   }
   if (response.status === 401 && !path.startsWith('/participants/')) {
     if (!leaving) location.href = '/console/login.html';
@@ -51,10 +51,13 @@ export async function api(path, method = 'GET', body, headers = {}) {
   if (!response.ok) {
     let detail;
     try { detail = JSON.parse(text).detail; } catch { /* not a problem document */ }
-    throw new Error(detail || `Settle answered ${response.status}`);
+    throw Object.assign(new Error(detail || `Settle answered ${response.status}`), { status: response.status });
   }
   return text ? JSON.parse(text) : null;
 }
+
+/** A new Idempotency-Key. Browsers offer randomUUID only over HTTPS and on localhost. */
+export const newKey = () => crypto.randomUUID?.() ?? `console-${Date.now()}-${Math.random()}`;
 
 /** Formats a decimal string without ever turning money into a floating-point number. */
 export function money(amount, currency) {
@@ -76,6 +79,15 @@ export function total(amounts) {
 }
 
 export const clock = iso => new Date(iso).toLocaleTimeString('en-GB');
+
+/** The time, and the day with it unless it was today. */
+export function when(iso) {
+  const at = new Date(iso);
+  const now = new Date();
+  if (at.toDateString() === now.toDateString()) return clock(iso);
+  const year = at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' };
+  return `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...year })}, ${clock(iso).slice(0, 5)}`;
+}
 
 export function duration(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -133,7 +145,79 @@ export function notice(message) {
   $('notice').hidden = !message;
 }
 
-/** Resolves to true for a guest, who only looks. The server refuses a guest's changes; this is so that none are offered. */
+const app = document.querySelector('.app');
+const heading = $('heading')?.textContent;
+let failure;
+
+/** The first answer is on the page. Until then it is laid out but not shown, so that nothing jumps. */
+export function loaded() {
+  // A page that always has the same heading gets it back. The others have written a new one by now.
+  if (app.classList.contains('failed') && $('heading').textContent === failure) $('heading').textContent = heading;
+  app.classList.remove('loading', 'failed');
+}
+
+/**
+ * Nothing new could be read. What is on the page stays, with the time it is from. If there is nothing
+ * yet, the page says so instead of loading forever.
+ */
+export function failed(error, what, loadedAt, retry) {
+  const sentence = error.message + (/[.?]$/.test(error.message) ? '' : '.');
+  if (loadedAt) {
+    notice(`${sentence} This is what was known at ${clock(loadedAt)}.`);
+    return;
+  }
+  app.classList.replace('loading', 'failed');
+  failure = what;
+  $('heading').textContent = what;
+  const again = el('button', 'again', 'Try again');
+  again.type = 'button';
+  again.addEventListener('click', retry);
+  const focused = $('notice').contains(document.activeElement);
+  notice(sentence);
+  $('notice').append(' ', again);
+  if (focused) again.focus();
+}
+
+/** On a narrow screen the details take the place of the list, as a page of their own. */
+const narrow = matchMedia('(max-width: 1119px)');
+let listAt = 0;
+
+export function showDetail() {
+  if (app.classList.contains('reading')) return;
+  listAt = scrollY;
+  app.classList.add('reading');
+  if (!narrow.matches) return;
+  // It is the page now, also for somebody who hears it.
+  document.querySelector('.detail').setAttribute('role', 'main');
+  document.querySelector('.sum').setAttribute('role', 'heading');
+  document.querySelector('.sum').setAttribute('aria-level', '1');
+  window.history.pushState({ reading: true }, '');
+  scrollTo(0, 0);
+  $('back').focus({ preventScroll: true });
+}
+
+function hideDetail() {
+  app.classList.remove('reading');
+  document.querySelector('.detail').removeAttribute('role');
+  ['role', 'aria-level'].forEach(name => document.querySelector('.sum').removeAttribute(name));
+  scrollTo(0, listAt);
+  document.querySelector('.work [aria-pressed="true"][data-key]')?.focus({ preventScroll: true });
+}
+
+$('back')?.addEventListener('click', () => window.history.state?.reading ? window.history.back() : hideDetail());
+addEventListener('popstate', () => { if (app.classList.contains('reading') && !window.history.state?.reading) hideDetail(); });
+
+$('menu-toggle')?.addEventListener('click', () => {
+  const open = $('menu').classList.toggle('open');
+  $('menu-toggle').setAttribute('aria-expanded', open);
+});
+addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !$('menu')?.classList.contains('open')) return;
+  $('menu-toggle').click();
+  $('menu-toggle').focus();
+});
+
+/** Resolves to true for a guest. The server decides what a guest may do; this is so that nothing else is offered. */
 export const guest = showSession();
 
 /** Shows who is signed in, with a way to sign out, when Settle requires a login. */

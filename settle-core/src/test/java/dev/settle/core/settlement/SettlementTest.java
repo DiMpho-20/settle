@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.settle.core.db.TransactionRunner;
 import dev.settle.core.faults.FaultPoints.Point;
+import dev.settle.core.incoming.IncomingPayment;
 import dev.settle.core.ledger.AccountId;
 import dev.settle.core.ledger.JournalEntryRequest;
 import dev.settle.core.ledger.Ledger;
@@ -18,14 +19,14 @@ import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.support.Await;
 import dev.settle.core.support.ClearedPayments;
 import dev.settle.core.support.IncomingMessages;
-import dev.settle.core.support.LedgerFixtures;
-import dev.settle.core.incoming.IncomingPayment;
 import dev.settle.core.support.IntegrationTest;
+import dev.settle.core.support.LedgerFixtures;
 import dev.settle.core.support.MutableClock;
 import dev.settle.core.support.PostgresTestcontainer;
 import dev.settle.core.support.SimulatedCrashes;
 import dev.settle.core.support.StubParticipant;
 import dev.settle.messages.TransactionStatus;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -40,9 +41,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.web.client.RestClient;
 
 /**
  * Never calls {@code settleDue()}: with the clock in the future it would also settle the cycle that
@@ -55,6 +58,8 @@ class SettlementTest {
     /** 17:00 in Johannesburg on a day far from any other test's. */
     static final Instant CUT_OFF = Instant.parse("2031-05-14T15:00:00Z");
 
+    @LocalServerPort int port;
+    @Autowired MeterRegistry meters;
     @Autowired Settlement settlement;
     @Autowired SettlementCycles cycles;
     @Autowired ClearedPayments payments;
@@ -347,6 +352,27 @@ class SettlementTest {
         assertThat(settled.settled()).isTrue();
         assertThat(settled.journalEntryId()).isNull();
         assertThat(cycles.positions(cycle)).isEmpty();
+    }
+
+    /** A-15. It used to run two queries for each cycle. Only open ones have a query of their own now. */
+    @Test
+    void theScreenReadsManyCyclesWithAFewQueries() {
+        for (int day = 0; day < 6; day++) {
+            clock.setTo(CUT_OFF.plus(Duration.ofDays(day)).minusSeconds(60));
+            cycles.openCurrent(currency);
+            long cycle = jdbc.sql("SELECT id FROM settlement_cycle WHERE currency = ? AND status = 'OPEN'").param(currency.getCurrencyCode())
+                    .query(Long.class).single();
+            clock.setTo(CUT_OFF.plus(Duration.ofDays(day)));
+            settlement.settle(cycle).orElseThrow();
+        }
+        RestClient http = RestClient.create("http://localhost:" + port);
+        String body = http.get().uri("/ops/settlement-cycles").retrieve().body(String.class);
+        int open = body.split("\"status\":\"OPEN\"", -1).length - 1;
+        assertThat(body.split("\"status\":\"SETTLED\"", -1).length - 1).isGreaterThanOrEqualTo(6);
+
+        long before = meters.get("hikaricp.connections.usage").timer().count();
+        http.get().uri("/ops/settlement-cycles").retrieve().toBodilessEntity();
+        assertThat(meters.get("hikaricp.connections.usage").timer().count() - before).isEqualTo(4 + 2 * open);
     }
 
     /** Settle was down for days: the next cycle starts where the last one ended, so nothing falls between. */

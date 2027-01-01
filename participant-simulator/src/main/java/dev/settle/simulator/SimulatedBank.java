@@ -30,6 +30,7 @@ public class SimulatedBank {
 
     private final String bankCode;
     private final BankJournal journal;
+    private final Instant since = Instant.now();
     private final Map<String, Long> balances = new HashMap<>();
     private final Map<String, CreditTransferInstruction> pending = new LinkedHashMap<>();
     private final Map<String, PaymentStatusReport> decided = new HashMap<>();
@@ -41,6 +42,26 @@ public class SimulatedBank {
         this.journal = journal;
         properties.accounts().forEach(account -> balances.put(account, 0L));
         journal.recovered().forEach(this::replay);
+    }
+
+    /** Whether the books survive a restart. */
+    boolean keepsBooks() {
+        return journal.isKept();
+    }
+
+    /** The time from which the books are complete. */
+    Instant booksSince() {
+        return since;
+    }
+
+    /** Whether the bank still has everything it booked from then on. */
+    boolean remembers(Instant from) {
+        return keepsBooks() || !from.isBefore(since);
+    }
+
+    synchronized long creditsFor(String endToEndId) {
+        return booked.stream().filter(entry -> endToEndId.equals(entry.originalEndToEndId())
+                && BankStatement.Entry.CREDIT.equals(entry.creditDebitIndicator())).count();
     }
 
     public String bankCode() {

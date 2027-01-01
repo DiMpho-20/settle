@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Accounts · Settle</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="console.css">
+  <link rel="modulepreload" href="common.js">
+</head>
+<body>
+<div class="app loading">
+  <nav class="menu" id="menu" aria-label="Main">
+    <div class="brand">Settle</div>
+    <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="menu-links">Menu</button>
+    <div class="links" id="menu-links">
+      <a href="desk.html"><span>Operator desk</span></a>
+      <a href="payments.html"><span>Payments</span></a>
+      <a href="accounts.html" aria-current="page"><span>Accounts</span></a>
+      <a href="incoming.html"><span>Incoming</span></a>
+      <a href="settlement.html"><span>Settlement</span></a>
+      <a href="lab.html"><span>Failure lab</span></a>
+      <a href="/swagger-ui.html"><span>API docs</span></a>
+      <p>Simulator. No real banks and no real money.</p>
+    </div>
+  </nav>
+  <main class="work">
+    <p class="notice" id="notice" role="alert" hidden></p>
+    <h1 id="heading">Accounts</h1>
+    <p class="muted" id="intro">Customers of Settle and what they have.</p>
+    <button type="button" class="wide" id="new" aria-expanded="false" aria-controls="make" hidden>Open an account</button>
+    <form class="panel" id="make" novalidate hidden>
+      <div class="pair">
+        <label class="field">Name <input id="name" autocomplete="off" maxlength="140" placeholder="Nandi"></label>
+        <label class="field">Currency <input id="currency" autocomplete="off" spellcheck="false" maxlength="3" value="ZAR"></label>
+      </div>
+      <p class="error" id="make-error" role="alert" hidden></p>
+      <button class="submit" id="open">Open the account</button>
+    </form>
+    <form class="search" id="search">
+      <label for="find">Find an account by how its name or code begins</label>
+      <div><input id="find" type="search" autocomplete="off" spellcheck="false" maxlength="140"><button>Find</button></div>
+    </form>
+    <p class="muted small" id="found" role="status"></p>
+    <div class="queue" id="list"></div>
+    <button type="button" class="quiet" id="more" hidden>Show more</button>
+  </main>
+  <section class="detail" aria-label="Selected account">
+    <button type="button" class="back" id="back">Back to the list</button>
+    <p class="muted" id="nothing-selected">Choose an account to see its statement.</p>
+    <div id="selected" hidden>
+      <p class="small muted id" id="code"></p>
+      <h2 class="holder" id="name-of"></h2>
+      <div class="sum" id="balance"></div>
+      <p class="small muted" id="overdraft" hidden></p>
+      <p class="links-row"><a class="follow" id="pay-from">Pay from it</a> <a class="follow" id="its-payments">See its payments</a></p>
+      <form class="action" id="deposit" hidden novalidate>
+        <h2>Add synthetic money</h2>
+        <label for="deposit-amount">Amount</label>
+        <input id="deposit-amount" inputmode="decimal" autocomplete="off" maxlength="24" placeholder="100.00">
+        <button class="submit" id="deposit-submit">Add it</button>
+        <p class="error" id="deposit-error" role="alert" hidden></p>
+      </form>
+      <h2>Statement</h2>
+      <p class="muted" id="no-lines" hidden>Nothing has moved on this account yet.</p>
+      <table class="rows statement">
+        <thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">Amount</th><th scope="col">Balance after</th></tr></thead>
+        <tbody id="lines"></tbody>
+      </table>
+      <button type="button" class="quiet" id="more-lines" hidden>Show earlier</button>
+    </div>
+  </section>
+</div>
+<script type="module" src="accounts.js"></script>
+</body>
+</html>

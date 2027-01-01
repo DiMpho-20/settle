@@ -6,17 +6,20 @@ import dev.settle.core.paymentswitch.ParticipantRegistry;
 import dev.settle.core.reconciliation.Reconciliation;
 import dev.settle.core.reconciliation.ReconciliationException;
 import dev.settle.core.reconciliation.RefusedStatement;
+import dev.settle.core.reconciliation.StatementSummary;
 import dev.settle.core.security.Guests;
 import dev.settle.core.settlement.Settlement;
 import dev.settle.core.settlement.SettlementCycle;
 import dev.settle.core.settlement.SettlementCycles;
+import dev.settle.core.settlement.SettlementInstructions;
 import dev.settle.core.settlement.SettlementPosition;
-import java.security.Principal;
 import java.math.BigDecimal;
+import java.security.Principal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -51,8 +54,25 @@ class SettlementController {
     record Statement(String bankCode, Instant receivedAt, int lines, String total, int matched, int exceptions,
                      int openExceptions) {}
 
+    /**
+     * What the central bank has said about a cycle whose cut-off has passed.
+     *
+     * @param state ASKING without an answer, REFUSED, or CONFIRMED, which settles the cycle
+     * @param attempts how often it was asked without getting a confirmation
+     * @param problem why there is no confirmation
+     * @param nextAttemptAt when it is asked again; null once it has confirmed
+     */
+    record CentralBankRequest(String state, int attempts, String problem, Instant askedAt, Instant nextAttemptAt, Instant confirmedAt) {
+
+        static CentralBankRequest from(SettlementInstructions.Instruction i) {
+            return i == null ? null : new CentralBankRequest(i.state().name(), i.attempts(), i.problem(), i.askedAt(),
+                    i.state() == SettlementInstructions.State.CONFIRMED ? null : i.nextAttemptAt(), i.confirmedAt());
+        }
+    }
+
+    /** @param centralBank null while the cycle takes payments, and if nothing cleared in it */
     record Cycle(long id, String currency, LocalDate businessDate, Instant opensAt, Instant closesAt, String status,
-                 Instant settledAt, Long journalEntryId, List<Position> positions, List<Statement> statements) {}
+                 Instant settledAt, Long journalEntryId, List<Position> positions, List<Statement> statements, CentralBankRequest centralBank) {}
 
     /** {@code paymentAmount} is what Settle has, {@code bookedAmount} what the bank's statement says. */
     record ExceptionRow(long id, String kind, String reason, String bankCode, long cycleId, UUID paymentId, UUID incomingPaymentId,
@@ -77,13 +97,15 @@ class SettlementController {
 
     private final SettlementCycles cycles;
     private final Settlement settlement;
+    private final SettlementInstructions instructions;
     private final Reconciliation reconciliation;
     private final ParticipantRegistry participants;
 
-    SettlementController(SettlementCycles cycles, Settlement settlement, Reconciliation reconciliation,
+    SettlementController(SettlementCycles cycles, Settlement settlement, SettlementInstructions instructions, Reconciliation reconciliation,
                          ParticipantRegistry participants) {
         this.cycles = cycles;
         this.settlement = settlement;
+        this.instructions = instructions;
         this.reconciliation = reconciliation;
         this.participants = participants;
     }
@@ -91,12 +113,12 @@ class SettlementController {
     /** Settlement cycles, newest first (at most 50). The first one is usually still open. */
     @GetMapping("/settlement-cycles")
     List<Cycle> cycles() {
-        return cycles.latest(MAX_CYCLES).stream().map(this::cycle).toList();
+        return withPositionsAndStatements(cycles.latest(MAX_CYCLES));
     }
 
     @GetMapping("/settlement-cycles/{id}")
     Cycle cycle(@PathVariable long id) {
-        return cycles.find(id).map(this::cycle).orElseThrow(() -> new NotFoundException("no settlement cycle " + id));
+        return cycles.find(id).map(cycle -> withPositionsAndStatements(List.of(cycle)).getFirst()).orElseThrow(() -> new NotFoundException("no settlement cycle " + id));
     }
 
     /** Differences between Settle and the banks, newest first (at most 100); by default only the open ones, and of every cycle. */
@@ -121,22 +143,35 @@ class SettlementController {
                 .orElseThrow(() -> new NotFoundException("no reconciliation exception " + id));
     }
 
-    private Cycle cycle(SettlementCycle cycle) {
+    /**
+     * Three queries for all settled cycles together. One that has not settled takes two more, for its payments,
+     * but there is only one of those for each currency, or two around a cut-off.
+     */
+    private List<Cycle> withPositionsAndStatements(List<SettlementCycle> found) {
+        List<Long> ids = found.stream().map(SettlementCycle::id).toList();
+        Map<Long, List<SettlementPosition>> positions = cycles.positions(ids);
+        Map<Long, List<StatementSummary>> statements = reconciliation.statements(ids);
+        Map<Long, SettlementInstructions.Instruction> requests = instructions.of(ids);
+        return found.stream().map(cycle -> cycle(cycle, positions.getOrDefault(cycle.id(), List.of()), statements.getOrDefault(cycle.id(), List.of()),
+                CentralBankRequest.from(requests.get(cycle.id())))).toList();
+    }
+
+    private Cycle cycle(SettlementCycle cycle, List<SettlementPosition> settled, List<StatementSummary> statements, CentralBankRequest centralBank) {
         String currency = cycle.currency().getCurrencyCode();
         return new Cycle(cycle.id(), currency, cycle.businessDate(), cycle.opensAt(), cycle.closesAt(),
                 cycle.status().name(), cycle.settledAt(), cycle.journalEntryId(),
-                positions(cycle, currency),
-                reconciliation.statements(cycle.id()).stream()
+                positions(cycle, settled, currency),
+                statements.stream()
                         .map(s -> new Statement(s.bankCode(), s.receivedAt(), s.lines(), major(s.totalMinorUnits(), currency),
-                                s.matched(), s.exceptions(), s.openExceptions())).toList());
+                                s.matched(), s.exceptions(), s.openExceptions())).toList(), centralBank);
     }
 
     /** Final once settled. Before that, what has cleared so far, without a line for the home institution. */
-    private List<Position> positions(SettlementCycle cycle, String currency) {
+    private List<Position> positions(SettlementCycle cycle, List<SettlementPosition> settled, String currency) {
         if (!cycle.settled()) {
             return settlement.positions(cycle.id()).stream().map(p -> position(p, false, currency)).toList();
         }
-        return cycles.positions(cycle.id()).stream()
+        return settled.stream()
                 .map(p -> position(p, p.bankCode().equals(participants.ownBankCode()), currency)).toList();
     }
 

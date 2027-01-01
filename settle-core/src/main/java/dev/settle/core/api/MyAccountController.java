@@ -137,13 +137,17 @@ class MyAccountController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void delete(Principal login, @RequestBody Deletion request, HttpServletRequest from) {
         Customer me = signedIn(login);
-        Duration pause = attempts.pauseFor(from.getRemoteAddr());
+        Duration pause = attempts.begin(from.getRemoteAddr());
         if (!pause.isZero()) {
             throw new TooManyRequestsException("too-many-failed-logins", "too many wrong passwords from this address", pause.plusMillis(999));
         }
-        if (!customers.hasPassword(me.id(), request.password())) {
-            attempts.failed(from.getRemoteAddr());
-            throw new PaymentValidationException("That is not your password.");
+        try {
+            if (!customers.hasPassword(me.id(), request.password())) {
+                attempts.failed(from.getRemoteAddr());
+                throw new PaymentValidationException("That is not your password.");
+            }
+        } finally {
+            attempts.ended(from.getRemoteAddr());
         }
         customers.delete(me);
         HttpSession session = from.getSession(false);

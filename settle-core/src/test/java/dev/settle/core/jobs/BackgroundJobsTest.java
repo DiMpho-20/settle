@@ -72,7 +72,7 @@ class BackgroundJobsTest {
                 stuck.countDown();
             }
         }
-        assertThat(jobs).hasSize(4);
+        assertThat(jobs).hasSize(5);
     }
 
     /** The runs are due much more often than they end, and none may start before the last one has ended. */

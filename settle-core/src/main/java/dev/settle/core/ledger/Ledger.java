@@ -142,7 +142,7 @@ public class Ledger {
      *   <li>Lock the balance rows of every account involved, in ascending id order, so two
      *       transactions touching the same accounts always queue instead of deadlocking.
      *   <li>Check each account exists, is not closed, uses the entry's currency and stays within its floor (L6).
-     *   <li>Insert the entry and its postings, then update each cached balance.
+     *   <li>Insert the entry and its postings. The database adds each posting to the cached balance.
      * </ol>
      *
      * The database independently enforces balance (at commit), currency, floors and append-only.
@@ -179,7 +179,6 @@ public class Ledger {
                 for (PostingLine line : request.postings()) {
                     repository.insertPosting(entryId, line);
                 }
-                deltas.forEach(repository::applyToBalance);
                 return new Posted(new JournalEntryId(entryId));
             });
         } catch (DataIntegrityViolationException e) {

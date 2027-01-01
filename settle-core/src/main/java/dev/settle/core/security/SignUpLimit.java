@@ -33,7 +33,7 @@ public class SignUpLimit {
     /** Counts a sign-up and returns zero, or returns how long this address has to wait for its next one. */
     public synchronized Duration take(String address) {
         Instant now = clock.instant();
-        Deque<Instant> before = byAddress.computeIfAbsent(LoginThrottle.network(address), network -> new ArrayDeque<>());
+        Deque<Instant> before = byAddress.computeIfAbsent(ClientNetwork.of(address), network -> new ArrayDeque<>());
         while (!before.isEmpty() && !before.peekFirst().plus(WINDOW).isAfter(now)) {
             before.removeFirst();
         }

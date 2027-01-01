@@ -6,11 +6,15 @@ import dev.settle.core.ledger.Money;
 import dev.settle.core.observability.PaymentContext;
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -33,7 +37,9 @@ class PaymentRepository {
                 entry == null ? null : new JournalEntryId(entry),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getInt("enquiry_count"),
-                rs.getString("correlation_id"));
+                rs.getString("correlation_id"),
+                rs.getObject("instruction_lifetime_ms", Integer.class) == null ? null
+                        : Duration.ofMillis(rs.getInt("instruction_lifetime_ms")));
     };
 
     private final JdbcClient jdbc;
@@ -53,9 +59,9 @@ class PaymentRepository {
         jdbc.sql("""
                         INSERT INTO payment (id, state, payer_account_id, payee_account_id, creditor_agent,
                                              creditor_account, creditor_name, amount, currency, reference,
-                                             correlation_id, traceparent)
+                                             correlation_id, traceparent, instruction_lifetime_ms)
                         VALUES (:id, 'RECEIVED', :payer, :payee, :agent, :account, :name, :amount, :currency, :reference,
-                                :correlation, :traceparent)
+                                :correlation, :traceparent, :lifetime)
                         """)
                 .param("id", id)
                 .param("payer", command.payer().value())
@@ -68,6 +74,7 @@ class PaymentRepository {
                 .param("reference", command.reference())
                 .param("correlation", origin.correlationId())
                 .param("traceparent", origin.traceparent())
+                .param("lifetime", command.instructionLifetime() == null ? null : Math.toIntExact(command.instructionLifetime().toMillis()), Types.INTEGER)
                 .update();
         logTransition(id, null, PaymentState.RECEIVED, "submitted");
     }
@@ -177,7 +184,7 @@ class PaymentRepository {
         return jdbc.sql("""
                         SELECT id, state, payer_account_id, payee_account_id, creditor_agent, creditor_account,
                                creditor_name, amount, currency, reference, rejection_reason, journal_entry_id,
-                               created_at, enquiry_count, correlation_id
+                               created_at, enquiry_count, correlation_id, instruction_lifetime_ms
                           FROM payment WHERE id = ?
                         """)
                 .param(id)
@@ -185,12 +192,18 @@ class PaymentRepository {
                 .optional();
     }
 
+    Map<UUID, PaymentState> states(Collection<UUID> ids) {
+        return jdbc.sql("SELECT id, state FROM payment WHERE id = ANY(?)").param(ids.toArray(UUID[]::new))
+                .query((rs, row) -> Map.entry(rs.getObject("id", UUID.class), PaymentState.valueOf(rs.getString("state"))))
+                .list().stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
+
     /** Reads the payment and locks its row until the transaction ends. */
     Optional<Payment> lock(UUID id) {
         return jdbc.sql("""
                         SELECT id, state, payer_account_id, payee_account_id, creditor_agent, creditor_account,
                                creditor_name, amount, currency, reference, rejection_reason, journal_entry_id,
-                               created_at, enquiry_count, correlation_id
+                               created_at, enquiry_count, correlation_id, instruction_lifetime_ms
                           FROM payment WHERE id = ? FOR UPDATE
                         """)
                 .param(id)

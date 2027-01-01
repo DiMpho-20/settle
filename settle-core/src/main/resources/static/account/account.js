@@ -87,7 +87,7 @@ const bankName = code => banks.find(bank => bank.code === code)?.name ?? code;
 function title(line) {
   if (line.direction === 'OPENING') return 'A present from Settle';
   const other = [line.account, line.bank && bankName(line.bank)].filter(Boolean).join(' at ');
-  return `${line.direction === 'OUT' ? 'To' : 'From'} ${other}`;
+  return `${line.sentBack ? 'Sent back to' : line.direction === 'OUT' ? 'To' : 'From'} ${other}`;
 }
 
 /** What a state means to the person whose money it is. */

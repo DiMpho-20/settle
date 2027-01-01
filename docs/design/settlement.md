@@ -21,25 +21,38 @@ A cycle runs from one cut-off (included) to the next (not included). The default
 
 ```mermaid
 stateDiagram-v2
-    [*] --> OPEN: the first payment clears or is credited in it, or time reaches it
-    OPEN --> SETTLED: after the cut-off
-    SETTLED --> [*]
+    [*] --> Open: the first payment clears or is credited in it, or time reaches it
+    Open --> Closed: after the cut-off
+    Closed --> Closed: no confirmation, ask again
+    Closed --> Settled: the central bank confirms
+    Settled --> [*]
 ```
 
-A payment gets its time and cycle in the transaction that clears it, or credits it if it comes from another bank. Settling, in one transaction:
+A payment gets its time and cycle in the transaction that clears it, or credits it if it comes from another bank. Settling has three steps ([ADR-0023](../adr/0023-settled-when-the-central-bank-says-so.md)):
 
-1. locks the cycle, which waits for payments still clearing or being credited into it;
-2. adds up both directions for each bank and stores one position per bank, and one for Settle itself with the opposite sign (S1);
-3. posts one ledger entry (S2);
-4. moves the payments to `SETTLED` and marks the cycle settled.
+1. **Close**, in one transaction. Settle locks the cycle, which waits for payments still clearing or being credited into it, closes it and stores the request. Nothing can join it any more.
+2. **Ask the central bank** to move the net positions, outside any transaction.
+3. **Settle**, in one transaction. Settle adds up both directions for each bank, compares them with what was confirmed, stores one position per bank and one for itself with the opposite sign (S1), posts one ledger entry (S2), moves the payments to `SETTLED` and marks the cycle.
 
-A crash anywhere rolls all of it back and the next run starts again. Running it twice finds the cycle settled and changes nothing. A unique index on the entry's reference refuses a second one whatever the code does.
+A crash in the first or last step rolls it back whole, and a crash between them leaves a closed cycle, which the next run goes on with. Running it twice finds the cycle settled and changes nothing. A unique index on the entry's reference refuses a second one whatever the code does.
+
+### When the central bank does not confirm
+
+| The central bank | Settle |
+|---|---|
+| Refuses | Keeps the cycle closed and shows the reason. It asks again after 5 seconds, then after twice as long each time, at most every minute |
+| Does not answer, or the answer is lost | The same. The reference stays `settlement:<cycle>`, and the central bank carries out each reference once, so asking again is safe |
+| Confirmed, but Settle crashed before it noted that | Asks again and gets the same confirmation |
+
+Meanwhile payments of the cycle stay `CLEARED`, and what the banks are owed stays in their accounts. The next cycle is not held up. Invariant S4 compares what Settle settled with what the central bank moved.
+
+The central bank is simulated in Settle's own process, with tables and transactions of its own. An operator can make it fail on the settlement page or with [`PUT /sim/central-bank/behaviour`](../api/reference.md#put-simcentral-bankbehaviour).
 
 Quiet days settle too, without an entry, so that a bank's statement for them is still checked. If Settle was down for some days, the next cycle covers all of them.
 
 ## Statements
 
-After a cycle settles, Settle asks every bank what it booked in that period: `GET /statements?currency=ZAR&from=...&to=...`. The answer is inspired by camt.053: a header with totals, and one entry per payment with the instruction it was for, the amount, the account at the receiving bank and the booking time. `creditDebitIndicator` says which way it went: `CRDT` for a payment from Settle, which the bank credited to its customer, and `DBIT` for one to Settle, which it took from its customer. The simulated bank writes it from its own books, which Settle never writes to.
+After a cycle has settled, Settle asks every bank what it booked in that period: `GET /statements?currency=ZAR&from=...&to=...`. The answer is inspired by camt.053: a header with totals, and one entry per payment with the instruction it was for, the amount, the account at the receiving bank and the booking time. `creditDebitIndicator` says which way it went: `CRDT` for a payment from Settle, which the bank credited to its customer, and `DBIT` for one to Settle, which it took from its customer. The simulated bank writes it from its own books, which Settle never writes to.
 
 A bank refuses (`409`) while the period is not over by its own clock, because more could still be booked. Settle refuses a statement for another bank, currency or period, one whose text contains control characters, one whose entries do not add up to its totals, or one that reuses the id of an earlier statement. Either way it asks again. All banks are asked at the same time. It asks for a bank's oldest missing statement first, except that one it refused does not hold up the next. The whole statement has to arrive within `settle.switch.request-timeout` (2 s) and may be at most `settle.switch.max-statement-size` (10 MB). A larger one is refused whole. Settle never reconciles part of a statement.
 
@@ -48,6 +61,8 @@ A bank refuses (`409`) while the period is not over by its own clock, because mo
 A statement that arrived but cannot be used is stored in `refused_statement`, one row for each cycle and bank, with the reason, the first 1,000 characters of the answer, and how often it was refused. The operator desk and `GET /ops/refused-statements` show it as long as no usable one has arrived. The bank has to send a correct one, and Settle then takes it by itself.
 
 Meanwhile later statements of that bank are fetched and compared. The refused one is asked for again after 10 seconds, then after twice as long each time, at most every 10 minutes. A later statement can list a payment of the missing one, or miss a payment that the refused one may contain. Such a difference is still raised, because nobody can know, and its reason names the refused statement. It closes by itself once the good statement explains it.
+
+A bank that restarted and kept no journal answers `410` for a period that began before the restart, because it no longer knows all of it. Settle records the statement as `LOST`, does not ask again, and raises no differences for that cycle. The settlement page shows that the cycle could not be checked with this bank.
 
 A bank that does not answer, or answers that the period is not over, has not sent anything to refuse. That is only logged, and later statements of that bank wait, because the bank may answer at any moment.
 
@@ -101,7 +116,7 @@ A bank that is missing from a cycle's `statements` has not delivered a usable on
 |---|---|---|
 | `settle.settlement.cut-off`, `.zone` | `17:00`, `Africa/Johannesburg` | When a day's cycle closes |
 | `settle.settlement.cycle-length` | none | For demonstrations: close a cycle every so often instead (`SETTLE_CYCLE_LENGTH=20s`) |
-| `settle.settlement.poll-interval` | `5s` | How soon after the cut-off a cycle settles |
+| `settle.settlement.poll-interval` | `5s` | How soon after the cut-off a cycle closes |
 | `settle.reconciliation.poll-interval` | `10s` | How often outstanding statements are asked for |
 
 A new cut-off applies from the next cycle on; the open one keeps the time it was created with.
@@ -115,10 +130,16 @@ SETTLE_CYCLE_LENGTH=20s docker compose up --build
 
 Use a fresh database for this (`docker compose down -v`), because an open daily cycle keeps its cut-off. The simulated bank writes wrong statements on request: `PUT /admin/behaviour` with `statementFault` set to `OMIT_LINE`, `REPEAT_LINE`, `WRONG_AMOUNT`, `WRONG_ACCOUNT`, `INVENT_LINE` or `UNAVAILABLE`. Its books stay right.
 
+To see a cycle wait, choose "Refuse" on the settlement page before a cut-off, or:
+
+```bash
+curl -X PUT http://localhost:8080/sim/central-bank/behaviour -H 'Content-Type: application/json' -d '{"scenario": "REFUSE", "requests": 3}'
+```
+
 ## Limits
 
 - **Netting is between Settle and each bank.** What two banks owe each other is not Settle's business.
 - **A bank always pays.** What one owes is taken as received at the cut-off, and nothing limits how much it can owe until then.
-- **The central bank is an account, not a system.** The transfer always succeeds, and nothing checks that Settle or a bank has the funds.
+- **The central bank does not look at funds.** It refuses only when told to, and there is no procedure for a bank that cannot pay.
 - **Every day is a business day.** There are no weekends or holidays.
 - **A statement is accepted once.** If a bank corrects one, a person closes the exceptions.

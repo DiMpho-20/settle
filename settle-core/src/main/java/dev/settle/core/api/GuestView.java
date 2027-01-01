@@ -4,9 +4,12 @@ import dev.settle.core.console.Desk;
 import dev.settle.core.console.IncomingConsole;
 import dev.settle.core.console.LedgerEntry;
 import dev.settle.core.console.OperatorConsole;
+import dev.settle.core.console.PaymentBrowser;
 import dev.settle.core.console.PaymentEvent;
 import dev.settle.core.console.PaymentSummary;
+import dev.settle.core.incoming.ReturnIncoming;
 import dev.settle.core.reconciliation.RefusedStatement;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -35,13 +38,24 @@ final class GuestView {
     static IncomingConsole.History of(IncomingConsole.History history) {
         return new IncomingConsole.History(of(history.payment()),
                 history.events().stream().map(e -> new IncomingConsole.Event(e.at(), e.what(), null)).toList(),
-                history.entries().stream().map(GuestView::of).toList());
+                history.entries().stream().map(GuestView::of).toList(),
+                history.returns().stream().map(r -> new ReturnIncoming.Return(r.paymentId(), r.state(), r.failure(), OPERATOR, null, r.requestedAt())).toList(),
+                history.returnable());
+    }
+
+    /** What a guest made is shown as they made it. */
+    static PaymentBrowser.Listed of(PaymentBrowser.Listed p, Collection<Long> own) {
+        if (own.contains(p.payerAccountId())) {
+            return p;
+        }
+        return new PaymentBrowser.Listed(p.id(), p.state(), null, CUSTOMER, null, p.payeeBank() == null ? CUSTOMER : "a customer of " + p.payeeBank(),
+                p.payeeBank(), p.amount(), p.currency(), null, p.rejectionReason(), p.returnsIncomingPayment(), p.createdAt(), p.updatedAt());
     }
 
     static IncomingConsole.Incoming of(IncomingConsole.Incoming p) {
         return new IncomingConsole.Incoming(p.id(), p.bankCode(), p.state(), p.amount(), p.currency(), "a customer of " + p.bankCode(),
                 p.creditor() == null ? null : CUSTOMER, null, null, null, null, p.reasonCode(), null, p.expiresAt(), p.decidedAt(),
-                p.settlementCycleId());
+                p.settlementCycleId(), p.fromKnownAccount());
     }
 
     static LedgerEntry of(LedgerEntry entry) {
@@ -73,7 +87,7 @@ final class GuestView {
 
     private static PaymentSummary of(PaymentSummary p) {
         return new PaymentSummary(p.id(), p.state(), CUSTOMER, p.payeeBank() == null ? CUSTOMER : "a customer of " + p.payeeBank(),
-                p.payeeBank(), p.amount(), p.currency(), p.rejectionReason(), p.createdAt());
+                p.payeeBank(), p.amount(), p.currency(), p.rejectionReason(), p.createdAt(), p.changedAt());
     }
 
     private static PaymentEvent of(PaymentEvent e) {

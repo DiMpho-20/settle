@@ -22,7 +22,7 @@ open_account() {
 }
 
 deposit() {
-  curl -fsS -X POST "$BASE/sim/accounts/$1/deposits" -H 'Content-Type: application/json' -d "{\"amount\":\"$2\"}"
+  curl -fsS -X POST "$BASE/sim/accounts/$1/deposits" -H 'Content-Type: application/json' -H "Idempotency-Key: deposit-$RANDOM-$RANDOM-$RANDOM" -d "{\"amount\":\"$2\"}"
 }
 
 balance() {

@@ -3,8 +3,10 @@ package dev.settle.core.payments;
 import dev.settle.core.payments.OperatorAction.Justification;
 import dev.settle.core.paymentswitch.InboundMessageLog;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -40,6 +42,14 @@ class OperatorActionLog {
 
     Optional<OperatorAction> reviewOf(InboundMessageLog.Conflict report) {
         return jdbc.sql("SELECT * FROM operator_action WHERE inbound_message_id = ?").param(report.id()).query(ACTION).optional();
+    }
+
+    /** By the number of the report. Those nobody has reviewed are left out. */
+    Map<Long, OperatorAction> reviewsOf(List<InboundMessageLog.Conflict> reports) {
+        return jdbc.sql("SELECT * FROM operator_action WHERE inbound_message_id = ANY(?)")
+                .param(reports.stream().map(InboundMessageLog.Conflict::id).toArray(Long[]::new))
+                .query((rs, row) -> Map.entry(rs.getLong("inbound_message_id"), ACTION.mapRow(rs, row)))
+                .list().stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
     List<OperatorAction> forPayment(UUID paymentId) {
