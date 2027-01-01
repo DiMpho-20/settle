@@ -6,18 +6,26 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>Operator desk · Settle</title>
   <link rel="icon" href="data:,">
+  <link rel="preload" href="schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="console.css">
+  <link rel="modulepreload" href="common.js">
+  <link rel="modulepreload" href="payment.js">
 </head>
 <body>
-<div class="app">
-  <nav class="menu" aria-label="Main">
+<div class="app loading">
+  <nav class="menu" id="menu" aria-label="Main">
     <div class="brand">Settle</div>
-    <a href="desk.html" aria-current="page"><span>Operator desk</span><span id="count"></span></a>
-    <a href="incoming.html"><span>Incoming</span></a>
-    <a href="settlement.html"><span>Settlement</span></a>
-    <a href="lab.html"><span>Failure lab</span></a>
-    <a href="/swagger-ui.html"><span>API docs</span></a>
-    <p>Simulator. No real banks and no real money.</p>
+    <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="menu-links">Menu</button>
+    <div class="links" id="menu-links">
+      <a href="desk.html" aria-current="page"><span>Operator desk</span><span id="count"></span></a>
+      <a href="payments.html"><span>Payments</span></a>
+      <a href="accounts.html"><span>Accounts</span></a>
+      <a href="incoming.html"><span>Incoming</span></a>
+      <a href="settlement.html"><span>Settlement</span></a>
+      <a href="lab.html"><span>Failure lab</span></a>
+      <a href="/swagger-ui.html"><span>API docs</span></a>
+      <p>Simulator. No real banks and no real money.</p>
+    </div>
   </nav>
   <main class="work">
     <p class="notice" id="notice" role="alert" hidden></p>
@@ -38,9 +46,15 @@
       <div class="queue" id="moving"></div>
     </section>
     <h2>Finished lately</h2>
-    <div class="scroll"><table><tbody id="finished"></tbody></table></div>
+    <div class="scroll"><table class="rows">
+      <thead><tr><th scope="col">Made</th><th scope="col">Payment</th><th scope="col">State</th><th scope="col">Why</th><th scope="col">Amount</th></tr></thead>
+      <tbody id="finished"></tbody>
+    </table></div>
+    <p class="muted" id="nothing-finished" hidden>No payment has finished yet.</p>
+    <p><a class="follow" href="payments.html">See all payments</a></p>
   </main>
-  <aside class="detail" aria-label="Selected payment">
+  <section class="detail" aria-label="Selected payment">
+    <button type="button" class="back" id="back">Back to the list</button>
     <p class="muted" id="nothing-selected">Choose a payment to see what happened to it.</p>
     <div id="selected" hidden>
       <span class="pill" id="state"></span>
@@ -68,7 +82,7 @@
       </section>
       <a class="follow" id="to-cycle" hidden>See its settlement cycle</a>
     </div>
-  </aside>
+  </section>
 </div>
 <script type="module" src="desk.js"></script>
 </body>

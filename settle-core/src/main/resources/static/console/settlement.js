@@ -1,4 +1,4 @@
-import { $, api, clock, el, entryRows, fill, guest, money, notice, pill, total } from './common.js';
+import { $, api, clock, el, entryRows, failed, fill, guest, loaded, money, notice, pill, showDetail, total } from './common.js';
 
 const REFRESH_MS = 4000;
 const MOST_DIFFERENCES = 100; // what the API returns at most
@@ -76,7 +76,7 @@ function row(cycle) {
   button.append(state, el('span', 'who', `${period(cycle)}, ${cycle.currency}`),
     el('span', 'amount', money(moved(cycle), cycle.currency)), el('span', 'age'), el('span', 'muted', summary(cycle)),
     el('span', 'when small muted', toExplain ? `${toExplain} to explain` : NEXT[stateOf(cycle)]));
-  button.onclick = () => select(cycle.id);
+  button.onclick = () => { select(cycle.id); showDetail(); };
   return button;
 }
 
@@ -241,7 +241,7 @@ async function submit(event) {
 function select(id) {
   selected = id;
   detail = null;
-  window.history.replaceState(null, '', '#cycle-' + id); // so that the address can be passed on
+  window.history.replaceState(window.history.state, '', '#cycle-' + id); // so that the address can be passed on
   refresh();
 }
 
@@ -277,20 +277,21 @@ async function refresh() {
     }
     renderList();
     renderDetail();
+    loaded();
   } catch (e) {
-    if (!loadedAt) $('heading').textContent = 'Settlement cannot be shown';
-    notice(`${e.message}${/[.?]$/.test(e.message) ? '' : '.'}${loadedAt ? ` This is what was known at ${clock(loadedAt)}.` : ''}`);
+    failed(e, 'Settlement cannot be shown', loadedAt, refresh);
   }
 }
 
 const cycleInAddress = () => Number(location.hash.match(/^#cycle-(\d+)$/)?.[1]) || undefined;
 $('action').addEventListener('input', updateSubmit);
 $('action').addEventListener('submit', submit);
-addEventListener('hashchange', () => { const id = cycleInAddress(); if (id && id !== selected) select(id); });
+addEventListener('hashchange', () => { const id = cycleInAddress(); if (id && id !== selected) { select(id); showDetail(); } });
 
 async function loop() {
   if (!document.hidden && !busy) await refresh();
   setTimeout(loop, REFRESH_MS);
 }
 selected = cycleInAddress();
+if (selected) showDetail();
 loop();

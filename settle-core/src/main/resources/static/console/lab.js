@@ -1,4 +1,4 @@
-import { $, api, el, guest, money, notice } from './common.js';
+import { $, api, el, guest, loaded, money, notice } from './common.js';
 
 let bank = 'SIMA';
 const AMOUNT = '250.00';
@@ -174,6 +174,12 @@ function showUnfinished(fault, state, run) {
   $('evidence').hidden = false;
 }
 
+/** Where the screen is too narrow to see what was started, the page moves to it. */
+function follower(place) {
+  const { top, bottom } = place.getBoundingClientRect();
+  if (top < 0 || bottom > innerHeight) place.scrollIntoView({ block: 'start' });
+}
+
 async function run(fault) {
   if (running) return;
   running = current = fault;
@@ -184,6 +190,7 @@ async function run(fault) {
   $('subtitle').textContent = `Thandi pays ${money(AMOUNT, 'ZAR')} to account ${plan.account} at ${bank}.`;
   $('chart').replaceChildren();
   showWaiting(fault);
+  follower($('title'));
   try {
     const started = await api('/sim/lab/runs', 'POST', { bank, scenario: fault.scenario });
     $('to-desk').href = `desk.html#payment-${started.paymentId}`;
@@ -242,4 +249,6 @@ try {
   $('choose-bank').hidden = banks.length < 2;
 } catch { /* the choice stays away, and the plan says what is wrong */ }
 showBank();
-loadPlan();
+// The plan changes what the buttons say, so it is waited for, but not if the bank takes long to answer.
+await Promise.race([loadPlan(), pause(1500)]);
+loaded();

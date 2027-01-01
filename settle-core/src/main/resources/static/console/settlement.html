@@ -6,18 +6,25 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>Settlement · Settle</title>
   <link rel="icon" href="data:,">
+  <link rel="preload" href="schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="console.css">
+  <link rel="modulepreload" href="common.js">
 </head>
 <body>
-<div class="app">
-  <nav class="menu" aria-label="Main">
+<div class="app loading">
+  <nav class="menu" id="menu" aria-label="Main">
     <div class="brand">Settle</div>
-    <a href="desk.html"><span>Operator desk</span></a>
-    <a href="incoming.html"><span>Incoming</span></a>
-    <a href="settlement.html" aria-current="page"><span>Settlement</span><span id="count"></span></a>
-    <a href="lab.html"><span>Failure lab</span></a>
-    <a href="/swagger-ui.html"><span>API docs</span></a>
-    <p>Simulator. No real banks and no real money.</p>
+    <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="menu-links">Menu</button>
+    <div class="links" id="menu-links">
+      <a href="desk.html"><span>Operator desk</span></a>
+      <a href="payments.html"><span>Payments</span></a>
+      <a href="accounts.html"><span>Accounts</span></a>
+      <a href="incoming.html"><span>Incoming</span></a>
+      <a href="settlement.html" aria-current="page"><span>Settlement</span><span id="count"></span></a>
+      <a href="lab.html"><span>Failure lab</span></a>
+      <a href="/swagger-ui.html"><span>API docs</span></a>
+      <p>Simulator. No real banks and no real money.</p>
+    </div>
   </nav>
   <main class="work">
     <p class="notice" id="notice" role="alert" hidden></p>
@@ -25,7 +32,8 @@
     <p class="muted">After each cut-off Settle and every bank pay each other the difference, then compares the bank's statement with its own payments.</p>
     <div class="queue" id="cycles"></div>
   </main>
-  <aside class="detail" aria-label="Selected settlement cycle">
+  <section class="detail" aria-label="Selected settlement cycle">
+    <button type="button" class="back" id="back">Back to the list</button>
     <p class="muted" id="nothing-selected">Choose a cycle to see what was paid and what the banks say.</p>
     <div id="selected" hidden>
       <span class="pill" id="state"></span>
@@ -56,7 +64,7 @@
       <p class="muted" id="no-entry"></p>
       <table class="ledger" id="entry"></table>
     </div>
-  </aside>
+  </section>
 </div>
 <script type="module" src="settlement.js"></script>
 </body>

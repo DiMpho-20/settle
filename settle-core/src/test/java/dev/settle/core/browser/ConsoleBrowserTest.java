@@ -392,12 +392,217 @@ class ConsoleBrowserTest {
     void everyPageFitsAPhone() {
         context.close();
         open(new Browser.NewContextOptions().setViewportSize(390, 800));
-        for (String name : List.of("desk", "incoming", "settlement", "lab")) {
+        String payment = (String) client.payOffUs(client.openAccount("250.00"), "SIMA", "B-200", "Bob", "1250.00").get("id");
+        for (String name : List.of("desk", "payments", "accounts", "incoming", "settlement", "lab")) {
             page.navigate(url + "/console/" + name + ".html");
-            assertThat(page.locator("h1").first()).isVisible();
-            page.waitForTimeout(500);
+            assertThat(page.locator(".app.loading")).hasCount(0);
+            assertThat(page.locator("h1").first()).isInViewport();
             assertThat(page.evaluate("document.documentElement.scrollWidth <= innerWidth")).as(name).isEqualTo(true);
+            assertThat(page.locator("#menu-links")).isHidden();
+            button("Menu").click();
+            assertThat(page.locator("a[href='settlement.html']")).isInViewport();
+            page.keyboard().press("Escape");
+            assertThat(page.locator("#menu-links")).isHidden();
         }
+
+        // The amount is there without scrolling sideways, and the details are not below a long list.
+        page.navigate(url + "/console/payments.html?state=REJECTED");
+        Locator row = page.locator("#list tr").first();
+        assertThat(row.locator(".amount")).isInViewport(new LocatorAssertions.IsInViewportOptions().setRatio(1));
+        row.locator("button").click();
+        assertThat(page.locator("#amount")).isInViewport();
+        assertThat(page.locator("#heading")).isHidden();
+        assertThat(button("Back to the list")).isFocused();
+        page.goBack();
+        assertThat(page.locator("#heading")).isVisible();
+        assertThat(page.locator("#amount")).isHidden();
+        row.locator("button").click();
+        button("Back to the list").click();
+        assertThat(page.locator("#heading")).isVisible();
+        assertThat(page).hasURL(Pattern.compile("state=REJECTED"));
+        page.navigate(url + "/console/payments.html#payment-" + payment);
+        assertThat(page.locator("#amount")).isInViewport();
+    }
+
+    /** A-07. Everything used to move down when the first answers arrived. */
+    @Test
+    void nothingMovesWhileAPageLoads() {
+        client.payOffUs(client.openAccount("250.00"), "SILENT", "X-1", "Bob", "40.00");
+        context.addInitScript("window.moved = 0; window.what = []; new PerformanceObserver(list => list.getEntries().forEach(e => { if (!e.hadRecentInput) { window.moved += e.value; e.sources.forEach(s => window.what.push(s.node?.nodeName + '#' + (s.node?.id ?? '') + '.' + (s.node?.className ?? ''))); } }))"
+                + ".observe({ type: 'layout-shift', buffered: true });");
+        for (int width : List.of(390, 1440)) {
+            page.setViewportSize(width, 900);
+            for (String name : List.of("desk", "payments", "accounts", "incoming", "settlement", "lab")) {
+                page.navigate(url + "/console/" + name + ".html");
+                assertThat(page.locator(".app.loading")).hasCount(0);
+                page.waitForTimeout(300);
+                assertThat(((Number) page.evaluate("window.moved")).doubleValue()).as("%s at %d pixels: %s", name, width, page.evaluate("window.what.join()")).isLessThan(0.1);
+            }
+        }
+    }
+
+    /** A-19. The page used to say that it was loading for as long as Settle did not answer. */
+    @Test
+    void aPageThatCannotReadAnythingSaysSoAndTriesAgain() {
+        for (String name : List.of("desk", "payments", "accounts", "incoming", "settlement")) {
+            page.route(Pattern.compile("/(ops|payments|accounts)(/|\\?|$)"), Route::abort);
+            page.navigate(url + "/console/" + name + ".html");
+            assertThat(page.locator("#heading")).containsText("cannot be shown");
+            assertThat(page.locator("#notice")).containsText("Settle does not answer.");
+            page.unrouteAll();
+            button("Try again").click();
+            assertThat(page.locator("#notice")).isHidden();
+            assertThat(page.locator("#heading")).not().containsText("cannot be shown");
+        }
+    }
+
+    @Test
+    void aPersonPaysAnAccountHereAndOneAtAnotherBank() {
+        String unique = Integer.toHexString(java.util.concurrent.ThreadLocalRandom.current().nextInt());
+        long payer = open("Zola " + unique, "300.00");
+        open("Yusuf " + unique, null);
+        page.navigate(url + "/console/accounts.html");
+        page.locator("#find").fill("zola " + unique);
+        assertThat(page.locator("#found")).hasText("1 account");
+        page.locator("#list button").click();
+        assertThat(page.locator("#balance")).hasText("R300.00");
+        page.locator("#pay-from").click();
+
+        assertThat(page.locator("#payer")).hasValue(Long.toString(payer));
+        page.locator("#payee").selectOption(new com.microsoft.playwright.options.SelectOption().setLabel("Yusuf " + unique + ", has R0.00"));
+        for (String wrong : List.of("", "0.00", "-5", "1.234", "ten")) {
+            page.locator("#pay-amount").fill(wrong);
+            button("Check the payment").click();
+            assertThat(page.locator("#make-error")).isVisible();
+            assertThat(page.locator("#pay-amount")).hasAttribute("aria-invalid", "true");
+        }
+        page.locator("#pay-amount").fill("R 100,5");
+        page.locator("#pay-reference").fill("rent " + unique);
+        button("Check the payment").click();
+        assertThat(page.locator("#confirm")).containsText("Yusuf " + unique);
+        button("Pay R100.50").click();
+        assertThat(page.locator("#outcome-title")).hasText("Paid");
+        assertThat(client.balance(payer)).isEqualTo("199.50");
+
+        button("Make a payment").click();
+        page.locator("#payer").selectOption(Long.toString(payer));
+        button("A customer of another bank").click();
+        page.locator("#to-account").fill("B-200");
+        page.locator("#pay-amount").fill("50");
+        button("Check the payment").click();
+        button("Pay R50.00").click();
+        assertThat(page.locator("#outcome-text")).containsText("SIMA");
+        assertThat(page.locator("#outcome-title")).hasText("Paid");
+        assertThat(page.locator("#steps")).containsText("Cleared");
+
+        button("Make a payment").click();
+        page.locator("#payer").selectOption(Long.toString(payer));
+        button("A customer of another bank").click();
+        page.locator("#to-account").fill("B-404");
+        page.locator("#pay-amount").fill("50");
+        button("Check the payment").click();
+        button("Pay R50.00").click();
+        assertThat(page.locator("#outcome-title")).hasText("Not paid");
+        assertThat(client.balance(payer)).isEqualTo("149.50");
+
+        page.navigate(url + "/console/accounts.html#account-" + payer);
+        assertThat(page.locator("#lines tr")).hasCount(5);
+        assertThat(page.locator("#lines tr").last()).containsText("Synthetic deposit");
+        assertThat(page.locator("#lines tr").nth(3)).containsText("R199.50 left");
+        page.locator("#lines tr").nth(3).locator("a").click();
+        assertThat(page.locator("#parties")).containsText("for rent " + unique);
+    }
+
+    /** The answer is lost after the payment was made. Pressing again is the same request, so it pays once. */
+    @Test
+    void aPaymentWhoseAnswerIsLostIsMadeOnce() {
+        long payer = open("Lindiwe", "300.00");
+        long payee = open("Musa", null);
+        page.navigate(url + "/console/payments.html?from-account=" + payer);
+        assertThat(page.locator("#payer")).hasValue(Long.toString(payer));
+        page.locator("#payee").selectOption(Long.toString(payee));
+        page.locator("#pay-amount").fill("100.00");
+        button("Check the payment").click();
+        List<String> keys = new ArrayList<>();
+        page.route("**/payments", route -> {
+            keys.add(route.request().headerValue("Idempotency-Key"));
+            route.fetch();
+            route.abort();
+        });
+        button("Pay R100.00").click();
+        assertThat(page.locator("#confirm-error")).containsText("it is not known whether the payment was made");
+        page.unrouteAll();
+        button("Pay R100.00").click();
+
+        assertThat(page.locator("#outcome-title")).hasText("Paid");
+        assertThat(keys).hasSize(1);
+        assertThat(client.balance(payer)).isEqualTo("200.00");
+        assertThat(client.balance(payee)).isEqualTo("100.00");
+    }
+
+    @Test
+    void longListsAreReadPageByPageAndFiltered() {
+        long payer = open("Many", "100.00");
+        long payee = open("Few", null);
+        for (int i = 0; i < 30; i++) {
+            pay(payer, payee, "1.00", "order " + i);
+        }
+        pay(payer, payee, "900.00", "too much");
+        page.navigate(url + "/console/accounts.html#account-" + payer);
+        page.locator("#its-payments").click();
+
+        assertThat(page.locator("#account-filter")).containsText("Only payments of Many.");
+        assertThat(page.locator("#list tr")).hasCount(25);
+        button("Show more").click();
+        assertThat(page.locator("#list tr")).hasCount(31);
+        assertThat(button("Show more")).isHidden();
+        page.locator("#text-filter").fill("ORDER 2");
+        assertThat(page.locator("#list tr")).hasCount(11); // 2, and 20 to 29
+        page.locator("#text-filter").fill("");
+        page.locator("#state-filter").selectOption(new com.microsoft.playwright.options.SelectOption().setLabel("Rejected"));
+        assertThat(page.locator("#list tr")).hasCount(1);
+        page.reload();
+        assertThat(page.locator("#list tr")).hasCount(1);
+        assertThat(page.locator("#state-filter")).hasValue("REJECTED");
+        button("Show all accounts").click();
+        assertThat(page.locator("#account-filter")).isHidden();
+
+        page.locator("#text-filter").fill("7f3c0c1e-52ab-4c1e-9a77-0d6a4be1c2f9");
+        assertThat(page.locator("#list-error")).containsText("No payment 7f3c0c1e");
+    }
+
+    @Test
+    void anOperatorSendsAnIncomingPaymentBack() {
+        page.navigate(url + "/console/incoming.html");
+        button("Send it once").click();
+        assertThat(page.locator("#outcome-title")).hasText("Credited once");
+        assertThat(page.locator("#submit")).isDisabled();
+        page.locator("#operator").fill("Naledi");
+        page.locator("#reason").fill("The bank asked for it back");
+        button("Send it back").click();
+
+        assertThat(page.locator("#returns")).containsText("Asked for by Naledi: The bank asked for it back");
+        assertThat(page.locator("#action")).isHidden();
+        // Lerato's account is not one that the simulated bank has, so the money comes back to the customer.
+        assertThat(page.locator("#returns")).containsText(Pattern.compile("Returned|Not returned"));
+        page.locator("#returns a").first().click();
+        assertThat(page.locator("#steps")).containsText("Accepted");
+    }
+
+    private long open(String name, String deposit) {
+        long account = ((Number) http.post().uri("/sim/accounts").contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("name", name, "currency", "ZAR")).retrieve().body(Map.class).get("id")).longValue();
+        if (deposit != null) {
+            http.post().uri("/sim/accounts/{id}/deposits", account).header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(MediaType.APPLICATION_JSON).body(Map.of("amount", deposit)).retrieve().toBodilessEntity();
+        }
+        return account;
+    }
+
+    private void pay(long payer, long payee, String amount, String reference) {
+        http.post().uri("/payments").header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("payerAccountId", payer, "payeeAccountId", payee, "amount", amount, "currency", "ZAR", "reference", reference))
+                .retrieve().toBodilessEntity();
     }
 
     @Test
@@ -426,7 +631,7 @@ class ConsoleBrowserTest {
     }
 
     @Test
-    void aGuestLooksAroundWithoutNamesAndCannotChangeAnything() {
+    void aGuestLooksAroundWithoutNamesAndPaysOnlyFromTheirOwnAccounts() {
         EndToEndClient operator = new EndToEndClient(RestClient.builder().baseUrl(urlWithLogin)
                 .defaultHeaders(headers -> headers.setBasicAuth("thandi", "correct horse battery")).build());
         String payment = (String) operator.payOffUs(operator.openAccount("250.00"), "SILENT", "X-77", "Bob", "40.00").get("id");
@@ -448,6 +653,18 @@ class ConsoleBrowserTest {
         assertThat(page.locator("#search")).isHidden();
         page.locator("a[href='settlement.html']").click();
         assertThat(page.locator("#heading")).hasText("No difference to explain");
+        page.locator("a[href='payments.html']").click();
+        assertThat(page.locator("#list")).containsText("A customer to a customer of SILENT");
+        button("Make a payment").click();
+        button("Open two demo accounts").click();
+        page.locator("#pay-amount").fill("75.00");
+        button("Check the payment").click();
+        button("Pay R75.00").click();
+        assertThat(page.locator("#outcome-text")).hasText("R75.00 moved to Sipho.");
+        page.locator("a[href='accounts.html']").click();
+        assertThat(page.locator("#list button")).hasCount(2);
+        assertThat(page.locator("#list")).containsText("R925.00");
+
         page.locator("a[href='lab.html']").click();
         page.locator("#bank").selectOption("SIMT");
         assertThat(button("Crash the bank")).containsText("Only an operator can stop a bank");
