@@ -1,4 +1,4 @@
-import { $, api, clock, el, failed, fill, guest, loaded, money, newKey, notice, pill, showDetail } from './common.js';
+import { $, api, el, failed, fill, guest, loaded, money, newKey, notice, pill, showDetail } from './common.js';
 import { REASONS, historySteps, paymentRow, renderEntries } from './payment.js';
 
 const REFRESH_MS = 4000;

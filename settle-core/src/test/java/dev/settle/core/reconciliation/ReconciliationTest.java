@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.settle.core.faults.FaultPoints.Point;
+import dev.settle.core.incoming.IncomingPayment;
 import dev.settle.core.payments.OperatorAction.Justification;
 import dev.settle.core.payments.Payment;
 import dev.settle.core.payments.PaymentState;
@@ -18,17 +19,16 @@ import dev.settle.core.settlement.SettlementCycles;
 import dev.settle.core.support.Await;
 import dev.settle.core.support.ClearedPayments;
 import dev.settle.core.support.IncomingMessages;
-import dev.settle.core.support.LedgerFixtures;
-import dev.settle.core.incoming.IncomingPayment;
 import dev.settle.core.support.IntegrationTest;
+import dev.settle.core.support.LedgerFixtures;
 import dev.settle.core.support.MutableClock;
 import dev.settle.core.support.SimulatedCrashes;
 import dev.settle.core.support.StubParticipant;
 import dev.settle.messages.BankStatement;
 import dev.settle.messages.TransactionStatus;
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -36,15 +36,15 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Stream;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
@@ -471,6 +471,14 @@ class ReconciliationTest {
         settlement.settle(cycle);
         entriesBefore = journalEntries();
         return cycle;
+    }
+
+    /** Valid JSON that says nothing. It was taken for a statement once, and then nothing was compared. */
+    @Test
+    void theStatementNullIsRefused() {
+        long cycle = settleWithoutPayments();
+        answer(cycle, "null");
+        assertThat(refused(true)).singleElement().satisfies(refused -> assertThat(refused.kind()).isEqualTo(RefusedStatement.Kind.UNREADABLE));
     }
 
     /** R-15. A refusal is not only a line in the log. */

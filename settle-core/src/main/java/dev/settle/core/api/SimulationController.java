@@ -1,6 +1,5 @@
 package dev.settle.core.api;
 
-import dev.settle.core.payments.Fingerprint;
 import dev.settle.core.idempotency.IdempotencyService;
 import dev.settle.core.idempotency.StoredResponse;
 import dev.settle.core.ledger.Account;
@@ -9,6 +8,7 @@ import dev.settle.core.ledger.Ledger;
 import dev.settle.core.ledger.LedgerException;
 import dev.settle.core.ledger.Money;
 import dev.settle.core.payments.AccountGate;
+import dev.settle.core.payments.Fingerprint;
 import dev.settle.core.payments.PaymentValidationException;
 import dev.settle.core.security.GuestAccounts;
 import dev.settle.core.security.Guests;

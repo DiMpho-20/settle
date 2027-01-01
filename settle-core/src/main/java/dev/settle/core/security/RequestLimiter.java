@@ -73,7 +73,7 @@ class RequestLimiter {
     private final Map<String, Client> clients = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Client> eldest) {
-            return size() > MAX_ADDRESSES;
+            return super.size() > MAX_ADDRESSES;
         }
     };
 

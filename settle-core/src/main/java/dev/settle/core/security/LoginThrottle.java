@@ -45,7 +45,7 @@ public class LoginThrottle {
     private final Map<String, Attempts> byAddress = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Attempts> eldest) {
-            return size() > MAX_ADDRESSES;
+            return super.size() > MAX_ADDRESSES;
         }
     };
 

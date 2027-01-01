@@ -450,7 +450,8 @@ class ConsoleBrowserTest {
     @Test
     void nothingMovesWhileAPageLoads() {
         client.payOffUs(client.openAccount("250.00"), "SILENT", "X-1", "Bob", "40.00");
-        context.addInitScript("window.moved = 0; window.what = []; new PerformanceObserver(list => list.getEntries().forEach(e => { if (!e.hadRecentInput) { window.moved += e.value; e.sources.forEach(s => window.what.push(s.node?.nodeName + '#' + (s.node?.id ?? '') + '.' + (s.node?.className ?? ''))); } }))"
+        context.addInitScript("window.moved = 0; window.what = []; new PerformanceObserver(list => list.getEntries().forEach(e => { if (!e.hadRecentInput) {"
+                + " window.moved += e.value; e.sources.forEach(s => window.what.push(s.node?.nodeName + '#' + (s.node?.id ?? '') + '.' + (s.node?.className ?? ''))); } }))"
                 + ".observe({ type: 'layout-shift', buffered: true });");
         for (int width : List.of(390, 1440)) {
             page.setViewportSize(width, 900);

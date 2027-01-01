@@ -290,7 +290,7 @@ async function refresh() {
     const wanted = selected;
     showScenario();
     const [latest, newRefused, newOpen, newDetail] = await Promise.all([api('/ops/settlement-cycles'),
-      api('/ops/refused-statements'), api('/ops/reconciliation-exceptions'), 
+      api('/ops/refused-statements'), api('/ops/reconciliation-exceptions'),
       // One cycle that cannot be read, such as a wrong number in the address, must not hide the others.
       wanted && detailOf(wanted).catch(e => ({ failed: e.message }))]);
     // Old cycles leave the list, but not while something in them still needs a person.

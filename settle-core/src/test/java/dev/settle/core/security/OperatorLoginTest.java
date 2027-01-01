@@ -1,8 +1,8 @@
 package dev.settle.core.security;
 
-import dev.settle.core.paymentswitch.ParticipantTokens;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.settle.core.paymentswitch.ParticipantTokens;
 import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.MutableClock;
 import java.net.CookieManager;
@@ -91,7 +91,8 @@ class OperatorLoginTest {
     /** The list of public files is written out here on purpose: opening another one has to be done in two places. */
     @Test
     void theHomepageNeedsNoLoginAndNothingElseBecamePublic() throws Exception {
-        Set<String> open = Set.of("/home/sign-up.html", "/home/sign-up.js", "/home/card.css", "/home/call.js", "/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js", "/home/entry.css", "/home/flower.js", "/console/login.html", "/console/login.js",
+        Set<String> open = Set.of("/home/sign-up.html", "/home/sign-up.js", "/home/card.css", "/home/call.js", "/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js",
+                "/home/entry.css", "/home/flower.js", "/console/login.html", "/console/login.js",
                 "/console/common.js", "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt");
         assertThat(get("/").statusCode()).isEqualTo(200);
         Resource[] files = new PathMatchingResourcePatternResolver().getResources("classpath:/static/**/*.*");

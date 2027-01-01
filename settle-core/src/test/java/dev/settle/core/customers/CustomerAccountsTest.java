@@ -409,7 +409,8 @@ class CustomerAccountsTest {
                     // What is kept in a session is stored as bytes, with the text readable in between.
                     boolean bytes = column.equals(List.of("spring_session_attributes", "attribute_bytes"));
                     long rows = jdbc.sql("SELECT count(*) FROM " + column.get(0) + " WHERE "
-                            + (bytes ? "position(convert_to(:text, 'UTF8') in " + column.get(1) + ")" : "position(:text in " + column.get(1) + "::text)") + " > 0").param("text", text).query(Long.class).single();
+                            + (bytes ? "position(convert_to(:text, 'UTF8') in " + column.get(1) + ")" : "position(:text in " + column.get(1) + "::text)") + " > 0")
+                            .param("text", text).query(Long.class).single();
                     if (rows > 0) {
                         found.add(column.get(0) + "." + column.get(1));
                     }

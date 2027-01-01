@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What SpotBugs reports and why it is not a mistake here. Everything else it finds fails the build. -->
+<FindBugsFilter>
+  <Match>
+    <!-- Services hold the services they are given, and records hold lists that their makers do not change. -->
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <!-- About finalizers of subclasses, which Java is removing. Constructors check their settings on purpose. -->
+    <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+  </Match>
+  <Match>
+    <!-- Settings are records with boxed values, because null means "use the default". -->
+    <Bug pattern="BX_UNBOXING_IMMEDIATELY_REBOXED"/>
+  </Match>
+  <Match>
+    <!-- The strings are SQL, for which the line break of the operating system makes no difference. -->
+    <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+  </Match>
+  <Match>
+    <!-- In reconciliation an exception is a difference that a person looks at. -->
+    <Class name="dev.settle.core.reconciliation.ReconciliationException"/>
+    <Bug pattern="NM_CLASS_NOT_EXCEPTION"/>
+  </Match>
+</FindBugsFilter>

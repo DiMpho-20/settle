@@ -2,7 +2,6 @@ package dev.settle.core.payments;
 
 import dev.settle.core.db.TransactionRunner;
 import dev.settle.core.observability.PaymentContext;
-import dev.settle.core.paymentswitch.EnquiryResult;
 import dev.settle.core.paymentswitch.PaymentSwitch;
 import java.time.Clock;
 import java.time.Instant;

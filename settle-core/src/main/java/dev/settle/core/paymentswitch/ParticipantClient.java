@@ -8,7 +8,6 @@ import dev.settle.messages.PaymentStatusReport;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.observation.transport.RequestReplySenderContext;
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -111,20 +110,20 @@ public class ParticipantClient {
             return StatementResult.none(Problem.NOT_SENT, "HTTP " + exchange.status(), null);
         }
         try {
-            return new StatementResult(Problem.NONE, null, json.readValue(exchange.text(), BankStatement.class), exchange.text());
-        } catch (JacksonException | IllegalArgumentException | NullPointerException e) {
+            return new StatementResult(Problem.NONE, null, read(exchange, BankStatement.class), exchange.text());
+        } catch (JacksonException | IllegalArgumentException e) {
             return StatementResult.none(Problem.UNREADABLE, abbreviate("unreadable: " + e.getMessage()), exchange.text());
         }
     }
 
     private EnquiryResult answered(UUID messageId, Exchange exchange) {
         try {
-            PaymentStatusReport report = json.readValue(exchange.text(), PaymentStatusReport.class);
+            PaymentStatusReport report = read(exchange, PaymentStatusReport.class);
             if (messageId.toString().equals(report.originalMessageId())) {
                 return new EnquiryResult(messageId, EnquiryResult.Outcome.ANSWERED, exchange.status(),
                         exchange.durationMs(), report.transactionStatus().name(), report, exchange.text());
             }
-        } catch (JacksonException | IllegalArgumentException | NullPointerException e) {
+        } catch (JacksonException | IllegalArgumentException e) {
             // Falls through: an answer we cannot read is not evidence.
         }
         return unanswered(messageId, EnquiryResult.Outcome.INVALID_ANSWER, exchange);
@@ -133,14 +132,23 @@ public class ParticipantClient {
     /** A 404 counts only if the bank names the instruction; a wrong URL also produces a 404. */
     private EnquiryResult notReceived(UUID messageId, Exchange exchange) {
         try {
-            var answer = json.readValue(exchange.text(), InstructionNotReceived.class);
+            var answer = read(exchange, InstructionNotReceived.class);
             if (messageId.toString().equals(answer.originalMessageId())) {
                 return unanswered(messageId, EnquiryResult.Outcome.NOT_RECEIVED, exchange);
             }
-        } catch (JacksonException | IllegalArgumentException | NullPointerException e) {
+        } catch (JacksonException | IllegalArgumentException e) {
             // Falls through, as above.
         }
         return unanswered(messageId, EnquiryResult.Outcome.INVALID_ANSWER, exchange);
+    }
+
+    /** The JSON {@code null} is valid and says nothing, so it is as unreadable as text that is no JSON. */
+    private <T> T read(Exchange exchange, Class<T> type) {
+        T answer = json.readValue(exchange.text(), type);
+        if (answer == null) {
+            throw new IllegalArgumentException("the answer is null");
+        }
+        return answer;
     }
 
     private static EnquiryResult unanswered(UUID messageId, EnquiryResult.Outcome outcome, Exchange exchange) {

@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.settle.core.ledger.Account;
-import dev.settle.core.ledger.AccountType;
 import dev.settle.core.ledger.AccountId;
+import dev.settle.core.ledger.AccountType;
 import dev.settle.core.ledger.Ledger;
 import dev.settle.core.ledger.LedgerException;
 import dev.settle.core.ledger.Money;

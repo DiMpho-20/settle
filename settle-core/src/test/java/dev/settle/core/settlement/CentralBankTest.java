@@ -18,7 +18,6 @@ import dev.settle.core.support.IntegrationTest;
 import dev.settle.core.support.MutableClock;
 import dev.settle.core.support.SimulatedCrashes;
 import dev.settle.core.support.StubParticipant;
-import dev.settle.messages.TransactionStatus;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
@@ -216,7 +215,8 @@ class CentralBankTest {
 
         settlement.settle(cycle);
         assertThat(centralBankOf(http)).containsEntry("state", "CONFIRMED").containsEntry("problem", null).containsEntry("nextAttemptAt", null);
-        assertThat(http.get().uri("/sim/central-bank").retrieve().body(String.class)).contains("{\"bankCode\":\"" + bank.code() + "\",\"currency\":\"" + currency + "\",\"moved\":\"10.00\",\"settlements\":1}");
+        assertThat(http.get().uri("/sim/central-bank").retrieve().body(String.class))
+                .contains("{\"bankCode\":\"" + bank.code() + "\",\"currency\":\"" + currency + "\",\"moved\":\"10.00\",\"settlements\":1}");
     }
 
     @SuppressWarnings("unchecked")

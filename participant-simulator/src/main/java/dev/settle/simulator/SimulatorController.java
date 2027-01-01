@@ -1,6 +1,5 @@
 package dev.settle.simulator;
 
-import dev.settle.messages.BankStatement;
 import dev.settle.messages.CreditTransferInstruction;
 import dev.settle.messages.InstructionNotReceived;
 import jakarta.servlet.http.HttpServletResponse;

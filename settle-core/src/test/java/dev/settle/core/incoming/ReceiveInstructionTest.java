@@ -7,8 +7,8 @@ import static dev.settle.core.support.IncomingMessages.withMessageId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import dev.settle.core.faults.FaultPoints.Point;
 import dev.settle.core.db.TransactionRunner;
+import dev.settle.core.faults.FaultPoints.Point;
 import dev.settle.core.incoming.IncomingPayment.State;
 import dev.settle.core.ledger.Account;
 import dev.settle.core.ledger.Ledger;
