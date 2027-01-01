@@ -156,7 +156,7 @@ Sprint 11 closes the remaining findings of the audit ([PR 67](https://github.com
 
 ## Sprint 12 Summary
 
-Sprint 12 lets several Settles work together, and lets visitors look at one.
+Sprint 12 lets several Settles work together, and lets visitors look at one ([PR 68](https://github.com/DiMpho-20/settle/pull/68)).
 
 - **Several instances:** [two or more processes](operations/several-instances.md) on one database behave like one, also when one of them is killed.
 - **Guests:** a visitor can look at the console without an account. Names are left out, and nothing can be changed.
@@ -164,7 +164,7 @@ Sprint 12 lets several Settles work together, and lets visitors look at one.
 
 ## Sprint 13 Summary
 
-Sprint 13 turns one bank into several, and lets them pay Settle's customers.
+Sprint 13 turns one bank into several, and lets them pay Settle's customers ([PR 69](https://github.com/DiMpho-20/settle/pull/69)).
 
 - **Several banks:** each has its own [secret, books and behaviour](adr/0017-several-banks-by-configuration.md), and one that is down does not delay the others.
 - **Incoming payments:** [credited once](design/incoming-payments.md), however often the message arrives, with the same answer every time.
