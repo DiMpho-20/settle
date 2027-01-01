@@ -1,6 +1,6 @@
 # ADR-0012: The trace context is stored with the payment
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-26
 
 ## Context

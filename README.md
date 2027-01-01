@@ -149,7 +149,7 @@ Settle is not deployed. It can run online on Render's free tier, with an operato
 
 ## Documentation
 
-Grouped by subject in `docs/`. [docs/index.md](docs/index.md) is the map of the whole set.
+**Read it online at [settle-docs.netlify.app](https://settle-docs.netlify.app/).** The pages are Markdown files in `docs/`, grouped by subject, and [docs/index.md](docs/index.md) is the map of the whole set.
 
 | Group | Contents |
 |---|---|
@@ -165,7 +165,7 @@ Grouped by subject in `docs/`. [docs/index.md](docs/index.md) is the map of the 
 | [docs/design/](docs/design/) | Roadmap and the design note behind each phase |
 | [docs/adr/](docs/adr/) | Architecture decision records |
 
-To read it as a website: `pip install -r requirements.txt && mkdocs serve`, then open http://127.0.0.1:8000.
+To preview a change: `pip install -r requirements.txt && mkdocs serve`, then open http://127.0.0.1:8000.
 
 ## Contributing
 

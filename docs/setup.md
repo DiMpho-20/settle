@@ -165,7 +165,7 @@ A third bank is one more entry under `settle.switch.participants` in that file, 
 
 ## Previewing this documentation
 
-The site is built from `docs/` with [MkDocs](https://www.mkdocs.org) and the Material theme.
+The [documentation site](https://settle-docs.netlify.app/) is built from `docs/` with [MkDocs](https://www.mkdocs.org) and the Material theme. Netlify publishes it again after every merge into `main`. To see a change before that:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
