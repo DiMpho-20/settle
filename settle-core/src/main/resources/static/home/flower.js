@@ -60,7 +60,8 @@ export class Flower {
     const head = this.#head();
     for (let i = 0; i < 26 && this.#flying.length < 80; i++) {
       const angle = Math.random() * RING, speed = 160 + Math.random() * 330;
-      this.#flying.push({ x: head.x, y: head.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 130, angle, turn: (Math.random() - 0.5) * 6, tone: i % 4, size: 0.5 + Math.random() * 0.35, t: 0 });
+      this.#flying.push({ x: head.x, y: head.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 130,
+        angle, turn: (Math.random() - 0.5) * 6, tone: i % 4, size: 0.5 + Math.random() * 0.35, t: 0 });
     }
   }
 
@@ -117,7 +118,8 @@ export class Flower {
     const head = this.#head();
     if (Math.random() < dt * 16 * this.#open && this.#dust.length < this.most) {
       const angle = Math.random() * RING;
-      this.#dust.push({ x: head.x + Math.cos(angle) * head.r * 0.7, y: head.y + Math.sin(angle) * head.r * 0.5, speed: 18 + Math.random() * 34, sway: Math.random() * 6, r: 5 + Math.random() * 9, t: 0 });
+      this.#dust.push({ x: head.x + Math.cos(angle) * head.r * 0.7, y: head.y + Math.sin(angle) * head.r * 0.5,
+        speed: 18 + Math.random() * 34, sway: Math.random() * 6, r: 5 + Math.random() * 9, t: 0 });
     }
     for (const p of this.#dust) {
       p.t += dt * 0.3;

@@ -6,7 +6,7 @@ const NAMES = { A: 'SIMA', B: 'SIMB', S: 'Settle' };
 
 const $ = id => document.getElementById(id);
 const hero = $('hero'), canvas = $('flow'), status = $('status'), switches = [...document.querySelectorAll('.switch')];
-let flow; // not there yet when it first asks for the words to be shown
+let flow = null; // not there yet when it first asks for the words to be shown
 let copiesShown; // timer, while the words about the five copies are shown
 
 flow = new Flow(canvas, $('card'), show);

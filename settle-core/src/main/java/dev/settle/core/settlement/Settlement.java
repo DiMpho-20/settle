@@ -57,7 +57,8 @@ public class Settlement {
     private final Clock clock;
 
     Settlement(SettlementCycles cycles, PaymentsInCycle payments, IncomingInCycle incoming, InternalAccounts accounts,
-               Ledger ledger, CentralBank centralBank, SettlementInstructions instructions, ParticipantRegistry participants, TransactionRunner tx, FaultPoints faults, Clock clock) {
+               Ledger ledger, CentralBank centralBank, SettlementInstructions instructions, ParticipantRegistry participants,
+               TransactionRunner tx, FaultPoints faults, Clock clock) {
         this.cycles = cycles;
         this.payments = payments;
         this.incoming = incoming;

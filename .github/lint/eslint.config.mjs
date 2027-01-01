@@ -21,7 +21,7 @@ export default [{
     // Texts from the API are shown as text. Anything that could run them as markup or code is not used at all.
     'no-eval': 'error', 'no-implied-eval': 'error', 'no-new-func': 'error', 'no-script-url': 'error',
     'no-restricted-properties': ['error', ...['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'write'].map(property => ({ property, message: 'Use textContent.' }))],
-    eqeqeq: ['error', 'always', { null: 'ignore' }], 'no-var': 'error', 'prefer-const': 'error',
+    eqeqeq: ['error', 'always', { null: 'ignore' }], 'no-var': 'error', 'prefer-const': ['error', { ignoreReadBeforeAssign: true }],
     'max-len': ['error', { code: 200, ignoreStrings: true, ignoreTemplateLiterals: true, ignoreRegExpLiterals: true }],
     semi: ['error', 'always'], quotes: ['error', 'single', { avoidEscape: true, allowTemplateLiterals: true }], 'no-tabs': 'error',
     'no-trailing-spaces': 'error', 'eol-last': 'error', indent: 'off',

@@ -3,6 +3,8 @@ package dev.settle.core.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.settle.core.support.IntegrationTest;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -89,10 +91,32 @@ class PaymentApiTest {
                 .getStatusCode().value()).isEqualTo(404);
     }
 
+    /** A-21. A new request is described too, or this fails. */
     @Test
-    void openApiDocumentDescribesThePaymentsApi() {
-        String spec = http.get().uri("/v3/api-docs").retrieve().body(String.class);
-        assertThat(spec).contains("/payments", "/payments/{id}", "Idempotency-Key");
+    @SuppressWarnings("unchecked")
+    void theApiDescriptionSaysWhatEveryRequestDoesAndWhatAnErrorLooksLike() {
+        Map<String, Object> spec = http.get().uri("/v3/api-docs").retrieve().body(Map.class);
+        assertThat((Map<String, Object>) spec.get("info")).containsEntry("title", "Settle").hasEntrySatisfying("description",
+                text -> assertThat((String) text).contains("Idempotency-Key", "problem details"));
+        Map<String, Object> problem = (Map<String, Object>) ((Map<String, Map<String, Object>>) spec.get("components")).get("schemas").get("Problem");
+        assertThat(problem.toString()).contains("type", "title", "status", "detail");
+
+        List<String> found = new ArrayList<>();
+        ((Map<String, Map<String, Map<String, Object>>>) spec.get("paths")).forEach((path, methods) -> methods.forEach((method, operation) -> {
+            String request = method.toUpperCase() + " " + path;
+            found.add(request);
+            assertThat(operation).as(request).containsKeys("summary", "tags");
+            Map<String, Object> responses = (Map<String, Object>) operation.get("responses");
+            assertThat(responses.keySet()).as(request).anyMatch(status -> status.startsWith("2") || status.startsWith("3")).anyMatch(status -> status.startsWith("4"));
+            responses.forEach((status, response) -> {
+                if (status.compareTo("400") >= 0) {
+                    assertThat(response.toString()).as(request + " " + status).contains("application/problem+json");
+                }
+            });
+        }));
+        assertThat(ApiDescription.described()).as("also nothing that is gone").containsExactlyInAnyOrderElementsOf(found);
+        Map<String, Object> pay = ((Map<String, Map<String, Map<String, Object>>>) spec.get("paths")).get("/payments").get("post");
+        assertThat(pay.toString()).contains("name=Idempotency-Key, in=header, description", "required=true", "#/components/schemas/PaymentResponse");
     }
 
     ResponseEntity<Map> pay(String key, long payer, long payee, String amount) {
