@@ -15,17 +15,23 @@
   <form id="login" novalidate>
     <h1>Watch your<br>money bloom.</h1>
     <p class="notice" id="notice" role="alert" hidden></p>
-    <label>User name<input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label>Email or user name<input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
     <div>
       <div class="above"><label for="password">Password</label><button type="button" id="reveal" aria-label="Show password">Show</button></div>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
     </div>
     <button type="submit" class="main-action">Log in</button>
+    <p class="other">New here? <a href="/home/sign-up.html">Create an account</a></p>
     <section class="guest" id="guest" hidden>
       <button type="button" id="enter">Look around as a guest</button>
       <p>A guest sees everything here except names and account numbers, and cannot change anything.</p>
     </section>
   </form>
+  <section class="result" id="open" hidden>
+    <h1>No login needed here.</h1>
+    <p class="lead">This copy of Settle runs without a login, so everything in it is open to you, and nobody can have an account of their own. Start it with compose.login.yaml to log in and sign up.</p>
+    <a class="main-action" href="/console/desk.html">Open the desk</a>
+  </section>
 </main>
 <aside>
   <div class="scene">

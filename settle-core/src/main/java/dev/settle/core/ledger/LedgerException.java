@@ -5,6 +5,7 @@ public class LedgerException extends RuntimeException {
 
     public enum Reason {
         ACCOUNT_NOT_FOUND,
+        ACCOUNT_CLOSED,
         CURRENCY_MISMATCH,
         DUPLICATE_ACCOUNT_CODE,
         UNBALANCED_ENTRY,

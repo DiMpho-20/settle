@@ -4,8 +4,9 @@ import { Flower } from '/home/flower.js';
 const EXPIRED = 'The page expired. Reload it and try again.';
 
 const params = new URLSearchParams(location.search);
-if (params.has('error')) show('That user name and password did not match.');
+if (params.has('error')) show('That name and password did not match.');
 if (params.has('signed-out')) show('You are signed out.', true);
+if (params.has('deleted')) show('Your account is deleted. Settle has forgotten your name and email.', true);
 
 function show(text, calm = false) {
   const notice = $('notice');
@@ -33,7 +34,7 @@ $('login').addEventListener('submit', async event => {
   event.preventDefault();
   const empty = ['username', 'password'].find(id => !$(id).value);
   if (empty) {
-    show(empty === 'username' ? 'Enter your user name.' : 'Enter your password.');
+    show(empty === 'username' ? 'Enter your email or user name.' : 'Enter your password.');
     $(empty).focus();
     return;
   }
@@ -52,14 +53,19 @@ $('login').addEventListener('submit', async event => {
   }
   if (!response.ok || response.url.includes('error')) {
     show(response.status === 403 ? EXPIRED
-      : response.status === 429 ? `Too many failed attempts. Try again in ${response.headers.get('Retry-After')} s.` : 'That user name and password did not match.');
+      : response.status === 429 ? `Too many failed attempts. Try again in ${response.headers.get('Retry-After')} s.` : 'That name and password did not match.');
     return;
   }
-  location.href = response.url.includes('/console/') ? response.url : '/console/desk.html';
+  // An operator goes to the desk or the page they asked for, a customer to their own account.
+  location.href = /\/(console|account)\//.test(response.url) ? response.url : '/console/desk.html';
 });
 
-/** Only offered where Settle lets guests in. */
-fetch('/login/options', { headers: securityHeaders() }).then(r => r.json()).then(options => { $('guest').hidden = !options.guest; }).catch(() => {});
+/** Guests are only offered where Settle lets them in, and the form only where there is a login. */
+fetch('/login/options', { headers: securityHeaders() }).then(r => r.json()).then(options => {
+  $('guest').hidden = !options.guest;
+  $('login').hidden = !options.login;
+  $('open').hidden = options.login;
+}).catch(() => {});
 
 $('enter').addEventListener('click', async () => {
   try {

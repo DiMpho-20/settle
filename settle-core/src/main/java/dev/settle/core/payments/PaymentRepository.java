@@ -213,4 +213,14 @@ class PaymentRepository {
                 .update();
         metrics.moved(from, to);
     }
+
+    boolean hasMoneyInTransit(AccountId payer) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM payment WHERE payer_account_id = ? AND state IN ('ACCEPTED', 'ROUTED', 'UNKNOWN'))")
+                .param(payer.value()).query(Boolean.class).single();
+    }
+
+    long countSince(AccountId payer, Instant since) {
+        return jdbc.sql("SELECT count(*) FROM payment WHERE payer_account_id = ? AND created_at > ?")
+                .params(payer.value(), Timestamp.from(since)).query(Long.class).single();
+    }
 }

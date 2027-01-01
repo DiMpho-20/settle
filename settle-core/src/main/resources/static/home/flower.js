@@ -1,4 +1,4 @@
-// The flower made of banknotes beside the login form. It knows how far it should be open and nothing
+// The flower made of banknotes beside the login form and the sign-up form. It knows how far it should be open and nothing
 // else: the page passes numbers, never what somebody typed.
 
 const FONT = "'Schibsted Grotesk', sans-serif";
@@ -9,6 +9,9 @@ const LEAF = 4;
 const RINGS = [[13, 1, 0], [11, 0.82, 1], [9, 0.62, 2], [6, 0.41, 3]]; // how many petals, how long, which tone
 const NOTE = 320, NOTE_HEIGHT = 150;
 const RING = 2 * Math.PI;
+
+// Where the head is and how big: shares of the picture's width and height. `closed` is its size as a bud.
+const LOGIN = { width: 0.47, height: 0.36, closed: 0.72, y: 0.41, sway: 9, lean: 70 };
 
 const between = (low, x, high) => Math.max(low, Math.min(x, high));
 
@@ -27,7 +30,8 @@ export class Flower {
   #last;
   #still = matchMedia('(prefers-reduced-motion: reduce)');
 
-  constructor(canvas) {
+  constructor(canvas, shape = LOGIN) {
+    this.shape = shape;
     this.canvas = canvas;
     this.g = canvas.getContext('2d');
     this.#still.addEventListener('change', () => this.#wake());
@@ -61,10 +65,10 @@ export class Flower {
   }
 
   #head() {
-    const y = this.h * 0.41;
+    const shape = this.shape, y = this.h * shape.y;
     return {
-      r: Math.min(this.w * 0.47, this.h * 0.36) * (0.72 + 0.28 * this.#open),
-      x: this.w / 2 + Math.sin(this.#time * 0.8) * 9 + this.#lean * 70,
+      r: Math.min(this.w * shape.width, this.h * shape.height) * (shape.closed + (1 - shape.closed) * this.#open),
+      x: this.w / 2 + Math.sin(this.#time * 0.8) * shape.sway + this.#lean * shape.lean,
       y: this.h - (this.h - y) * this.#grow,
     };
   }

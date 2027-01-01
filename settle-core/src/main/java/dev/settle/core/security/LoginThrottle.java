@@ -7,14 +7,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Slows down guessing the operator's password. After {@value #FREE_ATTEMPTS} failures from one address,
+ * Slows down guessing a password. After {@value #FREE_ATTEMPTS} failures from one address,
  * further attempts from it are refused for a while without looking at the password: a second at first,
  * twice as long after each further failure, at most a minute.
  *
- * <p>It goes by address and not by user name, so that guessing cannot keep the operator out from
- * elsewhere. It is kept in memory: a restart forgets it, and each instance counts for itself.
+ * <p>It goes by address and not by user name, so that guessing cannot keep the operator or a
+ * customer out from elsewhere. It is kept in memory: a restart forgets it, and each instance counts for itself.
  */
-class LoginThrottle {
+public class LoginThrottle {
 
     static final int FREE_ATTEMPTS = 5;
     static final int MAX_ADDRESSES = 10_000;
@@ -36,7 +36,7 @@ class LoginThrottle {
     }
 
     /** How long this address has to wait before its next attempt is looked at. Zero if it need not. */
-    synchronized Duration pauseFor(String address) {
+    public synchronized Duration pauseFor(String address) {
         Failures failures = byAddress.get(network(address));
         if (failures == null || failures.count() < FREE_ATTEMPTS) {
             return Duration.ZERO;
@@ -46,7 +46,7 @@ class LoginThrottle {
         return left.isPositive() ? left : Duration.ZERO;
     }
 
-    synchronized void failed(String address) {
+    public synchronized void failed(String address) {
         Instant now = clock.instant();
         byAddress.merge(network(address), new Failures(1, now), (before, one) ->
                 before.last().plus(FORGET_AFTER).isBefore(now) ? one : new Failures(before.count() + 1, now));
@@ -61,7 +61,7 @@ class LoginThrottle {
     }
 
     /** An IPv4 address, or the first half of an IPv6 address, which is what one customer is given. */
-    private static String network(String address) {
+    static String network(String address) {
         if (address == null) {
             return "";
         }

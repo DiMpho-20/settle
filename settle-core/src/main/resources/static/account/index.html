@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>My account · Settle</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="/console/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/home/card.css">
+  <link rel="stylesheet" href="/account/account.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Settle</a>
+  <button type="button" class="plain" id="logout">Log out</button>
+</header>
+<main>
+  <section class="mine">
+    <h1>Hello<span id="name"></span>.</h1>
+    <p class="balance"><span>You have</span> <strong id="balance">&nbsp;</strong> <span>in pretend money</span></p>
+    <div class="card-place">
+      <div class="card-tilt">
+        <div class="ghost" aria-hidden="true"></div>
+        <div class="card">
+          <div><strong class="settle">Settle</strong><span class="pill">Practice account</span></div>
+          <svg viewBox="0 0 54 42" aria-hidden="true"><rect x="1" y="1" width="52" height="40" rx="8" fill="#ffd84d" stroke="#8a6508" stroke-width="1.5"/><path d="M1 15H18V27H1M53 15H36V27H53M18 1V41M36 1V41" fill="none" stroke="#8a6508" stroke-width="1.5"/></svg>
+          <div class="end"><span><small>Your account number</small><strong class="who" id="number">&nbsp;</strong></span></div>
+        </div>
+      </div>
+    </div>
+    <p class="hint">Give your account number to somebody at Settle and they can pay you. <button type="button" class="plain" id="copy">Copy the number</button></p>
+  </section>
+
+  <section class="panel">
+    <h2>Send money</h2>
+    <form id="send" novalidate>
+      <label>To an account at<select id="bank"></select></label>
+      <label>Account number<input id="to" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="34" aria-describedby="to-help"></label>
+      <p class="hint" id="to-help"></p>
+      <label>Amount in rand<input id="amount" inputmode="decimal" autocomplete="off" maxlength="16"></label>
+      <p class="notice" id="notice" role="status" hidden></p>
+      <button type="submit" class="main-action" id="pay">Send</button>
+    </form>
+  </section>
+
+  <section class="panel wide">
+    <h2>What came and went</h2>
+    <ul id="payments"></ul>
+    <p class="hint" id="more" hidden>These are your latest 50.</p>
+  </section>
+
+  <details class="wide">
+    <summary>Delete my account</summary>
+    <form id="delete" novalidate>
+      <p>Settle forgets your name, email and password, and takes the rest of the pretend money back. The payments stay in the ledger under your account number, because a ledger never loses an entry. This cannot be undone.</p>
+      <label>Your password<input id="password" type="password" autocomplete="current-password"></label>
+      <p class="notice" id="delete-notice" role="alert" hidden></p>
+      <button type="submit" class="danger" id="remove">Delete my account</button>
+    </form>
+  </details>
+</main>
+<script type="module" src="/account/account.js"></script>
+</body>
+</html>
