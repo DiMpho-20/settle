@@ -51,7 +51,8 @@ class GuestAccessTest {
             "/payments", "/accounts", "/accounts/{id}", "/accounts/{id}/statement");
     static final Set<String> MAY_DO = Set.of("/sim/lab/runs", "/sim/accounts", "/sim/accounts/{id}/deposits", "/payments");
     /** These do not ask who is signed in. Banks have a token instead. */
-    static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/sign-up", "/error", "/swagger-ui.html", "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/swagger-config", "/participants/{code}/status-reports",
+    static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/sign-up", "/error", "/swagger-ui.html",
+            "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/swagger-config", "/participants/{code}/status-reports",
             "/participants/{code}/instructions", "/participants/{code}/instructions/{messageId}");
 
     @LocalServerPort
