@@ -27,6 +27,11 @@ services:
     image: prom/prometheus:v3.17.0
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    # What it shows where Settle asks for a login (compose.login.yaml). Without one nobody looks at them.
+    configs:
+      - { source: operator-username, target: /etc/prometheus/operator-username }
+      - { source: operator-password, target: /etc/prometheus/operator-password }
+      - { source: participant-token, target: /etc/prometheus/participant-token }
     ports:
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
 
@@ -43,3 +48,12 @@ services:
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+
+# The same values as in compose.login.yaml.
+configs:
+  operator-username:
+    content: ${SETTLE_OPERATOR_USERNAME:-operator}
+  operator-password:
+    content: ${SETTLE_OPERATOR_PASSWORD:-practice password}
+  participant-token:
+    content: ${SETTLE_PARTICIPANT_TOKEN:-practice-token}

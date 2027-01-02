@@ -1,7 +1,5 @@
 package dev.settle.core.reconciliation;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -11,8 +9,6 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "settle.reconciliation.enabled", havingValue = "true", matchIfMissing = true)
 class ReconciliationLoop {
 
-    private static final Logger log = LoggerFactory.getLogger(ReconciliationLoop.class);
-
     private final Reconciliation reconciliation;
 
     ReconciliationLoop(Reconciliation reconciliation) {
@@ -21,10 +17,6 @@ class ReconciliationLoop {
 
     @Scheduled(scheduler = "reconciliationJob", fixedDelayString = "${settle.reconciliation.poll-interval:10s}")
     void run() {
-        try {
-            reconciliation.catchUp();
-        } catch (RuntimeException e) {
-            log.error("Reconciliation run failed; trying again at the next interval", e);
-        }
+        reconciliation.catchUp();
     }
 }

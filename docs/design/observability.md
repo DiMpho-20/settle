@@ -70,7 +70,7 @@ Traces are sent only if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `SETTLE_TRACE_SAMP
 
 ## Metrics
 
-`GET /actuator/prometheus`, on Settle and on the bank. When the [operator login](../deployment.md) is on, this needs it.
+`GET /actuator/prometheus`, on Settle and on the bank. When the [operator login](../deployment.md) is on, Settle asks for it here too, and the bank for the token that it shares with Settle. `compose.observability.yaml` gives Prometheus both, so it also works together with `compose.login.yaml`. The targets are at <http://localhost:9090/targets>.
 
 ![The Settle dashboard after two short load tests](images/dashboard.png)
 
@@ -93,24 +93,25 @@ Traces are sent only if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `SETTLE_TRACE_SAMP
 | `settle_incoming_instructions_total{result}` | Payments from other banks: `CREDITED`, `REJECTED`, `REPEATED` (the first answer was given again) or `REUSED_ID` |
 | `settle_idempotency_replays_total` | Requests answered with an earlier response |
 | `settle_db_transaction_retries_total` | Transactions repeated after a deadlock or serialization failure |
-| `settle_job_running_seconds{job}` | How long the current run of a background job has taken; 0 between runs. The jobs are `outbox`, `resolution`, `settlement` and `reconciliation` |
+| `settle_job_running_seconds{job}` | How long the current run of a background job has taken; 0 between runs. The jobs are `outbox`, `resolution`, `settlement`, `reconciliation` and `clock` |
+| `settle_job_since_success_seconds{job}` | How long ago a run of the job last ended without an error |
 
 Spring adds its own, such as `http_server_requests_seconds` and `hikaricp_connections_pending`.
 
-What deserves an alert, in this order: `settle_status_reports_unreviewed_conflicts > 0`, `settle_outbox_dead_letters > 0`, and `settle_payments_in_flight_oldest_seconds` or `settle_outbox_lag_seconds` growing for minutes. The first two always need a person. So does `settle_reconciliation_refused_statements > 0` that lasts longer than a few minutes: that bank is not being reconciled. The same holds for `settle_settlement_unconfirmed_cycles > 0`: the banks have not been paid. `settle_job_running_seconds > 30` means that a job hangs or is catching up. No alerts are configured.
+What deserves an alert, in this order: `settle_status_reports_unreviewed_conflicts > 0`, `settle_outbox_dead_letters > 0`, and `settle_payments_in_flight_oldest_seconds` or `settle_outbox_lag_seconds` growing for minutes. The first two always need a person. So does `settle_reconciliation_refused_statements > 0` that lasts longer than a few minutes: that bank is not being reconciled. The same holds for `settle_settlement_unconfirmed_cycles > 0`: the banks have not been paid. `settle_job_running_seconds > 30` means that a job hangs or is catching up, and `settle_job_since_success_seconds > 60` that it hangs or fails every time. No alerts are configured.
 
 ## Background jobs
 
-`GET /actuator/health/jobs` says whether a background job has been running for longer than `settle.jobs.overrun-after` (30 s):
+`GET /actuator/health/jobs` says whether a background job has been running, or failing every time, for longer than `settle.jobs.overrun-after` (30 s):
 
 ```json
 {"status": "DEGRADED", "components": {"backgroundJobs": {"status": "DEGRADED",
-  "details": {"overrunAfterSeconds": 30, "overrunningForSeconds": {"settlement": 42}}}}}
+  "details": {"overrunAfterSeconds": 30, "overrunningForSeconds": {"settlement": 42}, "failingForSeconds": {}}}}}
 ```
 
 It answers `503` then, and `200` otherwise, so an uptime monitor can watch it. `/actuator/health` says `DEGRADED` as well, but with `200`, so that a host does not restart Settle for a job that is catching up. Read the status, not only the code. Each job has its own thread, so the others go on ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)).
 
-It shows a run that does not end. It does not show a job that ends quickly but fails every time; the log and the backlog metrics do.
+It shows a run that does not end and a job whose runs all fail. A single cycle or bank that fails while the rest of the run succeeds is in the log and in the backlog metrics. The `clock` job goes on counting when the database is away, so it does not count as failing.
 
 ## Decisions
 

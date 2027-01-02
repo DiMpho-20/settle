@@ -72,6 +72,13 @@ To [sign up and log in](design/customer-accounts.md) on your own computer, start
 docker compose -f compose.yaml -f compose.login.yaml up --build
 ```
 
+The demo scripts then need the operator and the token of the banks. Set them once and run any of the scripts above:
+
+```bash
+export SETTLE_USER=operator SETTLE_PASSWORD='practice password' SETTLE_PARTICIPANT_TOKEN=practice-token
+./scripts/demo-failures.sh
+```
+
 Two instances of Settle on one database, with a gateway in front, start with another file ([Several instances](operations/several-instances.md)):
 
 ```bash

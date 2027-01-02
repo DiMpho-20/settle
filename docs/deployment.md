@@ -34,7 +34,7 @@ The Blueprint sets `SETTLE_SECURITY_ENABLED=true`. With that on:
 
 - **Operator login.** Every Settle page and endpoint needs the operator login, except `/actuator/health` (with `/actuator/health/jobs`, which shows only job names and durations), the homepage, the pages to log in and sign up, and the participant callback. That covers the desk, the failure lab, the API, Swagger and the `/ops` repairs.
   - Browsers sign in with a form and get a session protected by a CSRF token.
-  - Scripts use HTTP Basic, for example `SETTLE_USER=… SETTLE_PASSWORD=… SETTLE_URL=https://… ./scripts/demo.sh`.
+  - Scripts use HTTP Basic, for example `SETTLE_USER=… SETTLE_PASSWORD=… SETTLE_URL=https://… ./scripts/demo.sh`. The scripts that make a bank fail also need `SETTLE_PARTICIPANT_TOKEN` and the bank's address in `SIM_BANK_A_URL`.
 - **Guests, if wanted.** `SETTLE_GUEST_ENABLED=true` adds "Look around as a guest" to the sign-in page. A guest sees no names, and can use demo accounts of their own and the failure lab ([what exactly](operations/access.md)). The Blueprint turns it on.
 - **Limits for each address.** One visitor cannot use up the small free server ([the numbers](operations/access.md#limits-for-each-address)).
 - **Customers.** Anybody can sign up with a name, an email and a password, and gets a practice account. They reach that account, and the console as a guest does ([ADR-0031](adr/0031-customer-accounts.md), [ADR-0032](adr/0032-customers-look-around.md)). Their name, email and password hash are in the table `customer` in Neon, and their notes in `customer_payment_note`. `SETTLE_SIGN_UP_ENABLED=false` closes sign-up; those who have an account keep it.

@@ -2,7 +2,11 @@
 #
 #   docker compose -f compose.yaml -f compose.login.yaml up --build
 #
-# Without this file everything is open, which the demo scripts need. The passwords here are for a computer
+# The demo scripts then need to be told who you are:
+#
+#   SETTLE_USER=operator SETTLE_PASSWORD='practice password' SETTLE_PARTICIPANT_TOKEN=practice-token ./scripts/demo-failures.sh
+#
+# Without this file everything is open. The passwords here are for a computer
 # that only you can reach; compose.yaml opens the ports for this computer alone.
 services:
   settle-core:
