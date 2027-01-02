@@ -6,16 +6,18 @@ Who may do what where Settle requires a login, and how much one visitor may ask 
 
 | | Anybody | Guest | Customer | Operator |
 |---|---|---|---|---|
-| Homepage, login, sign-up, health check | Yes | Yes | Yes | Yes |
-| Own account under `/me` | | | Yes | |
-| See the desk, payments, settlement and incoming payments | | Without names | | Yes |
-| See accounts and their statements | | Own demo accounts | | Yes |
-| Open accounts and deposit synthetic money | | At most 10 accounts, R10,000 for each deposit, no overdraft | | Yes |
-| Make a payment | | From and to own demo accounts, or to another bank | Own account | Yes |
-| Run the failure lab | | Except "Crash the bank" | | Yes |
+| Homepage, login, sign-up, health check, description of the API | Yes | Yes | Yes | Yes |
+| Own account, statement, profile and password under `/me` | | | Yes | |
+| See the desk, payments, settlement and incoming payments | | Without names | Without names | Yes |
+| See accounts and their statements | | Own demo accounts | Own demo accounts | Yes |
+| Open accounts and deposit synthetic money | | At most 10 accounts, R10,000 for each deposit, no overdraft | As a guest | Yes |
+| Make a payment | | From and to own demo accounts, or to another bank | Also from their own account | Yes |
+| Run the failure lab | | Except "Crash the bank" | Except "Crash the bank" | Yes |
 | Decide, retry, review or return a payment, close a difference | | | | Yes |
 | Change how a bank or the central bank behaves | | | | Yes |
-| Check every invariant, metrics, API description | | | | Yes |
+| Check every invariant, metrics | | | | Yes |
+
+A customer has the guest's columns only where guests are let in ([ADR-0032](../adr/0032-customers-look-around.md)). The operator is not a customer and has no own account.
 
 Banks are none of these. They show a token of their own and reach only `/participants/{their code}`.
 

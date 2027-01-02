@@ -92,6 +92,7 @@ Overdraft floors (L6) are on `account_balance` (`holder_floor`, `normal_sign`, V
 | `central_bank_settlement`, `central_bank_position`, `central_bank_behaviour` | The simulated central bank's own books. Settle only compares them | V35 |
 | `refused_statement` | Statements that could not be used | V18 |
 | `customer` | People who signed up: name, email, password hash and the code of their account | V30 |
+| `customer_payment_note` | What a customer wrote beside their own payment. It goes when the customer goes | V36 |
 
 Columns and constraints are in the migrations, in `settle-core/src/main/resources/db/migration`.
 

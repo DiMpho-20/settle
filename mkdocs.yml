@@ -105,3 +105,4 @@ nav:
       - "0024 The database tells the time": adr/0024-the-database-tells-the-time.md
       - "0025 Guests may use money of their own": adr/0025-guests-may-use-money-of-their-own.md
       - "0031 Customers have accounts of their own, and their personal data stays out of the ledger": adr/0031-customer-accounts.md
+      - "0032 Customers look around like guests, and keep notes that can be forgotten": adr/0032-customers-look-around.md

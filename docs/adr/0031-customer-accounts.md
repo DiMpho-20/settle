@@ -1,6 +1,6 @@
 # ADR-0031: Customers have accounts of their own, and their personal data stays out of the ledger
 
-- **Status:** Proposed
+- **Status:** Accepted. Extended by [ADR-0032](0032-customers-look-around.md): a customer is logged in after signing up, may look around like a guest, and can keep a note beside a payment
 - **Date:** 2027-01-01
 - **Implementation:** done, with migration V30
 
