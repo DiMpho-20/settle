@@ -29,6 +29,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <archunit.version>1.5.1</archunit.version>
         <playwright.version>1.66.1</playwright.version>
+        <axe.version>4.14.1</axe.version>
         <springdoc.version>3.3.1</springdoc.version>
         <jacoco.version>0.8.16</jacoco.version>
         <checkstyle.version>14.6.0</checkstyle.version>
@@ -62,6 +63,11 @@
                 <groupId>com.microsoft.playwright</groupId>
                 <artifactId>playwright</artifactId>
                 <version>${playwright.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.deque.html.axe-core</groupId>
+                <artifactId>playwright</artifactId>
+                <version>${axe.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

@@ -8,6 +8,7 @@ to be kept up to date.
 
     scripts/check-safeguards.py            all of them, about 15 minutes
     scripts/check-safeguards.py outbox     only the ones whose name contains "outbox"
+    scripts/check-safeguards.py --list     only whether each still fits the code, without running a test
 
 Needs Docker, as the tests do. The working copy is not touched.
 """
@@ -83,7 +84,7 @@ SAFEGUARDS = [
     ("a guest may read every endpoint", CORE + "security/WebSecurity.java",
      ".anyRequest().hasRole(ROLE))", ".anyRequest().hasAnyRole(mayRead))", "GuestAccessTest"),
     ("a guest sees who the customers are", CORE + "security/Guests.java",
-     "return caller != null && !(", "return false && caller != null && !(", "GuestAccessTest"),
+     "return caller != null && !has(", "return false && caller != null && !has(", "GuestAccessTest"),
     ("an instruction is written for a payment that was refunded", MIGRATIONS + "V22__several_instances.sql",
      "IF current_state <> 'ACCEPTED' THEN", "IF false THEN", "DeliveryRetryTest"),
     ("an incoming payment is credited after it expired", CORE + "incoming/ReceiveInstruction.java",
@@ -111,6 +112,12 @@ SAFEGUARDS = [
      "if (admission.granted()) {", "if (true) {", "RequestLimitTest"),
     ("a guest pays from someone else's account", CORE + "security/GuestAccounts.java",
      "return !isGuest(request) || own(request).contains(account);", "return true;", "GuestAccessTest"),
+    ("a customer reads the payments of others", CORE + "console/CustomerStatement.java",
+     "WHERE p.payer_account_id = :account\n", "WHERE p.payer_account_id <> -:account\n", "CustomerAccountsTest"),
+    ("a customer who sends another's key gets the other's answer", CORE + "api/MyAccountController.java",
+     '"POST /me/payments " + me.id()', '"POST /me/payments "', "CustomerAccountsTest"),
+    ("a job that fails every time is called healthy", CORE + "jobs/BackgroundJobsHealthIndicator.java",
+     "if (job.isFailing() && ", "if (false && job.isFailing() && ", "BackgroundJobsTest"),
     ("passwords guessed at once when deleting an account are all looked at", CORE + "api/MyAccountController.java",
      "Duration pause = attempts.begin(from.getRemoteAddr());", "Duration pause = attempts.pauseFor(from.getRemoteAddr());", "SignUpLimitsTest"),
     ("an incoming payment is returned twice", MIGRATIONS + "V34__returned_incoming_payments.sql",
@@ -145,7 +152,16 @@ def tests(copy, selection):
     return "broken", run.stdout[-3000:] + run.stderr[-1000:]
 
 
+def stale():
+    """The safeguards whose code has changed, so that the nightly run could not take them out."""
+    return [f"{name}: the code to change was found {found} times in {file}" for name, file, old, _, _ in SAFEGUARDS
+            if (found := (REPOSITORY / file).read_text().count(old)) != 1]
+
+
 def main():
+    if sys.argv[1:] == ["--list"]:
+        print("\n".join(name for name, *_ in SAFEGUARDS))
+        sys.exit("\n".join(stale()) or 0)
     wanted = " ".join(sys.argv[1:]).lower()
     chosen = [s for s in SAFEGUARDS if wanted in s[0].lower()]
     if not chosen:

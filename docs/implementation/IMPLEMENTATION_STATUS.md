@@ -101,10 +101,21 @@ The remediation of the [audit of 1 January 2027](AUDIT_REMEDIATION.md), mileston
 
 **Open risks:** limits are kept in memory, so many addresses together can still be too much for a free server. A bank owes until the cut-off without a limit. The simulated central bank shares Settle's database and its backups. The rest is in [Known gaps](../testing/known-gaps.md).
 
+## Sprint 15
+
+Everything that was unfinished or not connected when the repository was assessed again on 2 January 2027.
+
+| Milestone | Built | Tests |
+|---|---|---|
+| 1. Accounts ([PR 78](https://github.com/DiMpho-20/settle/pull/78)) | The details of a payment, a statement with balances, search, notes (V36), a new password, details of the profile; a customer may look around the console like a guest ([ADR-0032](../adr/0032-customers-look-around.md)); the API's description open to everybody | `CustomerAccountsTest`, `CustomerBrowserTest` |
+| 2. Console ([PR 79](https://github.com/DiMpho-20/settle/pull/79)) | [Overview](../design/operator-console.md#overview), [banks](../design/operator-console.md#banks) with their messages and faults, a bank that is out of order, and in the lab what was expected beside what happened | `ConsoleApiTest`, `ConsoleBrowserTest` |
+| 3. Operation ([PR 80](https://github.com/DiMpho-20/settle/pull/80)) | Demo scripts and Prometheus sign in; a metric and a health check for jobs that keep failing | `BackgroundJobsTest`, `FullJourneyBrowserTest`, CI job "Compose stack and demo" |
+| 4. Final audit ([PR 81](https://github.com/DiMpho-20/settle/pull/81)) | Accessibility tests, a check that user stories and safeguards still fit the code, a faster overview, [the audit](FINAL_AUDIT.md) | `AccessibilityBrowserTest`, `UserStoriesTest`, `BrowsingLargeDataTest` |
+
+**Results (2 January 2027):** `./mvnw verify` ran 790 tests, all of which passed. The 56 browser tests passed. All 48 safeguards are noticed by a test. The chaos run, the Compose stack with its demos and the scan for known vulnerabilities passed in CI on `e3170ab`. Checkstyle, SpotBugs and ESLint found nothing.
+
+**On the live site:** signing up, logging in and a payment of R50 to the other bank worked on 2 January, on the version of the day before. Guest access and everything of this sprint were not online yet.
+
 ## What is left
 
-| | |
-|---|---|
-| **Required** | Protect `main` and name the website on GitHub, which only the owner can do ([steps](../operations/repository-settings.md)). After the merge, check that Render took the new variables of the Blueprint |
-| **Recommended** | Several operators with roles, and a second approval once they exist; a limit on what a bank may owe; a metric for the last successful run of each job |
-| **Optional** | Splitting the in-transit account, encrypted and scheduled backups, upgrades without a stop, conversion between currencies |
+[Remaining work](REMAINING_WORK.md) has every item with its priority, its reason and what it needs. First come two settings that only the owner can change: the deployment on Render, and the protection of `main`.

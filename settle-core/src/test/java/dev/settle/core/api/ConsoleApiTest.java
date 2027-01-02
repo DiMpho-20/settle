@@ -290,6 +290,7 @@ class ConsoleApiTest {
             assertThat(health.get("reachable")).isEqualTo(true);
             assertThat((Map<String, Object>) health.get("about")).containsEntry("profile", "RELIABLE").containsEntry("asUsual", true).containsEntry("keepsBooks", false);
             assertThat(((Map<?, ?>) ((Map<?, ?>) shown.get("activity")).get("outgoing")).values().toString()).as("one payment").isEqualTo("[1]");
+            assertThat(((Map<?, ?>) shown.get("activity")).get("owed").toString()).isIn("[]", "[{amount=4.00, currency=ZAR}]"); // nothing once it is settled
             assertThat((Map<?, ?>) bank("DESKTEST").get("health")).extracting("reachable").isEqualTo(false);
 
             List<Map<String, Object>> messages = listFrom("/ops/banks/SHOWN/messages");

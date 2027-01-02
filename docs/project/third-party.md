@@ -33,6 +33,8 @@ Versions are pinned in the Maven files, `compose.yaml`, `compose.observability.y
 | [AssertJ](https://assertj.github.io/doc/) 3.27 | Apache-2.0 | Readable assertions | Clear messages when a test fails |
 | [Testcontainers](https://testcontainers.com) 2 | MIT | Starts a real PostgreSQL for tests | Locks, triggers and isolation levels cannot be tested against an imitation |
 | [ArchUnit](https://www.archunit.org) 1.5 | Apache-2.0 | Checks which package may use which | Keeps the module boundaries true |
+| [Playwright](https://playwright.dev/java/) 1.66 | Apache-2.0 | Runs the pages in a real browser | The console is used in a browser, so it has to be tested in one |
+| [axe-core](https://github.com/dequelabs/axe-core-maven-html) 4.14 | MPL-2.0 | Checks every page against accessibility rules | Contrast and missing names are easy to break and hard to see |
 | [JaCoCo](https://www.jacoco.org/jacoco/) 0.8 | EPL-2.0 | Code coverage in the CI summary | Works with Maven and needs no outside service |
 | [Maven](https://maven.apache.org) with its wrapper | Apache-2.0 | Builds all modules | Predictable, and nothing to install first |
 | [MkDocs](https://www.mkdocs.org) 1.6 and [Material](https://squidfunk.github.io/mkdocs-material/) 9.8 | BSD-2-Clause, MIT | Builds this site from Markdown | The pages stay plain files that are reviewed with the code |

@@ -95,6 +95,14 @@ class BrowsingLargeDataTest {
                 .contains("posting_account_amount_idx").doesNotContain("Seq Scan");
     }
 
+    /** Everybody who looks around asks for it every few seconds. */
+    @Test
+    void theOverviewReadsOnlyWhatIsRecentOrOpen() {
+        assertThat(plan(OverviewConsole.OWED)).doesNotContain("Seq Scan on payment");
+        assertThat(plan("SELECT state, count(*) FROM payment WHERE created_at > TIMESTAMPTZ '2026-01-01 19:50Z' GROUP BY state")).doesNotContain("Seq Scan");
+        assertThat(plan("SELECT currency, sum(amount) FROM payment WHERE next_check_at IS NOT NULL GROUP BY currency")).doesNotContain("Seq Scan");
+    }
+
     /** A-16. The failure lab asks for it after each run, so it must not become slower with every payment ever made. */
     @Test
     void checkingOnePaymentDoesNotReadAllOfThem() {

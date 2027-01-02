@@ -1,51 +1,48 @@
 # Handover
 
-Where Settle stands after Sprint 14, for whoever goes on with it.
+Where Settle stands on 2 January 2027, for whoever goes on with it.
 
 ## State
 
 | | |
 |---|---|
-| Branch | `sprint-14`, based on `main` at `cf3ba2d`. The state that was tested is its last commit |
-| Milestones | 0 to 8 of [Sprint 14](MILESTONES.md#sprint-14-audit-remediation) are complete |
-| Findings | 21 of 24 resolved, 2 decided on purpose, 1 blocked ([each one](AUDIT_REMEDIATION.md)) |
-| Online | [dm20-settle.onrender.com](https://dm20-settle.onrender.com) runs Sprint 14 since 1 January 2027 |
+| Branch | `main`. All work is merged, with [PR 81](https://github.com/DiMpho-20/settle/pull/81) as the last of this sprint |
+| Milestones | All of Sprints 11 to 15 are complete ([list](MILESTONES.md)) |
+| Findings | [Final audit](FINAL_AUDIT.md): 8 of 9 fixed, 1 needs the owner's Render account. [Audit of 1 January](AUDIT_REMEDIATION.md): 21 of 24 resolved, 2 decided on purpose, 1 needs the owner's GitHub settings |
+| Online | [dm20-settle.onrender.com](https://dm20-settle.onrender.com) works, with the version `a78da68` of 1 January |
 | Known failures | None |
 
 ## Test results
 
-| Check | Command | Result on 1 January 2027 |
+| Check | Command | Result on 2 January 2027 |
 |---|---|---|
-| Unit, integration and concurrency tests | `./mvnw verify` | 776 of 776 passed |
-| Browser tests | `./mvnw -pl settle-core -am test -Pbrowser` | 42 of 42 passed |
-| Chaos | `./mvnw -pl settle-core -am test -Pchaos` | 2 runs, 7,157 payments, no violation |
-| Safeguards | `scripts/check-safeguards.py` | 45 of 45 noticed |
+| Unit, integration and concurrency tests | `./mvnw verify` | 790 of 790 passed |
+| Browser tests | `./mvnw -pl settle-core -am test -Pbrowser` | 56 of 56 passed |
+| Chaos | CI job "Chaos run" | Passed on `e3170ab` |
+| Safeguards | `scripts/check-safeguards.py` | 48 of 48 noticed |
 | Code analysis | `./mvnw verify -Panalysis -DskipTests`, ESLint | Nothing found |
 | Documentation | `mkdocs build --strict` | Built without a warning |
-| Compose stack, images | CI job "Compose stack and demo" | Not run locally; the pull request runs it |
+| Compose stack, demos, monitoring | CI job "Compose stack and demo" | Passed on `e3170ab` |
 
-## What the sprint changed
+## What Sprint 15 changed
 
 | Area | Where |
 |---|---|
-| Migrations | V31 balances kept by the database, V32 lifetime of one payment and lost statements, V33 indexes, V34 returns, V35 central bank. They run by themselves at the next start, also on a database in use |
-| Money | `ledger`, `payments`, `incoming/ReturnIncoming`, `settlement`, `centralbank` |
-| Access | `security`: `WebSecurity`, `GuestAccounts`, `RequestLimiter`, `LoginThrottle`, `ClientNetwork` |
-| Lists | `console`: `PaymentBrowser`, `AccountBook`, `Page` |
-| Time | `db/DatabaseClock`, `settlement/SettlementCycles` |
-| Pages | `static/console`: new `payments` and `accounts`, and every page on a phone |
-| Quality | `.github/lint`, the Maven profile `analysis`, the CI job "Code analysis", new entries in `scripts/check-safeguards.py` |
+| Migration | V36, notes of customers. It runs by itself at the next start. The next free number is V37 |
+| Accounts | `api/MyAccountController`, `console/CustomerStatement`, `static/account` |
+| Console | `console/OverviewConsole`, `api/OverviewController`, `static/console/overview` and `banks` |
+| Simulated bank | `recoverAfterMillis`, and `/about` with its profile |
+| Operation | `scripts/login.sh`, `monitoring/prometheus.yml`, `jobs/JobScheduler` |
+| Tests | `FullJourneyBrowserTest`, `AccessibilityBrowserTest`, `UserStoriesTest`, `scripts/check-safeguards.py --list` |
 
-Decisions: [ADR-0020](../adr/0020-the-database-keeps-the-cached-balances.md) to [ADR-0025](../adr/0025-guests-may-use-money-of-their-own.md).
+Decisions: [ADR-0032](../adr/0032-customers-look-around.md).
 
 ## Next steps
 
-1. Merge the pull request once its checks pass. Render deploys `main` and migrates the database on Neon.
-2. In Render, check that the Blueprint was synced. Otherwise guests stay locked out, because `SETTLE_GUEST_ENABLED` is new.
-3. Open the live site, look around as a guest, and run one failure in the lab. After a restart of the free bank, its first statement can be missing. That is [expected](../deployment.md#what-the-free-tier-means-for-settle).
-4. Protect `main` and set the website ([steps](../operations/repository-settings.md)).
-5. Then choose from [What is left](IMPLEMENTATION_STATUS.md#what-is-left).
+1. In Render, take the new settings and deploy the latest commit ([R-01](REMAINING_WORK.md#r-01-bring-the-live-site-up-to-date)). Then open the site, look around as a guest, and run one failure in the lab. After a restart of the free bank, its first statement can be missing. That is [expected](../deployment.md#what-the-free-tier-means-for-settle).
+2. Protect `main` and set the website ([R-02](REMAINING_WORK.md#r-02-protect-main)).
+3. Then choose from [Remaining work](REMAINING_WORK.md).
 
-To undo the deployment, redeploy the earlier commit in Render **and** restore a backup of the database from before. The older version cannot post to the ledger on a database with V31 or later, because balances are no longer its to write.
+To undo the deployment, redeploy the earlier commit in Render. V36 only adds a table and one permission, so the version of 1 January should run on it, which nobody has tried. A version from before Sprint 14 does not, because balances are no longer its to write. It needs a backup of the database from that time as well.
 
 **First file to read:** `settle-core/src/main/java/dev/settle/core/settlement/Settlement.java`. It holds the newest rule about money, and how Settle deals with an answer that does not come.

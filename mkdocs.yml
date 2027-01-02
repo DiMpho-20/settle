@@ -53,6 +53,8 @@ nav:
       - Milestones: implementation/MILESTONES.md
       - Audit: implementation/AUDIT.md
       - Audit Remediation: implementation/AUDIT_REMEDIATION.md
+      - Final Audit: implementation/FINAL_AUDIT.md
+      - Remaining Work: implementation/REMAINING_WORK.md
       - Handover: implementation/HANDOVER.md
   - Reference:
       - Project Overview: project/overview.md

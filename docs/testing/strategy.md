@@ -26,7 +26,7 @@ Testing is the centre of Settle. The goal is not coverage for its own sake but *
 | Reconciliation | Statements with missing, extra, duplicated and mismatched lines | Generated statements | Every push |
 | Regression | A test for every bug found, next to the tests of the same feature | JUnit | Every push |
 | Code analysis | Format, and likely mistakes in Java and in the pages' JavaScript | Checkstyle, SpotBugs, ESLint (`./mvnw verify -Panalysis -DskipTests`) | Every push |
-| Browser | The console as a person uses it: login, guest, payments, accounts, failure lab, repairs, settlement, phone width | Playwright with an installed Chrome (`-Pbrowser`) | Every push |
+| Browser | The console as a person uses it: login, guest, payments, accounts, failure lab, repairs, settlement, phone width, one whole journey, and accessibility | Playwright with an installed Chrome (`-Pbrowser`) | Every push |
 | Safeguards | Each listed protection is taken out of a copy of the code, and a test has to fail | `scripts/check-safeguards.py` | Nightly |
 | Compose stack | The images build, the stack starts, `scripts/demo.sh` gets the expected results, the invariant checker finds nothing, and a backup is restored and used, and two instances survive the kill of one | Docker Compose | Every push |
 | Dependencies | Published vulnerabilities in libraries and images | OSV-Scanner ([scope and results](dependency-security.md)) | Weekly, and when a dependency changes |

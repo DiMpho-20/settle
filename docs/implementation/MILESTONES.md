@@ -135,4 +135,17 @@ What the [audit of 1 January 2027](AUDIT_REMEDIATION.md) found, and the function
 | 7. Quality and documents | A-13, A-20, A-21, A-22 | Checks run in CI, and the documents match the code |
 | 8. Verification | Everything | The whole suite, browser tests, chaos runs, safeguards and measurements pass |
 
-All milestones are complete. What could not be done from the repository is in [Implementation status](IMPLEMENTATION_STATUS.md#what-is-left), and where to go on is in [Handover](HANDOVER.md).
+All of them are complete.
+
+## Sprint 15: completion
+
+What a stranger would still have missed after Sprint 14.
+
+| Milestone | Scope | Accepted when | Pull request |
+|---|---|---|---|
+| 1. Accounts | A customer's payment with everything that happened to it, statement, search, notes, new password, a look around the console | A customer finds every payment again, and never another person's | [77](https://github.com/DiMpho-20/settle/pull/77), [78](https://github.com/DiMpho-20/settle/pull/78) |
+| 2. Console | Overview, page for the banks, taking a bank out of order, what a failure should do and what it did | One page says whether all is well, and leads to what is not | [79](https://github.com/DiMpho-20/settle/pull/79) |
+| 3. Operation | Demo scripts and monitoring with the login on, jobs that fail every time, one test for the whole journey | The scripts pass against a stack with the login on, and the journey passes on a desktop and a phone | [80](https://github.com/DiMpho-20/settle/pull/80) |
+| 4. Final audit | [Audit](FINAL_AUDIT.md), [remaining work](REMAINING_WORK.md), these pages | Every finding is fixed, or written down with what it needs | [81](https://github.com/DiMpho-20/settle/pull/81) |
+
+All milestones are complete. What is left is in [Remaining work](REMAINING_WORK.md), and where to go on is in [Handover](HANDOVER.md).

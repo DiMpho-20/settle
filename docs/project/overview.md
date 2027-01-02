@@ -61,7 +61,7 @@ Settle is a simulator that implements these techniques end to end and *proves* t
 - Correlation ids and OpenTelemetry traces that follow a payment through Settle and the bank, also after a crash, and [metrics with a dashboard](../design/observability.md) for what is stuck or needs a person.
 - Load tests with k6 that check the books afterwards.
 
-**Not built:** returning a credited payment, limits on what a bank may owe, and conversion between currencies. See [Known gaps](../testing/known-gaps.md).
+**Not built:** limits on what a bank may owe, and conversion between currencies. See [Remaining work](../implementation/REMAINING_WORK.md).
 
 ## Simplification to be aware of
 

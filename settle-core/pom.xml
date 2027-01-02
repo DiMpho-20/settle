@@ -129,6 +129,12 @@
             <artifactId>playwright</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <!-- Looks for what people with a screen reader, a keyboard or weak eyesight cannot use. -->
+            <groupId>com.deque.html.axe-core</groupId>
+            <artifactId>playwright</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <properties>
