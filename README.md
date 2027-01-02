@@ -49,7 +49,7 @@ All 24 rules are in the [invariants specification](docs/architecture/invariants.
 - **Accounts** with a balance and a statement.
 - **Settlement** of the difference with each bank after a daily cut-off, and comparison with the banks' statements.
 - **Repairs by a person** where a machine must not decide, each with a name and a reason.
-- **A failure lab** that breaks a bank in seven ways while you watch.
+- **A failure lab** that breaks a bank in eight ways while you watch.
 - **Customers** who sign up and use their own account, and guests who try the console with demo accounts.
 
 ![The list of payments, and one payment with everything that happened to it](docs/design/images/console-payments.png)
@@ -108,7 +108,7 @@ The exact list is in [Access, guests and limits](docs/operations/access.md).
 
 ### Make a bank fail
 
-The [failure lab](http://localhost:8080/console/lab.html) breaks a bank in seven ways and compares both sides' books. From the command line, `./scripts/demo-failures.sh` loses an answer, loses an instruction and crashes the bank. Any fault can also be set directly ([all of them](docs/design/failure-handling.md#making-the-bank-misbehave)):
+The [failure lab](http://localhost:8080/console/lab.html) breaks a bank in eight ways and compares both sides' books. From the command line, `./scripts/demo-failures.sh` loses an answer, loses an instruction and crashes the bank. Any fault can also be set directly ([all of them](docs/design/failure-handling.md#making-the-bank-misbehave)):
 
 ```bash
 curl -X PUT http://localhost:8090/admin/behaviour -H 'Content-Type: application/json' -d '{"instructionFault": "LOSE"}'

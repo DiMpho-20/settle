@@ -440,4 +440,5 @@ selected = paymentInAddress() ?? null;
 if (selected) showDetail();
 if (Number(address.get('from-account'))) openForm(Number(address.get('from-account')));
 if (isGuest) $('text-filter').placeholder = 'In your own payments';
+if (location.hash === '#new') openForm(); // from the overview
 loop();

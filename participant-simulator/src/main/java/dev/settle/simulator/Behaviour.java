@@ -19,6 +19,7 @@ import java.time.Duration;
  * @param contradictReport follow the final report with one claiming the opposite outcome
  * @param enquiriesUnavailable answer status enquiries with 503
  * @param statementFault what is wrong with the statements the bank sends; its books stay right
+ * @param recoverAfterMillis after this time the bank behaves as it usually does; null for never
  */
 public record Behaviour(
         InstructionFault instructionFault,
@@ -29,7 +30,8 @@ public record Behaviour(
         Boolean reorderReports,
         Boolean contradictReport,
         Boolean enquiriesUnavailable,
-        StatementFault statementFault) {
+        StatementFault statementFault,
+        Long recoverAfterMillis) {
 
     public enum InstructionFault {
         NONE,
@@ -66,7 +68,7 @@ public record Behaviour(
         UNAVAILABLE
     }
 
-    public static final Behaviour WELL_BEHAVED = new Behaviour(null, null, null, null, null, null, null, null, null);
+    public static final Behaviour WELL_BEHAVED = new Behaviour(null, null, null, null, null, null, null, null, null, null);
 
     public Behaviour {
         instructionFault = instructionFault == null ? InstructionFault.NONE : instructionFault;
@@ -77,7 +79,7 @@ public record Behaviour(
         contradictReport = contradictReport != null && contradictReport;
         enquiriesUnavailable = enquiriesUnavailable != null && enquiriesUnavailable;
         statementFault = statementFault == null ? StatementFault.NONE : statementFault;
-        if (holdMillis < 0 || processingMillis < 0 || reportCopies < 0) {
+        if (holdMillis < 0 || processingMillis < 0 || reportCopies < 0 || (recoverAfterMillis != null && recoverAfterMillis < 0)) {
             throw new IllegalArgumentException("durations and counts cannot be negative");
         }
     }

@@ -139,12 +139,16 @@ class SimulatorController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    /** @param keepsBooks whether the books survive a restart */
-    record About(String bankCode, boolean keepsBooks, Instant booksSince) {}
+    /**
+     * @param keepsBooks whether the books survive a restart
+     * @param profile what the bank is usually like
+     * @param asUsual false while it has been asked to fail
+     */
+    record About(String bankCode, boolean keepsBooks, Instant booksSince, BankProfile profile, boolean asUsual) {}
 
     @GetMapping("/about")
     About about() {
-        return new About(bank.bankCode(), bank.keepsBooks(), bank.booksSince());
+        return new About(bank.bankCode(), bank.keepsBooks(), bank.booksSince(), settings.profile(), settings.asUsual());
     }
 
     /** How often the bank credited this payment from Settle, which should be once or never. */

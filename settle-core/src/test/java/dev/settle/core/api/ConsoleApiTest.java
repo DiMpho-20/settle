@@ -255,10 +255,60 @@ class ConsoleApiTest {
         assertThat(home.getStatusCode().value()).isEqualTo(200);
         assertThat(home.getHeaders().getContentType()).isEqualTo(MediaType.TEXT_HTML);
         assertThat(home.getBody()).contains("<title>Settle: ", "href=\"/console/desk.html\"");
-        for (String file : List.of("desk.html", "settlement.html", "lab.html", "console.css", "common.js", "desk.js", "settlement.js", "lab.js", "schibsted-grotesk.woff2")) {
+        for (String file : List.of("overview.html", "overview.js", "banks.html", "banks.js", "desk.html", "settlement.html", "lab.html", "console.css", "common.js", "desk.js", "settlement.js", "lab.js", "schibsted-grotesk.woff2")) {
             assertThat(http.get().uri("/console/" + file).retrieve().toBodilessEntity().getStatusCode().value())
                     .as(file).isEqualTo(200);
         }
+    }
+
+    @Test
+    void theOverviewCountsTheLastDayAndWhatWaits() {
+        Map<String, Object> before = get("/ops/overview");
+        String payment = unknownPayment();
+        Map<String, Object> after = get("/ops/overview");
+
+        assertThat(number(after, "payments", "UNKNOWN") - number(before, "payments", "UNKNOWN")).isEqualTo(1);
+        assertThat(number(((Map<?, ?>) after.get("waiting")), "inFlight", "UNKNOWN")).isPositive();
+        assertThat(list(after.get("inTransit"))).singleElement().satisfies(sum -> assertThat(sum).containsEntry("currency", "ZAR"));
+        assertThat(after.toString()).as("numbers only").doesNotContain("Bob", payment);
+
+        clock.advance(Duration.ofHours(25));
+        assertThat(number(get("/ops/overview"), "payments", "UNKNOWN")).as("made longer ago").isZero();
+    }
+
+    @Test
+    void theBanksAreShownWithWhetherTheyAnswerAndWhatWasSaid() {
+        try (var bank = new SimulatedBankProcess("SHOWN", List.of("L-1"), null, "http://localhost:" + port).start()) {
+            participants.upsert("SHOWN", "Bank that answers", bank.url());
+            String payment = pay("SHOWN", "L-1");
+            Await.until(() -> List.of("CLEARED", "SETTLED").contains(settle.paymentState(payment)));
+            unknownPayment();
+
+            Map<String, Object> shown = bank("SHOWN");
+            Map<?, ?> health = (Map<?, ?>) shown.get("health");
+            assertThat(health.get("reachable")).isEqualTo(true);
+            assertThat((Map<String, Object>) health.get("about")).containsEntry("profile", "RELIABLE").containsEntry("asUsual", true).containsEntry("keepsBooks", false);
+            assertThat(((Map<?, ?>) ((Map<?, ?>) shown.get("activity")).get("outgoing")).values().toString()).as("one payment").isEqualTo("[1]");
+            assertThat((Map<?, ?>) bank("DESKTEST").get("health")).extracting("reachable").isEqualTo(false);
+
+            List<Map<String, Object>> messages = listFrom("/ops/banks/SHOWN/messages");
+            assertThat(messages).extracting(m -> m.get("kind") + " " + m.get("what")).contains("INSTRUCTION DELIVERED", "REPORT ACSC");
+            assertThat(messages).allSatisfy(m -> assertThat(m).containsEntry("paymentId", payment));
+            assertThat(http.get().uri("/ops/banks/NOBANK/messages").retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(404);
+        }
+    }
+
+    private Map<String, Object> bank(String code) {
+        return listFrom("/ops/banks").stream().filter(bank -> code.equals(bank.get("code"))).findFirst().orElseThrow();
+    }
+
+    private List<Map<String, Object>> listFrom(String uri) {
+        return http.get().uri(uri).retrieve().body(new org.springframework.core.ParameterizedTypeReference<>() {});
+    }
+
+    private static long number(Map<?, ?> answer, String part, String name) {
+        Object number = ((Map<?, ?>) answer.get(part)).get(name);
+        return number == null ? 0 : ((Number) number).longValue();
     }
 
     private String unknownPayment() {

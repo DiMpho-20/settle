@@ -78,12 +78,14 @@ Instructions Settle gave up on, and the actions operators can take, are in [outb
 | `instructionFault: "STALL_ANSWER"` | Processed; the status and half of the acknowledgement arrive, and the rest only after `holdMillis` |
 | `instructionFault: "ARRIVE_LATE"` | Reaches the bank only after `holdMillis` |
 | `instructionFault: "CRASH_BEFORE_PROCESSING"`, `"CRASH_AFTER_PROCESSING"` | The process halts at that point |
+| `instructionFault: "UNAVAILABLE"` | The bank answers instructions with `503` and takes none |
 | `processingMillis` | Takes this long to decide; reports `PDNG` meanwhile |
 | `rejectReason` | Rejects everything with this reason |
 | `reportCopies` | Sends each final report this many times; `0` sends none |
 | `reorderReports` | The `PDNG` report arrives after the final one |
 | `contradictReport` | A second report claims the opposite outcome |
 | `enquiriesUnavailable` | Enquiries get `503` |
+| `recoverAfterMillis` | After this time the bank behaves as it usually does, by itself |
 | `statementFault` | Statements are wrong or unavailable ([settlement](settlement.md#trying-it)) |
 
 `PUT /admin/behaviour/references/{reference}` takes the same settings for payments with that reference only, for 15 minutes. The failure lab uses it.

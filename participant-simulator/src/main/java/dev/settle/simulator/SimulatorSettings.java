@@ -28,13 +28,15 @@ public class SimulatorSettings {
         }
     });
 
-    private volatile Behaviour behaviour;
+    private record Current(Behaviour behaviour, Instant until) {}
+
+    private volatile Current current;
 
     public SimulatorSettings(SimulatorProperties properties) {
         this.settleUrl = properties.settleUrl();
         this.reportDelay = properties.reportDelay();
         this.profile = properties.profile();
-        this.behaviour = profile.behaviour();
+        behave(profile.behaviour());
     }
 
     public String settleUrl() {
@@ -50,7 +52,13 @@ public class SimulatorSettings {
     }
 
     public Behaviour behaviour() {
-        return behaviour;
+        Current now = current;
+        return now.until() == null || now.until().isAfter(Instant.now()) ? now.behaviour() : profile.behaviour();
+    }
+
+    /** Whether nobody has asked it to behave in another way, or that time is over. */
+    boolean asUsual() {
+        return behaviour().equals(profile.behaviour());
     }
 
     /**
@@ -60,15 +68,16 @@ public class SimulatorSettings {
     Behaviour behaviourFor(CreditTransferInstruction instruction) {
         String reference = instruction.remittanceInformation();
         Single single = reference == null ? null : singles.get(reference);
-        return single == null || single.until().isBefore(Instant.now()) ? behaviour : single.behaviour();
+        return single == null || single.until().isBefore(Instant.now()) ? behaviour() : single.behaviour();
     }
 
     void behave(String reference, Behaviour behaviour) {
-        singles.put(reference, new Single(behaviour, Instant.now().plus(SINGLE_LASTS)));
+        Duration lasts = behaviour.recoverAfterMillis() == null ? SINGLE_LASTS : Duration.ofMillis(behaviour.recoverAfterMillis());
+        singles.put(reference, new Single(behaviour, Instant.now().plus(lasts)));
     }
 
     public void behave(Behaviour behaviour) {
-        this.behaviour = behaviour;
+        this.current = new Current(behaviour, behaviour.recoverAfterMillis() == null ? null : Instant.now().plusMillis(behaviour.recoverAfterMillis()));
     }
 
     public void update(String settleUrl, Long reportDelayMillis) {

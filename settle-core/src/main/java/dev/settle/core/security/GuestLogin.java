@@ -4,6 +4,7 @@ import dev.settle.core.customers.SignUpSettings;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.net.URI;
 import java.time.Clock;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +14,8 @@ import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.savedrequest.SavedRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -52,6 +55,7 @@ class GuestLogin {
 
     /**
      * Starts a guest session, always a new one, so that nobody can hand a visitor a session they know.
+     * The answer names the page they asked for before, or else the overview.
      * 404 if guests are not let in, 429 while there are too many of them.
      */
     @PostMapping("/login/guest")
@@ -62,6 +66,7 @@ class GuestLogin {
         if (guests() >= settings.maxSessions()) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "60").build();
         }
+        SavedRequest wanted = new HttpSessionRequestCache().getRequest(request, response); // kept in the session that ends here
         HttpSession before = request.getSession(false);
         if (before != null) {
             before.invalidate();
@@ -72,7 +77,8 @@ class GuestLogin {
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(Guests.NAME, null,
                 AuthorityUtils.createAuthorityList("ROLE_" + Guests.ROLE)));
         new HttpSessionSecurityContextRepository().saveContext(context, request, response);
-        return ResponseEntity.noContent().build();
+        String page = wanted == null ? "" : URI.create(wanted.getRedirectUrl()).getPath();
+        return ResponseEntity.noContent().header("Location", page.startsWith("/console/") ? page : WebSecurity.OVERVIEW).build();
     }
 
     private boolean offered() {

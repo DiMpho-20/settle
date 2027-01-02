@@ -80,6 +80,7 @@ class FailureLabTest {
         expected.put("DELIVER_LATE", 0L);
         expected.put("LOSE_ANSWER", 1L);
         expected.put("STALL_ANSWER", 1L);
+        expected.put("BANK_DOWN", 1L);
         expected.put("ANSWER_TWICE", 1L);
         expected.put("CONTRADICT", 1L);
         for (String bank : List.of("SIMA", "SIMM")) {

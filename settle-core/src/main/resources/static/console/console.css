@@ -247,6 +247,24 @@ td:last-child { padding-right: 0; text-align: right; font-weight: 600; }
 .detail .holder { margin: 2px 0 0; font-size: 24px; overflow-wrap: anywhere; }
 .links-row { display: flex; gap: 20px; }
 
+/* Overview and banks */
+a.wide, a.quiet { display: inline-flex; align-items: center; margin-top: 16px; text-decoration: none; }
+.start { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 12px; margin-top: 24px; }
+.tiles li { padding: 16px 18px; border-radius: 12px; background: var(--pale); }
+.tiles span { display: block; }
+.tiles strong { display: block; margin: 2px 0 4px; font-size: 28px; line-height: 1.15; font-weight: 800; overflow-wrap: anywhere; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 0 32px; }
+.line { display: block; font-size: 15px; overflow-wrap: anywhere; }
+.banks a:not(.follow) { color: var(--teal); font-weight: 600; }
+.fact { display: flex; justify-content: space-between; gap: 16px; }
+.fact strong { text-align: right; }
+.steps a { display: inline-block; color: var(--teal); font-weight: 600; }
+#ledger h2 { margin: 26px 0 4px; font-size: 20px; font-weight: 700; }
+#ledger .scroll { margin-top: 12px; }
+.expected:not(:empty) { margin-top: 6px; font-weight: 600; }
+.action p a, .faults p a { color: var(--teal); font-weight: 600; }
+
 /* Until the first answer is there, the page shows where things will be. Laid out but invisible, so that nothing moves. */
 .loading .work > :not(h1, .notice), .loading .faults > :not(h1), .loading .run, .loading .result { visibility: hidden; }
 .loading .run .notice { visibility: visible; }

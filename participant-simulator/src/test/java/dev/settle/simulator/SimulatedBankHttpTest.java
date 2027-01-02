@@ -280,6 +280,24 @@ class SimulatedBankHttpTest {
         assertThat(statementStatus(since, Instant.now())).isEqualTo(200);
     }
 
+    /** What a bank does that is out of order for a while, without anybody having to put it back. */
+    @Test
+    void aBankThatWasToldToFailForAWhileRecoversByItself() throws Exception {
+        assertThat(http.get().uri("/about").retrieve().body(Map.class)).as("usually").extracting("profile", "asUsual").containsExactly("RELIABLE", true);
+        behave(Map.of("instructionFault", "UNAVAILABLE", "recoverAfterMillis", 400));
+        var instruction = instruction("B-100", "1.00");
+
+        assertThat(send(instruction)).isEqualTo(503);
+        assertThat(http.get().uri("/about").retrieve().body(Map.class)).extracting("asUsual").isEqualTo(false);
+        Instant longest = Instant.now().plusSeconds(5);
+        while (send(instruction) != 202) {
+            assertThat(Instant.now()).as("it should be back by now").isBefore(longest);
+            Thread.sleep(50);
+        }
+        assertThat(http.get().uri("/about").retrieve().body(Map.class)).extracting("asUsual").isEqualTo(true);
+        assertThat(credits(instruction)).isEqualTo(1);
+    }
+
     private int credits(CreditTransferInstruction instruction) {
         Map<?, ?> body = http.get().uri("/credits/{id}", instruction.endToEndId()).retrieve().body(Map.class);
         return ((Number) body.get("credits")).intValue();

@@ -47,7 +47,7 @@ class WebSecurity {
     static final String ROLE = "OPERATOR";
     static final String CUSTOMER = "CUSTOMER";
 
-    private static final String DESK = "/console/desk.html";
+    static final String OVERVIEW = "/console/overview.html";
     private static final String ACCOUNT = "/account/index.html";
 
     /** The homepage and the sign-up page. Each file is named, so that one added later is not public by accident. */
@@ -55,7 +55,8 @@ class WebSecurity {
             "/home/sign-up.html", "/home/sign-up.js", "/home/card.css", "/home/call.js", "/home/api.css"};
 
     /** What the console's pages load. {@link Guests} says what is left out of the answers. */
-    static final String[] GUEST_MAY_READ = {"/console/*", "/session", "/ops/desk", "/ops/payments/*/history",
+    static final String[] GUEST_MAY_READ = {"/console/*", "/session", "/ops/overview", "/ops/banks", "/ops/banks/*/messages",
+            "/ops/desk", "/ops/payments/*/history",
             "/ops/incoming-payments", "/ops/incoming-payments/*", "/ops/ledger-entries/*", "/ops/settlement-cycles", "/ops/settlement-cycles/*",
             "/ops/reconciliation-exceptions", "/ops/refused-statements", "/sim/banks", "/sim/lab", "/sim/lab/runs/*/books",
             "/payments", "/accounts", "/accounts/*", "/accounts/*/statement"};
@@ -123,7 +124,7 @@ class WebSecurity {
     /** An operator goes on to the page they asked for. A customer starts at their own account. */
     private static AuthenticationSuccessHandler everyoneToTheirOwnPages() {
         var toThePageAskedFor = new SavedRequestAwareAuthenticationSuccessHandler();
-        toThePageAskedFor.setDefaultTargetUrl(DESK);
+        toThePageAskedFor.setDefaultTargetUrl(OVERVIEW);
         return (request, response, login) -> {
             if (has(login, CUSTOMER)) {
                 response.sendRedirect(ACCOUNT);
@@ -142,7 +143,7 @@ class WebSecurity {
         if (page && has(login, CUSTOMER)) {
             response.sendRedirect(ACCOUNT);
         } else if (page && has(login, ROLE) && path.equals(ACCOUNT)) {
-            response.sendRedirect(DESK);
+            response.sendRedirect(OVERVIEW);
         } else {
             new AccessDeniedHandlerImpl().handle(request, response, refused);
         }

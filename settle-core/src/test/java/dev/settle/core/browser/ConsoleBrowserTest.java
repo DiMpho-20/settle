@@ -415,7 +415,7 @@ class ConsoleBrowserTest {
         context.close();
         open(new Browser.NewContextOptions().setViewportSize(390, 800));
         String payment = (String) client.payOffUs(client.openAccount("250.00"), "SIMA", "B-200", "Bob", "1250.00").get("id");
-        for (String name : List.of("desk", "payments", "accounts", "incoming", "settlement", "lab")) {
+        for (String name : List.of("overview", "desk", "payments", "accounts", "incoming", "settlement", "banks", "lab")) {
             page.navigate(url + "/console/" + name + ".html");
             assertThat(page.locator(".app.loading")).hasCount(0);
             assertThat(page.locator("h1").first()).isInViewport();
@@ -455,7 +455,7 @@ class ConsoleBrowserTest {
                 + ".observe({ type: 'layout-shift', buffered: true });");
         for (int width : List.of(390, 1440)) {
             page.setViewportSize(width, 900);
-            for (String name : List.of("desk", "payments", "accounts", "incoming", "settlement", "lab")) {
+            for (String name : List.of("overview", "desk", "payments", "accounts", "incoming", "settlement", "banks", "lab")) {
                 page.navigate(url + "/console/" + name + ".html");
                 assertThat(page.locator(".app.loading")).hasCount(0);
                 page.waitForTimeout(300);
@@ -467,7 +467,7 @@ class ConsoleBrowserTest {
     /** A-19. The page used to say that it was loading for as long as Settle did not answer. */
     @Test
     void aPageThatCannotReadAnythingSaysSoAndTriesAgain() {
-        for (String name : List.of("desk", "payments", "accounts", "incoming", "settlement")) {
+        for (String name : List.of("overview", "desk", "payments", "accounts", "incoming", "settlement", "banks")) {
             page.route(Pattern.compile("/(ops|payments|accounts)(/|\\?|$)"), Route::abort);
             page.navigate(url + "/console/" + name + ".html");
             assertThat(page.locator("#heading")).containsText("cannot be shown");
@@ -636,7 +636,7 @@ class ConsoleBrowserTest {
         signIn("a wrong guess");
         assertThat(page.locator("#notice")).hasText("That name and password did not match.");
         signIn("correct horse battery");
-        assertThat(page).hasURL(Pattern.compile("/console/(desk|settlement)\\.html"));
+        assertThat(page).hasURL(Pattern.compile("/console/settlement\\.html"));
         assertThat(page.locator(".session")).containsText("Signed in as thandi");
         assertThat(page.locator("#operator")).hasValue("thandi");
         assertThat(page.locator("#operator")).hasAttribute("readonly", "");
@@ -663,8 +663,16 @@ class ConsoleBrowserTest {
         page.navigate(urlWithLogin + "/console/login.html");
         button("Look around as a guest").click();
 
-        assertThat(page).hasURL(Pattern.compile("/console/desk\\.html"));
+        assertThat(page).hasURL(Pattern.compile("/console/overview\\.html"));
         assertThat(page.locator(".session")).containsText("Looking around as a guest");
+        assertThat(page.locator("#attention")).containsText("1 instruction given up on");
+        assertThat(page.locator("#payments")).containsText("A customer to a customer of SILENT");
+        assertThat(page.locator("#accounts")).containsText("You have not opened an account in this visit.");
+        page.locator("a[href='banks.html']").first().click();
+        assertThat(page.locator("#banks")).containsText("Unreachable bank (SILENT)");
+        assertThat(page.locator("#control")).isHidden();
+        assertThat(page.locator("#central")).isHidden();
+        page.locator("a[href='desk.html']").click();
         assertThat(page.locator("#parties")).hasText("A customer to a customer of SILENT");
         assertThat(page.locator("#info-title")).hasText("Waits for an operator");
         assertThat(page.locator("#action")).isHidden();
@@ -688,7 +696,7 @@ class ConsoleBrowserTest {
         assertThat(page.locator("#list button")).hasCount(2);
         assertThat(page.locator("#list")).containsText("R925.00");
 
-        page.locator("a[href='lab.html']").click();
+        page.locator("#menu-links a[href='lab.html']").click();
         page.locator("#bank").selectOption("SIMT");
         assertThat(button("Crash the bank")).containsText("Only an operator can stop a bank");
         assertThat(button("Crash the bank")).isDisabled();
@@ -700,8 +708,65 @@ class ConsoleBrowserTest {
         button("Sign in").click();
         signIn("correct horse battery");
         assertThat(page.locator(".session")).containsText("Signed in as thandi");
+        page.locator("a[href='desk.html']").first().click();
         assertThat(page.locator("#parties")).containsText("SILENT X-77");
         assertThat(page.locator("#action-title")).hasText("Send it again?");
+    }
+
+    @Test
+    void theOverviewSaysWhatHappenedAndLeadsToIt() {
+        client.payOffUs(client.openAccount("250.00"), "SIMA", "B-200", "Bob", "40.25");
+        page.navigate(url + "/console/overview.html");
+
+        assertThat(page.locator("#tiles li")).hasCount(4);
+        assertThat(page.locator("#banks")).containsText("Simulated bank (SIMA)");
+        assertThat(page.locator("#banks li").filter(new Locator.FilterOptions().setHasText("SILENT"))).containsText("Does not answer. Payments to it wait.");
+        Locator row = page.locator("#payments tr").filter(new Locator.FilterOptions().setHasText("R40.25")).first();
+        assertThat(row.locator(".pill")).hasText(Pattern.compile("Cleared|Settled"));
+        row.locator("button").click();
+        assertThat(page).hasURL(Pattern.compile("/console/payments\\.html#payment-"));
+        assertThat(page.locator("#amount")).hasText("R40.25");
+
+        page.navigate(url + "/console/overview.html");
+        page.getByText("Make a payment").click();
+        assertThat(page.locator("#make")).isVisible();
+    }
+
+    /** From outside, this is what a bank does that stops for an hour. */
+    @Test
+    void anOperatorTakesABankDownAndPutsItBack() {
+        page.navigate(url + "/console/banks.html#SIMB");
+        assertThat(page.locator("#state")).hasText("Answers");
+        page.locator("#scenario").selectOption("BANK_DOWN");
+        page.locator("#set").click();
+        assertThat(page.locator("#state")).hasText("Told to fail");
+
+        long payer = client.openAccount("250.00");
+        String payment = (String) client.payOffUs(payer, "SIMB", "B-200", "Bob", "60.00").get("id");
+        assertThat(page.locator("#messages")).containsText("It answered with an error");
+        assertThat(client.paymentState(payment)).isIn("ACCEPTED", "UNKNOWN");
+        assertThat(client.balance(payer)).as("nobody is refunded on a guess").isEqualTo("190.00");
+
+        page.locator("#scenario").selectOption("NORMAL");
+        page.locator("#set").click();
+        assertThat(page.locator("#state")).hasText("Answers");
+        Await.until(Duration.ofSeconds(20), () -> List.of("CLEARED", "SETTLED", "REVERSED").contains(client.paymentState(payment)));
+        page.locator("#messages a[href$='" + payment + "']").first().click();
+        assertThat(page.locator("#amount")).hasText("R60.00");
+    }
+
+    @Test
+    void theLabShowsWhatWasExpectedAndWhatHappenedToTheLedger() {
+        page.navigate(url + "/console/lab.html");
+        button("Put it out of order").click();
+
+        assertThat(page.locator("#expected")).hasText("Expected: the payment ends cleared, and the bank has paid it once.");
+        assertThat(page.locator("#verdict")).hasText("Paid once", new LocatorAssertions.HasTextOptions().setTimeout(30_000));
+        assertThat(page.locator("#as-expected")).hasText("As expected.");
+        assertThat(page.locator("#chart .lost").first()).isVisible();
+        assertThat(page.locator("#entries")).containsText("Accepted entry");
+        assertThat(page.locator("#entries")).containsText("Cleared entry");
+        assertThat(page.locator("#checks")).containsText("No payment applied twice");
     }
 
     /** F-24. No bank has heard of the payment, so it can go back to the payer at once. */
