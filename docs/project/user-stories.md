@@ -248,8 +248,8 @@ The stories were written after the features, to describe them. Work was planned 
 
 | # | Given | When | Then | Status |
 |---|---|---|---|---|
-| 1 | Guests are let in | I choose to look around | I see the desk and settlement, without names | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/ConsoleBrowserTest.java 'ConsoleBrowserTest.aGuestLooksAroundWithoutNamesAndCannotChangeAnything') |
-| 2 | I am a guest | I send any other request | It is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/security/GuestAccessTest.java 'GuestAccessTest.aGuestReadsWhatTheConsoleShowsAndNothingElse') |
+| 1 | Guests are let in | I choose to look around | I see the desk and settlement, without names | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/ConsoleBrowserTest.java 'ConsoleBrowserTest.aGuestLooksAroundWithoutNamesAndPaysOnlyFromTheirOwnAccounts') |
+| 2 | I am a guest | I send a request that guests are not offered | It is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/security/GuestAccessTest.java 'GuestAccessTest.aGuestUsesWhatTheConsoleOffersAndNothingElse') |
 | 3 | Nobody allowed guests | I ask to be one | There is no such page | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/security/GuestsNotLetInTest.java 'GuestsNotLetInTest.notUnlessBothAreTurnedOn') |
 
 ## Sprint 13: Several Banks and Incoming Payments
@@ -307,6 +307,35 @@ The stories were written after the features, to describe them. Work was planned 
 |---|---|---|---|---|
 | 1 | I have no account | I sign up and log in | I have R1,000 and can pay a friend | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/CustomerBrowserTest.java 'CustomerBrowserTest.somebodyNewSignsUpAndPaysAFriend') |
 | 2 | I press the button twice | Both arrive | I have one account and R1,000 once | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/customers/CustomerAccountsTest.java 'CustomerAccountsTest.theFormSentTwentyTimesAtOnceMakesOneCustomerAndOneCredit') |
-| 3 | I am a customer | I try anything but my own account | It is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/customers/CustomerAccountsTest.java 'CustomerAccountsTest.aCustomerIsRefusedEverywhereButAtTheirOwnAccount') |
+| 3 | I am a customer | I try what belongs to the operator | It is refused | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/customers/CustomerAccountsTest.java 'CustomerAccountsTest.aCustomerHasTheirOwnAccountAndWhatEveryGuestHasAndNothingElse') |
 | 4 | My connection drops while I pay | I press Send again | It is paid once | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/CustomerBrowserTest.java 'CustomerBrowserTest.aPaymentWithoutAnAnswerIsMadeOnceWhenItIsSentAgain') |
 | 5 | I want to leave | I delete my account | My name, email and password are gone, and the ledger still balances | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/customers/CustomerAccountsTest.java 'CustomerAccountsTest.whoDeletesTheirAccountIsForgottenAndTheLedgerStillBalances') |
+| 6 | I have made payments | I open one, or my statement | I see what happened to it, and the balance after each movement | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/CustomerBrowserTest.java 'CustomerBrowserTest.everythingAboutAPaymentCanBeFoundAgain') |
+| 7 | Another customer has made a payment | I ask for it by its id, or send their key | I get neither their payment nor their answer | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/customers/CustomerAccountsTest.java 'CustomerAccountsTest.oneCustomerPaysAnotherAndNeitherSeesMoreThanTheirOwn') |
+
+---
+
+## Sprint 15: The Whole System at Once
+
+### US22 – See at a Glance Whether All Is Well
+
+**User Story:** As an operator, I want one page that says what happened today and what waits for me, so that I know where to look first.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | Payments were made, and one needs a person | I log in | I see both, with a link to what waits | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/ConsoleBrowserTest.java 'ConsoleBrowserTest.theOverviewSaysWhatHappenedAndLeadsToIt') |
+| 2 | A bank is working | I take it out of order and put it back | The page shows each change, and a payment made meanwhile is finished | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/ConsoleBrowserTest.java 'ConsoleBrowserTest.anOperatorTakesABankDownAndPutsItBack') |
+| 3 | A background job fails every time it runs | Half a minute has passed | The health check names the job | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/jobs/BackgroundJobsTest.java 'BackgroundJobsTest.aJobThatFailsEveryTimeIsReportedUntilARunSucceeds') |
+
+### US23 – Try Everything in One Visit
+
+**User Story:** As a visitor, I want to go from the homepage to a finished payment and a failure that Settle survives, so that I understand what it does.
+
+**Acceptance Tests**
+
+| # | Given | When | Then | Status |
+|---|---|---|---|---|
+| 1 | I have a computer or a phone | I sign up, pay, make mistakes, run failures and log out | Every step works, and the books are right afterwards | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/FullJourneyBrowserTest.java 'FullJourneyBrowserTest.fromTheHomepageToLoggingOut') |
+| 2 | I use a screen reader, or my eyesight is weak | I open any page | It keeps the accessibility rules that a program can check | [Pass](https://github.com/DiMpho-20/settle/blob/main/settle-core/src/test/java/dev/settle/core/browser/AccessibilityBrowserTest.java 'AccessibilityBrowserTest.everyPageKeepsTheRules') |
