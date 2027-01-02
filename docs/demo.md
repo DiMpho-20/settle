@@ -4,6 +4,8 @@ A walkthrough of about five minutes that shows what Settle does and what proves 
 
 ## Before you start
 
+This walkthrough uses a copy on your own computer, because it changes how the banks behave. Steps 1 to 3 also work on the [live app](https://dm20-settle.onrender.com/console/login.html) as a guest.
+
 Settlement normally happens once a day at 17:00. For the demo, a cycle closes every 20 seconds. The first command deletes the books of an earlier run:
 
 ```bash

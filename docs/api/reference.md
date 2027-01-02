@@ -1,10 +1,13 @@
 # API reference
 
-This page documents every endpoint of Settle, and of the simulated bank it talks to. With Settle running, the same endpoints can be tried at <http://localhost:8080/swagger-ui.html>.
+This page documents every endpoint of Settle, and of the simulated bank it talks to. The same endpoints can be tried in the browser with Swagger UI.
 
-**Base URL (local):** `http://localhost:8080`
+| | Base URL | Swagger UI |
+|---|---|---|
+| **Live** | `https://dm20-settle.onrender.com` | [/swagger-ui.html](https://dm20-settle.onrender.com/swagger-ui.html), for the operator |
+| **Your own copy** | `http://localhost:8080` | <http://localhost:8080/swagger-ui.html>, no login |
 
-**Authentication:** off by default, for local use. When Settle is [deployed](../deployment.md#what-protects-the-public-deployment):
+**Authentication:** off by default, for local use. On the live app, and wherever Settle is [deployed](../deployment.md#what-protects-the-public-deployment) like it:
 
 - every endpoint needs the operator login, except the health check and the reports from other banks. Scripts send it with HTTP Basic;
 - a [customer](#customers) reaches `/me` with their own login, and everything else answers `403`;

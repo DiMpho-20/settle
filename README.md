@@ -4,7 +4,18 @@
 
 Messages between banks are delivered *at least* once. Each side recognises a repeated one, so its effect on the books happens once.
 
-**[Open the live demo](https://dm20-settle.onrender.com)** and choose **Log in**, then **Look around as a guest**. No account is needed. It runs on a free server that sleeps when nobody uses it, so the first page can take two to three minutes. [Documentation](https://settle-docs.netlify.app/)
+## Links
+
+| | |
+|---|---|
+| **Live app** | **[dm20-settle.onrender.com](https://dm20-settle.onrender.com)** |
+| **Try it without an account** | [Log in page](https://dm20-settle.onrender.com/console/login.html), then **Look around as a guest** |
+| **Documentation** | **[settle-docs.netlify.app](https://settle-docs.netlify.app/)** |
+| **API** | Base URL `https://dm20-settle.onrender.com`, [every endpoint with examples](https://settle-docs.netlify.app/api/reference/) |
+| **API in the browser** | [Swagger UI](https://dm20-settle.onrender.com/swagger-ui.html), for the operator only. [Locally](#run-it-on-your-own-computer) it needs no login |
+| **Is it up?** | [Health check](https://dm20-settle.onrender.com/actuator/health) |
+
+The app runs on a free server that sleeps when nobody uses it, so the first page can take two to three minutes.
 
 > Settle is a simulator. It does not connect to real banks or handle real money. All banks, customers and payments are synthetic. Its messages are simplified versions of ISO 20022 messages and claim no compliance.
 
@@ -67,9 +78,9 @@ Each simulated bank is a process of its own, because failure between processes i
 
 Java 25, Spring Boot 4, PostgreSQL 18 with explicit SQL, Flyway, Testcontainers, Docker Compose, GitHub Actions. The console is plain HTML, CSS and JavaScript.
 
-## Try it
+## Run it on your own computer
 
-You need Docker.
+The [live app](https://dm20-settle.onrender.com) needs no installation. To run everything yourself, including the simulated banks, you need Docker. The `localhost` addresses below are those of your own copy.
 
 ```bash
 git clone https://github.com/DiMpho-20/settle.git && cd settle
@@ -83,7 +94,7 @@ The first build takes several minutes. Once the log shows `Started SettleApplica
 3. Open [Incoming](http://localhost:8080/console/incoming.html) and choose **Send five copies**. A bank sends one payment five times at once, and the customer is credited once.
 4. Run `./scripts/demo.sh` for the API: a payment, a repeated request, a reused key and an overdraft.
 
-The [demo](docs/demo.md) continues with settlement and reconciliation. The [setup guide](docs/setup.md) covers ports, configuration and problems. Interactive API documentation is at <http://localhost:8080/swagger-ui.html>.
+The [demo](docs/demo.md) continues with settlement and reconciliation. The [setup guide](docs/setup.md) covers ports, configuration and problems. Your copy's interactive API documentation is at <http://localhost:8080/swagger-ui.html>.
 
 ### Who can use what
 
