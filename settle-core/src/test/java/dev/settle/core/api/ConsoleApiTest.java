@@ -255,7 +255,8 @@ class ConsoleApiTest {
         assertThat(home.getStatusCode().value()).isEqualTo(200);
         assertThat(home.getHeaders().getContentType()).isEqualTo(MediaType.TEXT_HTML);
         assertThat(home.getBody()).contains("<title>Settle: ", "href=\"/console/desk.html\"");
-        for (String file : List.of("overview.html", "overview.js", "banks.html", "banks.js", "desk.html", "settlement.html", "lab.html", "console.css", "common.js", "desk.js", "settlement.js", "lab.js", "schibsted-grotesk.woff2")) {
+        for (String file : List.of("overview.html", "overview.js", "banks.html", "banks.js", "desk.html", "settlement.html", "lab.html", "console.css",
+                "common.js", "desk.js", "settlement.js", "lab.js", "schibsted-grotesk.woff2")) {
             assertThat(http.get().uri("/console/" + file).retrieve().toBodilessEntity().getStatusCode().value())
                     .as(file).isEqualTo(200);
         }
