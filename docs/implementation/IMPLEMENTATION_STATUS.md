@@ -114,8 +114,8 @@ Everything that was unfinished or not connected when the repository was assessed
 
 **Results (2 January 2027):** `./mvnw verify` ran 790 tests, all of which passed. The 56 browser tests passed. All 48 safeguards are noticed by a test. The chaos run, the Compose stack with its demos and the scan for known vulnerabilities passed in CI on `e3170ab`. Checkstyle, SpotBugs and ESLint found nothing.
 
-**On the live site:** signing up, logging in and a payment of R50 to the other bank worked on 2 January, on the version of the day before. Guest access and everything of this sprint were not online yet.
+**On the live site:** this sprint is online since the afternoon of 2 January. Signing up, logging in, a payment to the other bank, guest access, every page of the console and a failure in the lab were checked there.
 
 ## What is left
 
-[Remaining work](REMAINING_WORK.md) has every item with its priority, its reason and what it needs. First come two settings that only the owner can change: the deployment on Render, and the protection of `main`.
+[Remaining work](REMAINING_WORK.md) has every item with its priority, its reason and what it needs. First come two settings that only the owner can change: that Render deploys by itself, and the protection of `main`.

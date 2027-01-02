@@ -8,8 +8,8 @@ Where Settle stands on 2 January 2027, for whoever goes on with it.
 |---|---|
 | Branch | `main`. All work is merged, with [PR 81](https://github.com/DiMpho-20/settle/pull/81) as the last of this sprint |
 | Milestones | All of Sprints 11 to 15 are complete ([list](MILESTONES.md)) |
-| Findings | [Final audit](FINAL_AUDIT.md): 8 of 9 fixed, 1 needs the owner's Render account. [Audit of 1 January](AUDIT_REMEDIATION.md): 21 of 24 resolved, 2 decided on purpose, 1 needs the owner's GitHub settings |
-| Online | [dm20-settle.onrender.com](https://dm20-settle.onrender.com) works, with the version `a78da68` of 1 January |
+| Findings | [Final audit](FINAL_AUDIT.md): all 9 fixed. [Audit of 1 January](AUDIT_REMEDIATION.md): 21 of 24 resolved, 2 decided on purpose, 1 needs the owner's GitHub settings |
+| Online | [dm20-settle.onrender.com](https://dm20-settle.onrender.com) runs Sprint 15, checked on 2 January |
 | Known failures | None |
 
 ## Test results
@@ -39,7 +39,7 @@ Decisions: [ADR-0032](../adr/0032-customers-look-around.md).
 
 ## Next steps
 
-1. In Render, take the new settings and deploy the latest commit ([R-01](REMAINING_WORK.md#r-01-bring-the-live-site-up-to-date)). Then open the site, look around as a guest, and run one failure in the lab. After a restart of the free bank, its first statement can be missing. That is [expected](../deployment.md#what-the-free-tier-means-for-settle).
+1. In Render, make sure that both services deploy by themselves ([R-01](REMAINING_WORK.md#r-01-make-sure-that-render-deploys-by-itself)). After a restart of the free bank, its first statement can be missing. That is [expected](../deployment.md#what-the-free-tier-means-for-settle).
 2. Protect `main` and set the website ([R-02](REMAINING_WORK.md#r-02-protect-main)).
 3. Then choose from [Remaining work](REMAINING_WORK.md).
 
