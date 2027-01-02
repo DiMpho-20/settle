@@ -11,6 +11,7 @@ import dev.settle.core.payments.PaymentService;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Currency;
 import java.util.Optional;
 import java.util.UUID;
@@ -92,9 +93,11 @@ public class Customers {
     }
 
     public Optional<Customer> find(UUID id) {
-        return jdbc.sql("SELECT first_name, account_code FROM customer WHERE id = ?").param(id)
-                .query((rs, row) -> new String[] {rs.getString("first_name"), rs.getString("account_code")}).optional()
-                .map(row -> new Customer(id, row[0], ledger.accountByCode(row[1]).orElseThrow()));
+        record Row(String firstName, String email, Instant since, String account) {}
+        return jdbc.sql("SELECT first_name, email, created_at, account_code FROM customer WHERE id = ?").param(id)
+                .query((rs, row) -> new Row(rs.getString("first_name"), rs.getString("email"), rs.getTimestamp("created_at").toInstant(),
+                        rs.getString("account_code"))).optional()
+                .map(row -> new Customer(id, row.firstName(), row.email(), row.since(), ledger.accountByCode(row.account()).orElseThrow()));
     }
 
     public boolean hasPassword(UUID id, String password) {
@@ -103,8 +106,34 @@ public class Customers {
     }
 
     /**
+     * Gives the customer a new password and ends their sessions everywhere else, so that somebody who knew
+     * the old one is out. The caller has checked the old one.
+     *
+     * @param session the one that stays
+     */
+    public void changePassword(Customer customer, String password, String session) {
+        SignUp.checkPassword(password, customer.email());
+        String hash = passwords.encode(password); // slow on purpose, and therefore before the transaction
+        tx.run(status -> {
+            jdbc.sql("UPDATE customer SET password_hash = ? WHERE id = ?").params(hash, customer.id()).update();
+            jdbc.sql("DELETE FROM spring_session WHERE principal_name = ? AND session_id <> ?").params(customer.id().toString(), session).update();
+            return null;
+        });
+        log.info("The customer with account {} has a new password", customer.account().code());
+    }
+
+    /**
+     * Keeps what a customer wrote beside their own payment. In the payment's transaction, so that there is
+     * never one without the other.
+     */
+    public void note(Customer customer, UUID payment, String note) {
+        jdbc.sql("INSERT INTO customer_payment_note (payment_id, customer_id, note) VALUES (?, ?, ?)")
+                .params(payment, customer.id(), note).update();
+    }
+
+    /**
      * Forgets the customer: takes the rest of the pretend money back, closes the account, and deletes the
-     * name, the email and every session. The ledger keeps its entries, which name only the account.
+     * name, the email, the notes and every session. The ledger keeps its entries, which name only the account.
      *
      * @throws MoneyOnItsWayException while a payment could still come back to the account
      */

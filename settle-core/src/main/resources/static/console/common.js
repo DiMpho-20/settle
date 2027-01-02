@@ -235,16 +235,22 @@ async function showSession() {
     name.dispatchEvent(new Event('input', { bubbles: true }));
   }
   const box = el('div', 'session');
-  box.append(el('span', null, session.guest ? 'Looking around as a guest' : 'Signed in as ' + session.user));
-  const out = el('button', 'link', session.guest ? 'Sign in' : 'Sign out');
+  // A customer looks around like a guest, and has a page of their own to go back to.
+  const nobody = session.guest && !session.customer;
+  box.append(el('span', null, nobody ? 'Looking around as a guest' : session.customer ? 'Looking around as a customer' : 'Signed in as ' + session.user));
+  if (session.customer) {
+    const mine = el('a', 'link', 'My account');
+    mine.href = '/account/index.html';
+    box.append(mine);
+  }
+  const out = el('button', 'link', nobody ? 'Sign in' : 'Sign out');
   out.type = 'button';
   out.addEventListener('click', async () => {
     leaving = true;
     await fetch('/logout', { method: 'POST', headers: securityHeaders('POST') });
-    location.href = '/console/login.html' + (session.guest ? '' : '?signed-out');
+    location.href = '/console/login.html' + (nobody ? '' : '?signed-out');
   });
   box.append(out);
   menu.querySelector('p')?.before(box);
-  if (session.guest) menu.querySelector('a[href="/swagger-ui.html"]')?.remove(); // for operators only
   return session.guest;
 }

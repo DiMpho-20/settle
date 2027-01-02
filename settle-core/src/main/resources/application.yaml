@@ -164,3 +164,12 @@ settle:
   jobs:
     # When a background job's run counts as overrunning. See docs/design/observability.md.
     overrun-after: 30s
+
+springdoc:
+  swagger-ui:
+    # "Try it out" in the API's page sends the same CSRF token as Settle's own pages.
+    csrf:
+      enabled: true
+      cookie-name: XSRF-TOKEN
+      header-name: X-XSRF-TOKEN
+    doc-expansion: none   # the list of requests first, one line each

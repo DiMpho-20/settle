@@ -19,7 +19,16 @@ public final class Guests {
      * other than an operator counts as a guest. Without a login there is nobody to tell apart.
      */
     public static boolean isGuest(Principal caller) {
-        return caller != null && !(caller instanceof Authentication login && login.getAuthorities().stream()
-                .anyMatch(authority -> ("ROLE_" + WebSecurity.ROLE).equals(authority.getAuthority())));
+        return caller != null && !has(caller, WebSecurity.ROLE);
+    }
+
+    /** Whether it is somebody who signed up. In the console they are guests like all others. */
+    public static boolean isCustomer(Principal caller) {
+        return caller != null && has(caller, WebSecurity.CUSTOMER);
+    }
+
+    private static boolean has(Principal caller, String role) {
+        return caller instanceof Authentication login && login.getAuthorities().stream()
+                .anyMatch(authority -> ("ROLE_" + role).equals(authority.getAuthority()));
     }
 }

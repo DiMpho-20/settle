@@ -25,6 +25,11 @@ public record SignUp(String firstName, String email, String password) {
         if (!isEmail(email)) {
             throw new InvalidSignUpException("email", "Enter an email address, such as name@example.com.");
         }
+        checkPassword(password, email);
+    }
+
+    /** The same rules for the first password and for every later one. */
+    static void checkPassword(String password, String email) {
         if (password.codePointCount(0, password.length()) < MIN_PASSWORD_LENGTH) {
             throw new InvalidSignUpException("password", "Use at least " + MIN_PASSWORD_LENGTH + " characters for your password.");
         }

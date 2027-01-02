@@ -25,3 +25,17 @@ export async function call(path, method = 'GET', body, headers = {}) {
     return { ok: false, status: 0, body: null, retryAfter: 0 };
   }
 }
+
+/** Logs a customer in, as the login page does. False if that did not work, for whatever reason. */
+export async function logIn(username, password) {
+  try {
+    const response = await fetch('/login', {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'fetch', 'X-XSRF-TOKEN': decodeURIComponent(cookie('XSRF-TOKEN') ?? '') },
+      body: new URLSearchParams({ username, password }),
+    });
+    return response.ok && new URL(response.url).pathname.startsWith('/account/');
+  } catch {
+    return false;
+  }
+}

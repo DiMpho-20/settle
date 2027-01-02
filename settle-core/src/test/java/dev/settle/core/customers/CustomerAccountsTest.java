@@ -19,6 +19,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,7 +52,7 @@ class CustomerAccountsTest {
     static final String PASSWORD = "a short sentence works well";
 
     /** These do not ask who is signed in. Written out on purpose, as in GuestAccessTest. */
-    static final Set<String> OPEN_TO_ALL = Set.of("/", "/login/options", "/login/guest", "/sign-up", "/error", "/participants/{code}/status-reports",
+    static final Set<String> OPEN_TO_ALL = Set.of("/", "/login/options", "/login/guest", "/sign-up", "/error", "/swagger-ui.html", "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/swagger-config", "/participants/{code}/status-reports",
             "/participants/{code}/instructions", "/participants/{code}/instructions/{messageId}");
 
     @LocalServerPort
@@ -154,7 +155,7 @@ class CustomerAccountsTest {
 
     /** Goes through every endpoint there is, so that a new one is closed until somebody decides otherwise. */
     @Test
-    void aCustomerIsRefusedEverywhereButAtTheirOwnAccount() throws Exception {
+    void aCustomerHasTheirOwnAccountAndWhatEveryGuestHasAndNothingElse() throws Exception {
         customer();
         Set<String> let = new TreeSet<>();
         List<String> asked = new ArrayList<>();
@@ -174,11 +175,152 @@ class CustomerAccountsTest {
         }
         assertThat(asked).contains("POST /payments", "GET /accounts/{id}", "GET /session", "GET /ops/desk", "POST /sim/accounts",
                 "POST /ops/payments/{id}/resolution").hasSizeGreaterThan(20);
-        assertThat(let).containsExactly("GET /me", "GET /me/payments", "POST /me/deletion", "POST /me/payments");
-        for (String other : List.of("/console/desk.html", "/console/lab.html", "/console/console.css", "/actuator/prometheus", "/swagger-ui/index.html", "/v3/api-docs")) {
-            assertThat(visitor.get(other).statusCode()).as(other).isIn(302, 403);
+        assertThat(let.stream().filter(request -> request.contains(" /me"))).containsExactly("GET /me", "GET /me/payments", "GET /me/payments/{id}",
+                "GET /me/statement", "POST /me/deletion", "POST /me/password", "POST /me/payments");
+        // The rest is what GuestAccessTest allows a guest, one by one. This only compares the two.
+        Visitor guest = new Visitor(port);
+        guest.get("/console/login.html");
+        guest.post("/login/guest", "");
+        for (String request : asked) {
+            String[] parts = request.split(" ");
+            if (!parts[1].startsWith("/me")) {
+                String path = parts[1].replace("{id}", parts[1].contains("payments/") ? UUID.randomUUID().toString() : "1").replaceAll("\\{[a-zA-Z]+}", "1");
+                assertThat(let.contains(request)).as(request).isEqualTo(guest.send(parts[0], path, "{}", "key").statusCode() != 403);
+            }
         }
-        assertThat(visitor.get("/console/desk.html").headers().firstValue("Location")).as("back to their own page").get().asString().endsWith("/account/index.html");
+        assertThat(let).doesNotContain("POST /ops/payments/{id}/resolution", "POST /ops/incoming-payments/{id}/return", "PUT /sim/banks/{code}/scenario");
+        for (String other : List.of("/actuator/prometheus", "/actuator/metrics")) {
+            assertThat(visitor.get(other).statusCode()).as(other).isEqualTo(403);
+        }
+        assertThat(visitor.get("/session").body()).contains("\"guest\":true", "\"customer\":true");
+    }
+
+    /** In the console a customer sees what a guest sees: that there are others, and not who. */
+    @Test
+    void theConsoleTellsACustomerNothingAboutOthers() throws Exception {
+        String thandi = customer();
+        visitor.post("/me/payments", "{\"bank\":\"%s\",\"accountNumber\":\"B-100\",\"amount\":\"12.34\",\"note\":\"for %s\"}".formatted(bank(), unique));
+        long account = ledger.accountByCode(thandi).orElseThrow().id().value();
+        Visitor bongani = new Visitor(port);
+        bongani.signUp("Bongani", "b." + email, PASSWORD);
+        bongani.logIn("b." + email, PASSWORD);
+
+        assertThat(bongani.get("/console/payments.html").statusCode()).isEqualTo(200);
+        assertThat(bongani.get("/payments?limit=100").body()).contains("12.34", "A customer").doesNotContain(thandi, unique);
+        assertThat(bongani.get("/accounts/" + account).statusCode()).isEqualTo(404);
+        assertThat(bongani.get("/accounts/" + account + "/statement").statusCode()).isEqualTo(404);
+        assertThat(bongani.get("/accounts?search=" + thandi).body()).contains("\"items\":[]");
+        String operatorsView = operator("/payments?limit=100");
+        assertThat(operatorsView).contains(thandi).as("nor does an operator see the note").doesNotContain("for " + unique);
+    }
+
+    @Test
+    void onesOwnPaymentsCanBeFoundAndReadInFull() throws Exception {
+        String mine = customer();
+        Visitor bongani = new Visitor(port);
+        bongani.signUp("Bongani", "b." + email, PASSWORD);
+        bongani.logIn("b." + email, PASSWORD);
+        String his = accountOf("b." + email);
+        String bank = bank();
+        visitor.post("/me/payments", "{\"accountNumber\":\"%s\",\"amount\":\"20\",\"note\":\"  Lunch 100%% \"}".formatted(his));
+        visitor.post("/me/payments", "{\"bank\":\"%s\",\"accountNumber\":\"B-100\",\"amount\":\"30\"}".formatted(bank));
+        visitor.post("/me/payments", "{\"accountNumber\":\"%s\",\"amount\":\"5000\"}".formatted(his));
+
+        assertThat(amounts(visitor, "")).containsExactly("5000.00", "30.00", "20.00", "1000.00");
+        assertThat(amounts(visitor, "?show=OUT")).containsExactly("5000.00", "30.00", "20.00");
+        assertThat(amounts(visitor, "?show=IN")).containsExactly("1000.00");
+        assertThat(amounts(visitor, "?show=ON_ITS_WAY")).containsExactly("30.00");
+        assertThat(amounts(visitor, "?show=FAILED")).containsExactly("5000.00");
+        assertThat(amounts(visitor, "?search=lunch%20100%25")).containsExactly("20.00");
+        assertThat(amounts(visitor, "?search=b-100")).containsExactly("30.00");
+        assertThat(amounts(visitor, "?search=nothing%25")).isEmpty();
+        assertThat(visitor.get("/me/payments?show=NONSENSE").statusCode()).isEqualTo(400);
+        assertThat(visitor.get("/me/payments?cursor=x").statusCode()).isEqualTo(400);
+        assertThat(visitor.get("/me/payments?limit=101").statusCode()).isEqualTo(400);
+
+        List<String> seen = new ArrayList<>();
+        String next = "";
+        do {
+            String page = visitor.get("/me/payments?limit=1" + next).body();
+            seen.addAll(all("\"amount\":\"([0-9.]+)\"", page));
+            next = all("\"next\":\"([^\"]+)\"", page).stream().findFirst().map(cursor -> "&cursor=" + cursor).orElse(null);
+        } while (next != null);
+        assertThat(seen).as("page by page").containsExactly("5000.00", "30.00", "20.00", "1000.00");
+
+        assertThat(visitor.get("/me").body()).contains("\"balance\":\"950.00\"", "\"onItsWay\":\"30.00\"", "\"email\":\"" + email + "\"");
+        String toHim = all("\"id\":\"([^\"]+)\"", visitor.get("/me/payments?search=lunch").body()).getFirst();
+        String details = visitor.get("/me/payments/" + toHim).body();
+        assertThat(details).contains("\"note\":\"Lunch 100%\"", "\"what\":\"COMPLETED\"", "Your account", "A customer", "\"debit\":\"20.00\"");
+        String forHim = bongani.get("/me/payments/" + toHim).body();
+        assertThat(forHim).contains("\"direction\":\"IN\"", "Your account").as("the note is the sender's").doesNotContain("Lunch", "Thandi");
+
+        // Somebody else's, one that never existed, and one that was refused and never reached him look the same.
+        String toTheBank = all("\"id\":\"([^\"]+)\"", visitor.get("/me/payments?show=ON_ITS_WAY").body()).getFirst();
+        String refused = all("\"id\":\"([^\"]+)\"", visitor.get("/me/payments?show=FAILED").body()).getFirst();
+        for (String id : List.of(toTheBank, refused, UUID.randomUUID().toString(), new UUID(0, 0).toString())) {
+            HttpResponse<String> answer = bongani.get("/me/payments/" + id);
+            assertThat(answer.statusCode()).as(id).isEqualTo(404);
+            assertThat(answer.body()).doesNotContain(mine, bank);
+        }
+    }
+
+    @Test
+    void theStatementIsTheLedgersWithTheBalanceAfterEachMovement() throws Exception {
+        String thandi = customer();
+        Visitor bongani = new Visitor(port);
+        bongani.signUp("Bongani", "b." + email, PASSWORD);
+        bongani.logIn("b." + email, PASSWORD);
+        visitor.post("/me/payments", "{\"accountNumber\":\"%s\",\"amount\":\"20\",\"note\":\"Lunch\"}".formatted(accountOf("b." + email)));
+        visitor.post("/me/payments", "{\"bank\":\"%s\",\"accountNumber\":\"B-100\",\"amount\":\"30\"}".formatted(bank()));
+
+        String mine = visitor.get("/me/statement").body();
+        assertThat(all("\"balanceAfter\":\"([0-9.]+)\"", mine)).containsExactly("950.00", "980.00", "1000.00");
+        assertThat(all("\"type\":\"([A-Z_]+)\"", mine)).containsExactly("PAYMENT_ACCEPTED", "ON_US_TRANSFER", "SIGN_UP_CREDIT");
+        assertThat(mine).contains("Lunch").doesNotContain("Bongani");
+        String his = bongani.get("/me/statement").body();
+        assertThat(all("\"balanceAfter\":\"([0-9.]+)\"", his)).containsExactly("1020.00", "1000.00");
+        assertThat(his).contains(thandi).doesNotContain("Lunch");
+        assertThat(visitor.get("/me/statement?to=2020-01-01T00:00:00Z").body()).contains("\"items\":[]");
+        assertThat(visitor.get("/me/statement?from=2020-01-02T00:00:00Z&to=2020-01-01T00:00:00Z").statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void aNoteBelongsToTheRequestAndCanBeForgotten() throws Exception {
+        customer();
+        String his = "bongani." + UUID.randomUUID() + "@example.com";
+        Visitor bongani = new Visitor(port);
+        bongani.signUp("Bongani", his, PASSWORD);
+        String body = "{\"accountNumber\":\"%s\",\"amount\":\"1\",\"note\":\"%s\"}";
+        String word = "word" + unique;
+        assertThat(visitor.send("POST", "/me/payments", body.formatted(accountOf(his), word), "k").statusCode()).isEqualTo(201);
+        assertThat(visitor.send("POST", "/me/payments", body.formatted(accountOf(his), word), "k").headers().firstValue("Idempotent-Replayed")).hasValue("true");
+        assertThat(visitor.send("POST", "/me/payments", body.formatted(accountOf(his), "another"), "k").statusCode()).as("the same key, another request").isEqualTo(422);
+        assertThat(visitor.post("/me/payments", body.formatted(accountOf(his), "x".repeat(141))).body()).contains("at most 140 characters");
+        assertThat(placesWith(word)).containsExactly("customer_payment_note.note");
+
+        assertThat(visitor.post("/me/deletion", "{\"password\":\"" + PASSWORD + "\"}").statusCode()).isEqualTo(204);
+        assertThat(placesWith(word)).isEmpty();
+    }
+
+    @Test
+    void aNewPasswordReplacesTheOldOneAndEndsTheOtherSessions(CapturedOutput log) throws Exception {
+        customer();
+        Visitor otherBrowser = new Visitor(port);
+        otherBrowser.logIn(email, PASSWORD);
+        String next = "another sentence " + unique;
+        String body = "{\"password\":\"%s\",\"newPassword\":\"%s\"}";
+
+        assertThat(visitor.post("/me/password", body.formatted("not my password", next)).body()).contains("That is not your password.");
+        assertThat(visitor.post("/me/password", body.formatted(PASSWORD, "short")).body()).contains("12 characters");
+        assertThat(visitor.post("/me/password", body.formatted(PASSWORD, email)).statusCode()).isEqualTo(422);
+        assertThat(otherBrowser.get("/me").statusCode()).as("nothing has changed yet").isEqualTo(200);
+        assertThat(visitor.post("/me/password", body.formatted(PASSWORD, next)).statusCode()).isEqualTo(204);
+
+        assertThat(visitor.get("/me").statusCode()).as("who changed it stays").isEqualTo(200);
+        assertThat(otherBrowser.get("/me").statusCode()).as("everybody else has to log in again").isEqualTo(401);
+        assertThat(new Visitor(port).logIn(email, PASSWORD)).contains("error");
+        assertThat(new Visitor(port).logIn(email, next)).isEqualTo("/account/index.html");
+        assertThat(log.getAll()).doesNotContain(next);
     }
 
     @Test
@@ -205,7 +347,7 @@ class CustomerAccountsTest {
         assertThat(sent.body()).contains("\"state\":\"COMPLETED\"", "\"amount\":\"250.00\"");
 
         assertThat(visitor.get("/me").body()).contains("\"balance\":\"750.00\"").doesNotContain("Bongani", his);
-        assertThat(bongani.get("/me").body()).contains("\"balance\":\"1250.00\"").doesNotContain("Thandi", thandi);
+        assertThat(bongani.get("/me").body()).contains("\"balance\":\"1250.00\"").doesNotContain("\"Thandi\"", thandi);
         assertThat(visitor.get("/me/payments").body()).contains("\"direction\":\"OUT\"", his).doesNotContain("Bongani");
         assertThat(bongani.get("/me/payments").body()).contains("\"direction\":\"IN\"", thandi).doesNotContain("Thandi");
 
@@ -402,6 +544,20 @@ class CustomerAccountsTest {
     private long credits(String account) {
         return jdbc.sql("SELECT count(*) FROM posting p JOIN account a ON a.id = p.account_id WHERE a.code = ? AND p.amount = -100000")
                 .param(account).query(Long.class).single();
+    }
+
+    private static List<String> amounts(Visitor who, String query) throws Exception {
+        return all("\"amount\":\"([0-9.]+)\"", who.get("/me/payments" + query).body());
+    }
+
+    private static List<String> all(String pattern, String text) {
+        return Pattern.compile(pattern).matcher(text).results().map(found -> found.group(1)).toList();
+    }
+
+    private String operator(String path) throws Exception {
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(java.net.URI.create("http://localhost:" + port + path))
+                .header("Authorization", "Basic " + Base64.getEncoder().encodeToString("operator:correct horse battery".getBytes(StandardCharsets.UTF_8)))
+                .build(), HttpResponse.BodyHandlers.ofString()).body();
     }
 
     /** Every column of every table that holds this text, also inside stored objects. */

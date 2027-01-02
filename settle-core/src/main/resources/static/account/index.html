@@ -13,12 +13,20 @@
 <body>
 <header>
   <a class="brand" href="/">Settle</a>
+  <nav aria-label="My account">
+    <a href="#money">Money</a>
+    <a href="#statement">Statement</a>
+    <a href="#profile">Profile</a>
+    <a href="/console/desk.html" id="explore" hidden>Explore Settle</a>
+  </nav>
   <button type="button" class="plain" id="logout">Log out</button>
 </header>
-<main>
+<p class="notice top" id="offline" role="status" hidden></p>
+<main id="money">
   <section class="mine">
     <h1>Hello<span id="name"></span>.</h1>
     <p class="balance"><span>You have</span> <strong id="balance">&nbsp;</strong> <span>in pretend money</span></p>
+    <p class="hint" id="on-its-way">&nbsp;</p>
     <div class="card-place">
       <div class="card-tilt">
         <div class="ghost" aria-hidden="true"></div>
@@ -39,27 +47,99 @@
       <label>Account number<input id="to" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="34" aria-describedby="to-help"></label>
       <p class="hint" id="to-help"></p>
       <label>Amount in rand<input id="amount" inputmode="decimal" autocomplete="off" maxlength="16"></label>
+      <label>Note for yourself <span class="optional">(optional)</span><input id="note" autocomplete="off" maxlength="140" aria-describedby="note-help"></label>
+      <p class="hint" id="note-help">Only you see it, for example “Lunch”.</p>
       <p class="notice" id="notice" role="status" hidden></p>
-      <button type="submit" class="main-action" id="pay">Send</button>
+      <button type="submit" class="main-action" id="review">Check the payment</button>
     </form>
+    <section id="check" aria-labelledby="check-title" hidden>
+      <h3 id="check-title" tabindex="-1">Is this right?</h3>
+      <dl id="check-list"></dl>
+      <p class="notice" id="check-notice" role="status" hidden></p>
+      <button type="button" class="main-action" id="pay">Send</button>
+      <button type="button" class="plain" id="change">Change something</button>
+    </section>
   </section>
 
   <section class="panel wide">
-    <h2>What came and went</h2>
+    <div class="title">
+      <h2>What came and went</h2>
+      <form id="find" role="search">
+        <label>Show<select id="show">
+          <option value="ALL">Everything</option>
+          <option value="OUT">Sent</option>
+          <option value="IN">Received</option>
+          <option value="ON_ITS_WAY">On its way</option>
+          <option value="FAILED">Not sent or came back</option>
+        </select></label>
+        <label>Find<input id="search" type="search" placeholder="Account number or note" maxlength="140"></label>
+      </form>
+    </div>
     <ul id="payments"></ul>
-    <p class="hint" id="more" hidden>These are your latest 50.</p>
+    <p class="hint" id="nothing" hidden></p>
+    <button type="button" class="plain" id="more" hidden>Show older ones</button>
   </section>
+</main>
 
+<main id="statement" hidden>
+  <section class="panel wide">
+    <div class="title">
+      <h1 tabindex="-1">Statement</h1>
+      <form id="period">
+        <label>From<input id="from" type="date"></label>
+        <label>Up to and including<input id="until" type="date"></label>
+      </form>
+    </div>
+    <p class="hint">Every line is a movement in the ledger. A payment that came back has two. The newest is first.</p>
+    <p class="notice" id="period-notice" role="alert" hidden></p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">Amount</th><th scope="col">Balance after</th></tr></thead>
+        <tbody id="movements"></tbody>
+      </table>
+    </div>
+    <p class="hint" id="no-movements" hidden>Nothing moved in this time.</p>
+    <button type="button" class="plain" id="older" hidden>Show older ones</button>
+  </section>
+</main>
+
+<main id="profile" hidden>
+  <section class="panel">
+    <h1 tabindex="-1">Profile</h1>
+    <dl id="me"></dl>
+  </section>
+  <section class="panel">
+    <h2>Choose a new password</h2>
+    <form id="password-form" novalidate>
+      <label>The password you have now<input id="old-password" type="password" autocomplete="current-password"></label>
+      <label>New password<input id="new-password" type="password" autocomplete="new-password" aria-describedby="new-help"></label>
+      <p class="hint" id="new-help">At least 12 characters. You are then logged out everywhere else.</p>
+      <p class="notice" id="password-notice" role="status" hidden></p>
+      <button type="submit" class="main-action" id="change-password">Change password</button>
+    </form>
+  </section>
   <details class="wide">
     <summary>Delete my account</summary>
     <form id="delete" novalidate>
-      <p>Settle forgets your name, email and password, and takes the rest of the pretend money back. The payments stay in the ledger under your account number, because a ledger never loses an entry. This cannot be undone.</p>
+      <p>Settle forgets your name, email, notes and password, and takes the rest of the pretend money back. The payments stay in the ledger under your account number, because a ledger never loses an entry. This cannot be undone.</p>
       <label>Your password<input id="password" type="password" autocomplete="current-password"></label>
       <p class="notice" id="delete-notice" role="alert" hidden></p>
       <button type="submit" class="danger" id="remove">Delete my account</button>
     </form>
   </details>
 </main>
+
+<dialog id="details" aria-labelledby="sum">
+  <form method="dialog"><button class="plain" id="close">Close</button></form>
+  <h2 id="sum"></h2>
+  <p id="state"></p>
+  <dl id="facts"></dl>
+  <h3>What happened</h3>
+  <ol id="steps"></ol>
+  <h3>In the ledger</h3>
+  <p class="hint" id="no-entries" hidden>No money has moved.</p>
+  <table id="entries"></table>
+</dialog>
 <script type="module" src="/account/account.js"></script>
 </body>
 </html>

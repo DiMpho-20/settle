@@ -92,7 +92,7 @@ class OperatorLoginTest {
     @Test
     void theHomepageNeedsNoLoginAndNothingElseBecamePublic() throws Exception {
         Set<String> open = Set.of("/home/sign-up.html", "/home/sign-up.js", "/home/card.css", "/home/call.js", "/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js",
-                "/home/entry.css", "/home/flower.js", "/console/login.html", "/console/login.js",
+                "/home/entry.css", "/home/flower.js", "/home/api.css", "/console/login.html", "/console/login.js",
                 "/console/common.js", "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt");
         assertThat(get("/").statusCode()).isEqualTo(200);
         Resource[] files = new PathMatchingResourcePatternResolver().getResources("classpath:/static/**/*.*");
@@ -122,11 +122,32 @@ class OperatorLoginTest {
     @Test
     void everyOtherEndpointNeedsTheLogin() throws Exception {
         for (String path : new String[] {"/payments/" + UUID.randomUUID(), "/accounts/1", "/ops/dead-letters",
-                "/sim/banks/SIMA/accounts/B-100", "/swagger-ui.html", "/v3/api-docs", "/session",
+                "/sim/banks/SIMA/accounts/B-100", "/session",
                 "/actuator/prometheus"}) {
             assertThat(send(request(path).header("X-Requested-With", "fetch").GET()).statusCode())
                     .as(path).isEqualTo(401);
         }
+    }
+
+    /** The repository is public, and so is what the API does. Doing it still needs the login. */
+    @Test
+    void everyoneMayReadTheDescriptionOfTheApi() throws Exception {
+        assertThat(get("/v3/api-docs").body()).contains("\"/payments\"");
+        assertThat(get("/swagger-ui.html").headers().firstValue("Location")).get().asString().endsWith("/swagger-ui/index.html");
+        assertThat(get("/swagger-ui/index.html").body()).contains("<title>API · Settle</title>", "class=\"settle-header\"");
+        assertThat(send(request("/v3/api-docs").POST(HttpRequest.BodyPublishers.noBody())).statusCode()).as("only for reading").isEqualTo(403);
+    }
+
+    /** A browser gets something to read, a program something to parse. */
+    @Test
+    void wrongAddressesAreAnsweredInTheLanguageOfWhoAsks() throws Exception {
+        HttpResponse<String> page = send(request("/nowhere").header("Authorization", BASIC).header("Accept", "text/html,*/*;q=0.8").GET());
+        assertThat(page.statusCode()).isEqualTo(404);
+        assertThat(page.headers().firstValue("Content-Type")).get().asString().startsWith("text/html");
+        assertThat(page.body()).contains("There is no such page.");
+        HttpResponse<String> problem = send(request("/nowhere").header("Authorization", BASIC).GET());
+        assertThat(problem.statusCode()).isEqualTo(404);
+        assertThat(problem.body()).contains("https://settle.dev/problems/not-found");
     }
 
     @Test

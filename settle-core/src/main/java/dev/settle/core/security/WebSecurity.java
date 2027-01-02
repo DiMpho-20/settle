@@ -37,8 +37,9 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * session protected by a CSRF token; scripts such as {@code demo.sh} use HTTP Basic.
  *
  * <p>If guests are let in, they may send exactly the requests in {@link #GUEST_MAY_READ} and
- * {@link #GUEST_MAY_DO}. A customer may use their own account under {@code /me} and nothing else.
- * Everything that is not listed is for the operator, so a new endpoint is closed to both by itself.
+ * {@link #GUEST_MAY_DO}. A customer may use their own account under {@code /me}, and where guests are
+ * let in also what a guest may, with the same things left out. Everything that is not listed is for the
+ * operator, so a new endpoint is closed to both by itself.
  */
 @Configuration
 class WebSecurity {
@@ -51,7 +52,7 @@ class WebSecurity {
 
     /** The homepage and the sign-up page. Each file is named, so that one added later is not public by accident. */
     static final String[] HOMEPAGE = {"/", "/home/index.html", "/home/home.css", "/home/home.js", "/home/flow.js",
-            "/home/sign-up.html", "/home/sign-up.js", "/home/card.css", "/home/call.js"};
+            "/home/sign-up.html", "/home/sign-up.js", "/home/card.css", "/home/call.js", "/home/api.css"};
 
     /** What the console's pages load. {@link Guests} says what is left out of the answers. */
     static final String[] GUEST_MAY_READ = {"/console/*", "/session", "/ops/desk", "/ops/payments/*/history",
@@ -61,6 +62,9 @@ class WebSecurity {
 
     /** What a guest may start. Runs of the lab use money of their own, and {@link GuestAccounts} limits the others. */
     static final String[] GUEST_MAY_DO = {"/sim/lab/runs", "/sim/accounts", "/sim/accounts/*/deposits", "/payments"};
+
+    /** What Settle can do, for people who write programs. The repository has the same, and every request still asks who sends it. */
+    static final String[] API_DESCRIPTION = {"/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**"};
 
     /** Requests made by the console's own JavaScript get a plain 401 instead of a redirect. */
     private static final RequestMatcher CONSOLE_FETCH = request -> "fetch".equals(request.getHeader("X-Requested-With"));
@@ -79,12 +83,13 @@ class WebSecurity {
             return http.build();
         }
         http.addFilterBefore(throttle, UsernamePasswordAuthenticationFilter.class);
-        String[] mayRead = guests.enabled() ? new String[] {ROLE, Guests.ROLE} : new String[] {ROLE};
+        String[] mayRead = guests.enabled() ? new String[] {ROLE, Guests.ROLE, CUSTOMER} : new String[] {ROLE};
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
                         .requestMatchers("/console/login.html", "/console/login.js", "/console/common.js", "/home/entry.css", "/home/flower.js",
                                 "/console/schibsted-grotesk.woff2", "/console/schibsted-grotesk-OFL.txt").permitAll()
                         .requestMatchers(HttpMethod.GET, HOMEPAGE).permitAll()
+                        .requestMatchers(HttpMethod.GET, API_DESCRIPTION).permitAll()
                         // Checked by ParticipantTokenCheck: banks have a token, not a login.
                         .requestMatchers("/participants/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/login/options").permitAll()
@@ -115,7 +120,7 @@ class WebSecurity {
         return http.build();
     }
 
-    /** An operator goes on to the page they asked for. A customer has only one. */
+    /** An operator goes on to the page they asked for. A customer starts at their own account. */
     private static AuthenticationSuccessHandler everyoneToTheirOwnPages() {
         var toThePageAskedFor = new SavedRequestAwareAuthenticationSuccessHandler();
         toThePageAskedFor.setDefaultTargetUrl(DESK);
