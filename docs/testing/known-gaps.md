@@ -20,7 +20,7 @@ Weaknesses that were found and what became of them. **Resolved** means that the 
 | [Nothing is ever deleted](#nothing-is-ever-deleted) | P3, R-24 | Accepted on purpose |
 | [Upgrading without a stop](#upgrading-without-a-stop) | P3 | Still outstanding |
 | [The same filters in Settle and in the bank](#the-same-filters-in-settle-and-in-the-bank) | P3 | Accepted on purpose |
-| [Jobs that fail quickly](#jobs-that-fail-quickly) | P3 | Still outstanding |
+| [Jobs that fail quickly](#jobs-that-fail-quickly) | P3 | Resolved |
 | [The keep-awake ping is not watched](#keep-awake-ping) | P3 | Still outstanding |
 
 ## Resolved
@@ -101,6 +101,14 @@ One caller could still take all of them. Since Sprint 14 each address has [limit
 
 **Tests:** `DatabaseClockTest`, `CentralBankTest`.
 
+### Jobs that fail quickly
+
+**Was:** the health check noticed a run that does not end. A job whose every run failed at once showed only in the log.
+
+**Now:** each job says how long ago it last succeeded (`settle_job_since_success_seconds`), and `/actuator/health/jobs` names one that has been failing for longer than 30 seconds.
+
+**Tests:** `BackgroundJobsTest`.
+
 ## Partially resolved
 
 ### Vulnerable dependencies
@@ -132,10 +140,6 @@ Payments, messages, attempts, outbox events and idempotency keys stay forever. E
 ### Upgrading without a stop
 
 [Several instances](../operations/several-instances.md) make it possible to replace one while the other works. The migrations have not been tested with an older version still running, so an upgrade means a short stop.
-
-### Jobs that fail quickly
-
-`/actuator/health/jobs` notices a run that does not end. A job whose every run fails at once shows only in the log and in the backlog metrics ([ADR-0013](../adr/0013-one-deadline-per-bank-call-one-scheduler-per-job.md)). A metric for the time since the last successful run would cover it.
 
 ### The same filters in Settle and in the bank
 

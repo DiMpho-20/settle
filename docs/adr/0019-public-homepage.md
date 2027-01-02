@@ -1,6 +1,6 @@
 # ADR-0019: The homepage is public, and its animation never touches the payment system
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2027-01-01
 - **Implementation:** complete and covered by tests, see [Verification](#verification)
 

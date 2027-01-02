@@ -22,7 +22,10 @@ Settle is built in phases, and the phases are grouped into two-week sprints of a
 | 11 | Findings of the audit, backup and restore, browser tests | [67](https://github.com/DiMpho-20/settle/pull/67) | 31 December 2026 |
 | 12 | Several instances and guest access | [68](https://github.com/DiMpho-20/settle/pull/68) | 1 January 2027 |
 | 13 | Several banks and incoming payments | [69](https://github.com/DiMpho-20/settle/pull/69) | 1 January 2027 |
+| Homepage | Public homepage | [73](https://github.com/DiMpho-20/settle/pull/73) | 1 January 2027 |
+| Accounts | Login page, sign-up and customer accounts | [74](https://github.com/DiMpho-20/settle/pull/74) | 1 January 2027 |
 | 14 | Remediation of the second audit, payments and accounts in the console | [75](https://github.com/DiMpho-20/settle/pull/75) | 1 January 2027 |
+| 15 | Accounts in full, overview and banks, monitoring with the login on, final audit | [77](https://github.com/DiMpho-20/settle/pull/77), [78](https://github.com/DiMpho-20/settle/pull/78), [79](https://github.com/DiMpho-20/settle/pull/79), [80](https://github.com/DiMpho-20/settle/pull/80), [81](https://github.com/DiMpho-20/settle/pull/81) | 2 January 2027 |
 
 The backlog is in GitHub Issues: one epic per phase, and tasks with acceptance criteria for the sprints broken down so far.
 

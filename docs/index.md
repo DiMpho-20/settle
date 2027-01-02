@@ -37,7 +37,7 @@ The pages are grouped by subject, one folder per group.
 | **[Project](project/overview.md)** | [Overview](project/overview.md): problem, objectives and scope; [Methodology](project/methodology.md): how the work is planned, reviewed and recorded; [User stories](project/user-stories.md): with acceptance tests; [Third-party code](project/third-party.md): what is used and why |
 | **[Design](design/roadmap.md)** | [Roadmap](design/roadmap.md); [Ledger schema](design/ledger-schema.md); [Payments API contract](design/payments-api.md); [Concurrency experiment](design/concurrency-experiments.md); [Off-us payments](design/off-us-payments.md); [Failure handling](design/failure-handling.md); [Incoming payments](design/incoming-payments.md); [Outbox](design/outbox.md); [Operator console](design/operator-console.md); [Customer accounts](design/customer-accounts.md); [Chaos testing](design/chaos-testing.md); [Settlement and reconciliation](design/settlement.md); [Observability](design/observability.md); [Load testing](design/load-testing.md); [Limits explained](design/limits-explained.md) |
 | **[Operations](operations/backup-and-restore.md)** | [Backup and restore](operations/backup-and-restore.md), [several instances](operations/several-instances.md), [access and limits](operations/access.md), [repository settings](operations/repository-settings.md) |
-| **[Implementation](implementation/IMPLEMENTATION_STATUS.md)** | [Status](implementation/IMPLEMENTATION_STATUS.md), [Milestones](implementation/MILESTONES.md), [Audit](implementation/AUDIT.md), [Remediation](implementation/AUDIT_REMEDIATION.md), [Handover](implementation/HANDOVER.md) |
+| **[Implementation](implementation/IMPLEMENTATION_STATUS.md)** | [Status](implementation/IMPLEMENTATION_STATUS.md), [Milestones](implementation/MILESTONES.md), [Audit](implementation/AUDIT.md), [Remediation](implementation/AUDIT_REMEDIATION.md), [Final audit](implementation/FINAL_AUDIT.md), [Remaining work](implementation/REMAINING_WORK.md), [Handover](implementation/HANDOVER.md) |
 | **[Decisions](adr/README.md)** | [Architecture decision records](adr/README.md): each decision, its alternatives and its cost |
 
 ## Technical Stack Overview
@@ -186,6 +186,20 @@ Sprint 14 closes the findings of the [second audit](implementation/AUDIT_REMEDIA
 - **A central bank that can say no:** a cycle is [settled only when it confirms](design/settlement.md#when-the-central-bank-does-not-confirm).
 - **Guests can try it:** with [demo accounts of their own](operations/access.md), and limits that keep one visitor from using up the site.
 - **Balances kept by the database,** and a clock that all instances share.
+
+## Homepage and Customer Accounts
+
+A public [homepage](design/operator-console.md#homepage) ([PR 73](https://github.com/DiMpho-20/settle/pull/73)) says what Settle is, and [anyone can sign up](design/customer-accounts.md) for an account with pretend money ([PR 74](https://github.com/DiMpho-20/settle/pull/74)).
+
+## Sprint 15 Summary
+
+Sprint 15 finishes what a stranger would still have missed ([PR 78](https://github.com/DiMpho-20/settle/pull/78), [79](https://github.com/DiMpho-20/settle/pull/79), [80](https://github.com/DiMpho-20/settle/pull/80), [81](https://github.com/DiMpho-20/settle/pull/81)).
+
+- **A customer's own account, in full:** every payment with what happened to it, a statement, notes and a new password.
+- **[Overview](design/operator-console.md#overview) and [banks](design/operator-console.md#banks):** one page says whether all is well, and another shows each bank and breaks it.
+- **Monitoring and demos with the login on,** and a warning when a background job keeps failing.
+- **One test for the whole journey,** and one that checks every page for accessibility.
+- **A [final audit](implementation/FINAL_AUDIT.md)** and an honest list of [what remains](implementation/REMAINING_WORK.md).
 
 ## Where to Read On
 
