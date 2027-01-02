@@ -5,6 +5,7 @@
 set -euo pipefail
 
 BASE="${SETTLE_URL:-http://localhost:8080}"
+. "$(dirname "$0")/login.sh"
 compose() { docker compose -f compose.yaml -f compose.instances.yaml "$@"; }
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

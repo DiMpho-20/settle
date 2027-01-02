@@ -4,6 +4,10 @@ global:
 scrape_configs:
   - job_name: settle
     metrics_path: /actuator/prometheus
+    # Only asked for with compose.login.yaml. compose.observability.yaml writes the files.
+    basic_auth:
+      username_file: /etc/prometheus/operator-username
+      password_file: /etc/prometheus/operator-password
     # The second name exists only with compose.instances.yaml. The dashboard counts what is in the
     # database once, although every instance reports it.
     dns_sd_configs:
@@ -12,5 +16,8 @@ scrape_configs:
         port: 8080
   - job_name: sim-bank-a
     metrics_path: /actuator/prometheus
+    http_headers:
+      Settle-Participant-Token:
+        files: [/etc/prometheus/participant-token]
     static_configs:
       - targets: [sim-bank-a:8090]

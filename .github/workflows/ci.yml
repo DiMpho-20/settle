@@ -128,6 +128,20 @@ jobs:
           docker compose -f compose.yaml -f compose.instances.yaml up -d --build
           ./scripts/demo-instances.sh
           ./scripts/demo.sh
+      - name: With the login on, the demo scripts and the monitoring still work
+        env:
+          SETTLE_USER: operator
+          SETTLE_PASSWORD: practice password
+          SETTLE_PARTICIPANT_TOKEN: practice-token
+        run: |
+          docker compose -f compose.yaml -f compose.instances.yaml down -v
+          docker compose -f compose.yaml -f compose.login.yaml -f compose.observability.yaml up -d settle-core sim-bank-a sim-bank-b prometheus
+          ./scripts/demo.sh
+          ./scripts/demo-failures.sh
+          ./scripts/demo-incoming.sh
+          up() { curl -fsS 'http://localhost:9090/api/v1/query?query=sum(up)' | grep -o '"2"'; }
+          for _ in $(seq 20); do up && exit 0; sleep 3; done
+          curl -fsS http://localhost:9090/api/v1/targets && exit 1
       - name: Show the logs
         if: failure()
         run: docker compose ps -a && docker compose logs --no-color --tail=300

@@ -110,6 +110,31 @@ class BackgroundJobsTest {
         Await.until(() -> later.get() == 1 && settlementJob.runningFor().isZero());
     }
 
+    /** Each run ends at once, so nothing else would show that the work is never done. */
+    @Test
+    void aJobThatFailsEveryTimeIsReportedUntilARunSucceeds() {
+        AtomicInteger failures = new AtomicInteger();
+        var failing = settlementJob.scheduleWithFixedDelay(() -> {
+            failures.incrementAndGet();
+            throw new IllegalStateException("on purpose");
+        }, Duration.ofMillis(20));
+        try {
+            Await.until(() -> health("/jobs").getStatusCode().value() == 503);
+            assertThat(health("/jobs").getBody().toString()).contains("DEGRADED", "failingForSeconds={settlement=", "overrunningForSeconds={}");
+            assertThat(failures.get()).as("it goes on trying").isGreaterThan(1);
+            assertThat(sinceSuccess()).isGreaterThanOrEqualTo(0.2);
+        } finally {
+            failing.cancel(false);
+        }
+        settlementJob.execute(() -> {});
+        Await.until(() -> health("/jobs").getStatusCode().value() == 200);
+        assertThat(settlementJob.isFailing()).isFalse();
+    }
+
+    private double sinceSuccess() {
+        return registry.get("settle.job.since.success").tag("job", "settlement").gauge().value();
+    }
+
     private double running(String job) {
         return registry.get("settle.job.running").tag("job", job).gauge().value();
     }

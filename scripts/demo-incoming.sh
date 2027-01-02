@@ -5,6 +5,8 @@ set -euo pipefail
 
 BASE="${SETTLE_URL:-http://localhost:8080}"
 BANK="${BANK:-SIMA}"
+BANK_URL="${SIM_URL:-http://localhost:8090}"
+. "$(dirname "$0")/login.sh"
 
 field() { sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\)\"\{0,1\}.*/\1/p"; }
 fail() { echo "FAILED: $1" >&2; exit 1; }
@@ -57,7 +59,7 @@ if [ -z "${SKIP_OUTAGE:-}" ]; then
   echo "== 5. Settle is down when the bank sends, and comes back"
   # The bank is asked directly, because Settle cannot pass it on.
   docker compose stop settle-core > /dev/null 2>&1
-  MESSAGE="$(curl -fsS -X POST "${SIM_URL:-http://localhost:8090}/payments" -H 'Content-Type: application/json' \
+  MESSAGE="$(curl -fsS -X POST "$BANK_URL/payments" -H 'Content-Type: application/json' \
     -d "{\"creditorAccount\":\"$CODE\",\"amount\":\"10.00\",\"lifetimeMillis\":300000}" | field messageId)"
   sleep 3
   docker compose start settle-core > /dev/null 2>&1

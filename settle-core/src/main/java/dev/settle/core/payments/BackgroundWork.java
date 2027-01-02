@@ -1,8 +1,5 @@
 package dev.settle.core.payments;
 
-import java.util.function.IntSupplier;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -13,8 +10,6 @@ import org.springframework.stereotype.Component;
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
 class BackgroundWork {
-
-    private static final Logger log = LoggerFactory.getLogger(BackgroundWork.class);
 
     @Component
     @ConditionalOnProperty(name = "settle.outbox.enabled", havingValue = "true", matchIfMissing = true)
@@ -28,7 +23,7 @@ class BackgroundWork {
 
         @Scheduled(scheduler = "outboxJob", fixedDelayString = "${settle.outbox.poll-interval:500ms}")
         void run() {
-            keepGoing("Outbox poll", relay::poll);
+            relay.poll();
         }
     }
 
@@ -44,15 +39,7 @@ class BackgroundWork {
 
         @Scheduled(scheduler = "resolutionJob", fixedDelayString = "${settle.resolution.sweep-interval:1s}")
         void run() {
-            keepGoing("Resolution sweep", resolver::sweep);
-        }
-    }
-
-    private static void keepGoing(String what, IntSupplier work) {
-        try {
-            work.getAsInt();
-        } catch (RuntimeException e) {
-            log.error("{} failed; trying again at the next interval", what, e);
+            resolver.sweep();
         }
     }
 }

@@ -4,15 +4,16 @@
 set -euo pipefail
 
 BASE="${SETTLE_URL:-http://localhost:8080}"
-BANK="${SIM_BANK_A_URL:-http://localhost:8090}"
+BANK_URL="${SIM_BANK_A_URL:-http://localhost:8090}"
+. "$(dirname "$0")/login.sh"
 
 json_field() { # json_field <field> : reads JSON on stdin, prints the value of a top-level field
   sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\)\"\{0,1\}.*/\1/p"
 }
 
-behave() { curl -fsS -o /dev/null -X PUT "$BANK/admin/behaviour" -H 'Content-Type: application/json' -d "$1"; }
+behave() { curl -fsS -o /dev/null -X PUT "$BANK_URL/admin/behaviour" -H 'Content-Type: application/json' -d "$1"; }
 
-bank_balance() { curl -fsS "$BANK/accounts/B-100" | json_field balanceMinorUnits; }
+bank_balance() { curl -fsS "$BANK_URL/accounts/B-100" | json_field balanceMinorUnits; }
 
 alice_balance() { curl -fsS "$BASE/accounts/$ALICE" | json_field balance; }
 
@@ -34,7 +35,7 @@ watch_payment() { # watch_payment <payment id> : prints each state it is seen in
   echo "   still $state after a minute"
 }
 
-wait_for_bank() { for _ in $(seq 1 60); do curl -fsS "$BANK/actuator/health" >/dev/null 2>&1 && return; sleep 0.5; done; }
+wait_for_bank() { for _ in $(seq 1 60); do curl -fsS "$BANK_URL/actuator/health" >/dev/null 2>&1 && return; sleep 0.5; done; }
 
 trap 'behave "{}" 2>/dev/null || true' EXIT
 

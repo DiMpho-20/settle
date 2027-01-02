@@ -46,6 +46,8 @@ For step 5, this makes the bank's next statements wrong by one cent, makes a pay
 | `scripts/demo-settlement.sh` | Settlement, a difference, and closing it through the API | Cycles of 20 seconds |
 | `scripts/demo-difference.sh` | Leaves one difference open for the console | Cycles of 20 seconds |
 
+With the login on, the scripts need to know [who you are](setup.md#quickstart).
+
 ## Recording it
 
 The recording was made from an earlier version, before incoming payments were built. It shows steps 1 to 3 and 5 to 7, without sound, with a caption for each step. It is made from the running application and shows nothing that was not computed at that moment. Waiting time may be cut, and a cut is stated in the caption. A recording is made only from a commit whose tests have passed.

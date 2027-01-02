@@ -5,13 +5,14 @@
 set -euo pipefail
 
 BASE="${SETTLE_URL:-http://localhost:8080}"
-BANK="${SIM_BANK_A_URL:-http://localhost:8090}"
+BANK_URL="${SIM_BANK_A_URL:-http://localhost:8090}"
+. "$(dirname "$0")/login.sh"
 
 json_field() { # json_field <field> : reads JSON on stdin, prints the value of a top-level field
   sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\)\"\{0,1\}.*/\1/p"
 }
 
-behave() { curl -fsS -o /dev/null -X PUT "$BANK/admin/behaviour" -H 'Content-Type: application/json' -d "$1"; }
+behave() { curl -fsS -o /dev/null -X PUT "$BANK_URL/admin/behaviour" -H 'Content-Type: application/json' -d "$1"; }
 
 pay() { # pay <amount> : prints the payment id
   curl -fsS -X POST "$BASE/payments" -H 'Content-Type: application/json' \
