@@ -52,6 +52,8 @@ jobs:
         run: ./mvnw -B verify -Panalysis -DskipTests
       - name: Format and likely mistakes in the pages' JavaScript
         run: npx --yes eslint@10.17.0 --config .github/lint/eslint.config.mjs settle-core/src/main/resources/static load
+      - name: The list of safeguards still fits the code
+        run: python3 scripts/check-safeguards.py --list
 
   browser:
     name: Console in a browser
