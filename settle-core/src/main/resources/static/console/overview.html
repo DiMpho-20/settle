@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Overview · Settle</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="console.css">
+  <link rel="modulepreload" href="common.js">
+  <link rel="modulepreload" href="payment.js">
+</head>
+<body>
+<div class="app loading">
+  <nav class="menu" id="menu" aria-label="Main">
+    <div class="brand">Settle</div>
+    <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="menu-links">Menu</button>
+    <div class="links" id="menu-links">
+      <a href="overview.html" aria-current="page"><span>Overview</span></a>
+      <a href="desk.html"><span>Operator desk</span><span id="count"></span></a>
+      <a href="payments.html"><span>Payments</span></a>
+      <a href="accounts.html"><span>Accounts</span></a>
+      <a href="incoming.html"><span>Incoming</span></a>
+      <a href="settlement.html"><span>Settlement</span></a>
+      <a href="banks.html"><span>Banks</span></a>
+      <a href="lab.html"><span>Failure lab</span></a>
+      <a href="/swagger-ui.html"><span>API docs</span></a>
+      <p>Simulator. No real banks and no real money.</p>
+    </div>
+  </nav>
+  <main class="work">
+    <p class="notice" id="notice" role="alert" hidden></p>
+    <h1 id="heading">Loading</h1>
+    <p class="muted" id="subheading"></p>
+    <p class="start"><a class="wide" href="payments.html#new">Make a payment</a> <a class="quiet" href="lab.html">Break a bank</a></p>
+    <ul class="tiles" id="tiles" aria-label="Settle in numbers"></ul>
+    <div class="columns">
+      <section>
+        <h2>Needs a person</h2>
+        <ul class="banks" id="attention"></ul>
+      </section>
+      <section>
+        <h2>Banks</h2>
+        <ul class="banks" id="banks"></ul>
+        <p><a class="follow" href="banks.html">See what goes on with each bank</a></p>
+      </section>
+    </div>
+    <h2>Latest payments</h2>
+    <div class="scroll"><table class="rows">
+      <thead><tr><th scope="col">Made</th><th scope="col">Payment</th><th scope="col">State</th><th scope="col">Why or reference</th><th scope="col">Amount</th></tr></thead>
+      <tbody id="payments"></tbody>
+    </table></div>
+    <p class="muted" id="no-payments" hidden>No payment has been made yet.</p>
+    <p><a class="follow" href="payments.html">See all payments</a></p>
+    <div class="columns">
+      <section>
+        <h2>From other banks</h2>
+        <ul class="banks" id="incoming"></ul>
+        <p><a class="follow" href="incoming.html">See all incoming payments</a></p>
+      </section>
+      <section>
+        <h2 id="accounts-title">Newest accounts</h2>
+        <ul class="banks" id="accounts"></ul>
+        <p><a class="follow" href="accounts.html">See all accounts</a></p>
+      </section>
+    </div>
+  </main>
+</div>
+<script type="module" src="overview.js"></script>
+</body>
+</html>

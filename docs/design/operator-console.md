@@ -1,6 +1,6 @@
 # Operator console
 
-Six pages: the operator desk, payments, accounts, incoming payments, settlement and the failure lab. On a phone the menu is a bar above the page, and choosing a row opens it in place of the list. `http://localhost:8080/console/desk.html` opens the desk. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
+Eight pages: the overview, the operator desk, payments, accounts, incoming payments, settlement, the banks and the failure lab. On a phone the menu is a bar above the page, and choosing a row opens it in place of the list. `http://localhost:8080/console/overview.html` opens the overview, which is also where a login leads. Why they are built this way is in [ADR-0010](../adr/0010-operator-console-as-static-pages.md).
 
 ## Homepage
 
@@ -13,6 +13,12 @@ Visitors can stop and revive either bank or Settle, by button or by clicking the
 ![The section that explains a payment in four steps and links to each page](images/homepage-how-it-works.png)
 
 The files are in `static/home`. A new file there is not public until `WebSecurity` names it ([ADR-0019](../adr/0019-public-homepage.md)).
+
+## Overview
+
+![The overview: what is on the way, the last 24 hours, the next settlement, what needs a person, and the banks](images/console-overview.png)
+
+Answers three questions at a glance: does something need a person, does every bank answer, and what happened lately. The heading is the answer to the first. Every number comes from the database when the page asks, and everything listed leads to its own page. The numbers of waiting work are the ones that the [metrics](observability.md) report.
 
 ## Operator desk
 
@@ -75,6 +81,16 @@ A person closes a difference with a name and a reason. That moves no money ([why
 
 If Settle stops answering, the page keeps the last data and says how old it is. "Paid" means an entry in Settle's own ledger. No real bank is involved.
 
+## Banks
+
+![The page about the banks: one bank with its payments by state, and the latest messages](images/console-banks.png)
+
+One entry for each bank: whether it answers now and how fast, how it usually decides, whether its books survive a crash, its payments in the last 24 hours by state, what will be paid at the next settlement, and the latest messages in both directions with a link to each payment.
+
+An operator can make a bank fail for everybody's payments until they put it back, for example **It is out of order**. Payments then wait in transit, and nobody is refunded on a guess. The same page makes the simulated central bank lose, miss or refuse the next request.
+
+A bank is asked at most once a second, however many people look.
+
 ## Failure lab
 
 Each run is real and is one payment of its own. Settle opens an account with R250.00, tells the chosen bank to treat this one payment badly, and pays account B-200. The page draws what Settle records until the payment ends. Other payments to the bank are not affected, so several people can use the lab at once ([ADR-0021](../adr/0021-a-lab-run-breaks-one-payment.md)). The examples below use SIMA. SIMB takes five seconds longer to decide.
@@ -85,6 +101,7 @@ Each run is real and is one payment of its own. Settle opens an account with R25
 | Stop halfway | Pays, sends the status and half of its answer, then goes silent | Paid once |
 | Lose the instruction | Never receives the payment | Refunded once, after the instruction expired |
 | Deliver it late | Receives it after it expired | Refunded once |
+| Put it out of order | Answers every attempt with an error for a few seconds | Paid once, at a later attempt with the same id |
 | Crash the bank | Stops right after paying | Paid once, when SIMA is back |
 | Answer twice | Sends the same report two times | Paid once |
 | Contradict itself | Says paid, then says rejected | Paid once, with a conflict on the desk |
@@ -97,13 +114,15 @@ The bank may accept the instruction of a run for at most 20 seconds, also where 
 
 If a run has no outcome in the longest time it can take, because the bank stays away, the page says "Not decided yet". Settle then keeps the money in transit and goes on asking, and the desk shows how it ends.
 
+Each run shows six things: what is simulated, what is expected, what happened (the drawing), how Settle handled it, the ledger entries, and whether the invariants held.
+
 The verdict is not scripted. It compares three independent things:
 
 - how much SIMA's own books say it paid;
 - how much the payer has left;
 - the invariant checker, run on this payment.
 
-If they do not agree on "paid once" or "refunded once", the page says something is wrong.
+What happened is then compared with what was expected. The two can differ and still be right: a bank that stays away too long makes a refund of what usually ends paid. If the three do not agree on "paid once" or "refunded once", the page says something is wrong.
 
 ## Guests
 
@@ -113,6 +132,7 @@ If the deployment allows it, the sign-in page offers "Look around as a guest". A
 
 | Endpoint | Purpose |
 |---|---|
+| `GET /ops/overview`, `GET /ops/banks`, `GET /ops/banks/{code}/messages` | The overview, and what goes on with each bank |
 | `GET /ops/desk` | Open items with what may be done about each, money in transit, and the last 20 finished payments |
 | `GET /ops/payments/{id}/history` | States, deliveries, enquiries, reports and operator actions, in order, with the ledger entries and the settlement cycle |
 | `GET /ops/ledger-entries/{id}` | One ledger entry with its accounts |

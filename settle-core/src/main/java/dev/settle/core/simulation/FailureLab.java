@@ -42,6 +42,8 @@ public class FailureLab {
     /** Long enough for a few attempts, and short enough to watch. */
     private static final Duration LIFETIME = Duration.ofSeconds(20);
     private static final Duration RESTART = Duration.ofMinutes(2);
+    /** Settle tries about three times in vain. */
+    private static final Duration OUTAGE = Duration.ofSeconds(5);
 
     /**
      * @param available whether it can end as described with this bank
@@ -162,6 +164,7 @@ public class FailureLab {
         return switch (scenario) {
             case LOSE_INSTRUCTION, DELIVER_LATE -> conclusive().plus(resolution.sweepInterval());
             case CRASH_BANK -> Duration.ofMinutes(1);
+            case BANK_DOWN -> outage(lifetime()).plusSeconds(4); // the pauses between attempts get longer
             default -> network.requestTimeout().plus(resolution.sweepInterval());
         };
     }
@@ -170,6 +173,12 @@ public class FailureLab {
     private Duration givesUpAfter(Scenario scenario) {
         Duration longest = conclusive().plus(resolution.maxEnquiryDelay()).plus(network.requestTimeout().multipliedBy(2)).plusSeconds(10);
         return scenario == Scenario.CRASH_BANK ? longest.plus(RESTART) : longest;
+    }
+
+    /** Over well before the instruction expires, so that a later attempt still gets through. */
+    private static Duration outage(Duration instructionLifetime) {
+        Duration third = instructionLifetime.dividedBy(3);
+        return third.compareTo(OUTAGE) < 0 ? third : OUTAGE;
     }
 
     /** The simulator's settings for a scenario. See docs/design/failure-handling.md. */
@@ -181,6 +190,7 @@ public class FailureLab {
             case STALL_ANSWER -> Map.of("instructionFault", "STALL_ANSWER", "holdMillis", 30_000, "reportCopies", 0);
             case LOSE_INSTRUCTION -> Map.of("instructionFault", "LOSE");
             case DELIVER_LATE -> Map.of("instructionFault", "ARRIVE_LATE", "holdMillis", instructionLifetime.plusSeconds(2).toMillis());
+            case BANK_DOWN -> Map.of("instructionFault", "UNAVAILABLE", "recoverAfterMillis", outage(instructionLifetime).toMillis());
             case CRASH_BANK -> Map.of("instructionFault", "CRASH_AFTER_PROCESSING");
             case ANSWER_TWICE -> Map.of("reportCopies", 2);
             case CONTRADICT -> Map.of("contradictReport", true);

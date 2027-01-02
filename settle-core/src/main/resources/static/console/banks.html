@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Banks · Settle</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="console.css">
+  <link rel="modulepreload" href="common.js">
+  <link rel="modulepreload" href="payment.js">
+</head>
+<body>
+<div class="app loading">
+  <nav class="menu" id="menu" aria-label="Main">
+    <div class="brand">Settle</div>
+    <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="menu-links">Menu</button>
+    <div class="links" id="menu-links">
+      <a href="overview.html"><span>Overview</span></a>
+      <a href="desk.html"><span>Operator desk</span><span id="count"></span></a>
+      <a href="payments.html"><span>Payments</span></a>
+      <a href="accounts.html"><span>Accounts</span></a>
+      <a href="incoming.html"><span>Incoming</span></a>
+      <a href="settlement.html"><span>Settlement</span></a>
+      <a href="banks.html" aria-current="page"><span>Banks</span></a>
+      <a href="lab.html"><span>Failure lab</span></a>
+      <a href="/swagger-ui.html"><span>API docs</span></a>
+      <p>Simulator. No real banks and no real money.</p>
+    </div>
+  </nav>
+  <main class="work">
+    <p class="notice" id="notice" role="alert" hidden></p>
+    <h1 id="heading">Banks</h1>
+    <p class="muted">Each bank is a program of its own with its own books. Settle knows only what it says. The numbers are from the last 24 hours.</p>
+    <div class="queue" id="banks"></div>
+    <section id="central" hidden>
+      <h2>The central bank</h2>
+      <p class="muted">It moves the net amounts between the banks at the cut-off. It is simulated too.</p>
+      <p id="central-state"></p>
+      <form class="try" id="central-form">
+        <label class="field">How it treats Settle’s next request <select id="central-scenario">
+          <option value="NORMAL">As usual</option>
+          <option value="LOSE_ANSWER">It moves the money, and its answer gets lost</option>
+          <option value="STAY_SILENT">It does not hear the request</option>
+          <option value="REFUSE">It refuses, because a bank has no money there</option>
+        </select></label>
+        <button class="submit" id="central-submit">Set it</button>
+        <p class="error" id="central-error" role="alert" hidden></p>
+      </form>
+    </section>
+  </main>
+  <section class="detail" aria-label="Selected bank">
+    <button type="button" class="back" id="back">Back to the list</button>
+    <div id="selected" hidden>
+      <span class="pill" id="state"></span>
+      <div class="sum" id="name"></div>
+      <p class="parties" id="says"></p>
+      <ul class="banks" id="facts"></ul>
+      <form class="action" id="control" hidden>
+        <h2>Make this bank fail</h2>
+        <p>This meets everybody’s payments to it until you put it back. The <a href="lab.html">failure lab</a> does it for one payment.</p>
+        <label>How it treats every payment from now on <select id="scenario"></select></label>
+        <button class="submit" id="set">Set it</button>
+        <p class="error" id="error" role="alert" hidden></p>
+      </form>
+      <h2>Latest messages</h2>
+      <ol class="steps" id="messages"></ol>
+      <p class="muted" id="no-messages" hidden>No message lately.</p>
+    </div>
+  </section>
+</div>
+<script type="module" src="banks.js"></script>
+</body>
+</html>

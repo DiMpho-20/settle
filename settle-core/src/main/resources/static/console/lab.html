@@ -16,11 +16,13 @@
     <div class="brand">Settle</div>
     <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="menu-links">Menu</button>
     <div class="links" id="menu-links">
+      <a href="overview.html"><span>Overview</span></a>
       <a href="desk.html"><span>Operator desk</span><span id="count"></span></a>
       <a href="payments.html"><span>Payments</span></a>
       <a href="accounts.html"><span>Accounts</span></a>
       <a href="incoming.html"><span>Incoming</span></a>
       <a href="settlement.html"><span>Settlement</span></a>
+      <a href="banks.html"><span>Banks</span></a>
       <a href="lab.html" aria-current="page"><span>Failure lab</span></a>
       <a href="/swagger-ui.html"><span>API docs</span></a>
       <p>Simulator. No real banks and no real money.</p>
@@ -31,18 +33,26 @@
     <label class="field" id="choose-bank" hidden>Bank <select id="bank"></select></label>
     <div class="faults-list" id="faults"></div>
     <p class="small muted">Each run is a payment of its own. The failure meets only that payment.</p>
+    <p class="small muted">Settle itself can fail too. Nobody can stop it from a page, so that is tested with real crashes: <a href="https://settle-docs.netlify.app/design/chaos-testing/#results">what happened to 8,646 payments</a>.</p>
     <p class="small muted" id="guest-hint" hidden>You are a guest: you can run everything here that does not stop a bank.</p>
   </section>
   <main class="run">
     <p class="notice" id="notice" role="alert" hidden></p>
     <h2 id="title">Choose a failure to run it</h2>
     <p class="muted" id="subtitle">Settle makes a real payment of R250.00 to the simulated bank, <span class="bank-name">SIMA</span>.</p>
+    <p class="expected" id="expected"></p>
     <div class="sides"><span>Settle</span><span class="bank-name">SIMA</span></div>
     <div class="chart" id="chart"></div>
-    <p class="small muted">This is what Settle has recorded. A dashed red line is a message that got no answer.</p>
+    <p class="small muted">This is what Settle has recorded. A dashed red line is a message that got no answer, or an error.</p>
+    <section id="ledger" hidden>
+      <h2>In the ledger</h2>
+      <p class="small muted">Every step that moves money is one entry, and its debits equal its credits.</p>
+      <div class="scroll"><table class="ledger" id="entries"></table></div>
+    </section>
   </main>
   <section class="result" id="result" aria-live="polite" aria-label="Result">
     <div class="verdict" id="verdict">Ready</div>
+    <p class="why" id="as-expected"></p>
     <p class="why" id="why">When a run ends, both sides' books are compared here.</p>
     <div id="evidence" hidden>
       <h2 id="books-title">What the books say</h2>

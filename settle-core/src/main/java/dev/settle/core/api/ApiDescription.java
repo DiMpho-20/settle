@@ -72,6 +72,9 @@ class ApiDescription {
         describe("POST /sim/accounts/{id}/deposits", "Accounts", "Put synthetic money on a customer's account, at most once per Idempotency-Key", 204, 400, 404, 409, 422);
         describe("GET /ops/ledger-entries/{id}", "Accounts", "Read a ledger entry with its debits and credits", 200, 404);
 
+        describe("GET /ops/overview", "Operations", "Settle in numbers: the last 24 hours, what waits, and the next settlement", 200);
+        describe("GET /ops/banks", "Operations", "List the banks with whether they answer and what went on with them in the last 24 hours", 200);
+        describe("GET /ops/banks/{code}/messages", "Operations", "List the latest messages between Settle and a bank", 200, 404);
         describe("GET /ops/desk", "Operations", "Everything the operator desk shows", 200);
         describe("GET /ops/unresolved-payments", "Operations", "List payments without an outcome that are older than a number of seconds", 200, 400);
         describe("POST /ops/payments/{id}/resolution", "Operations", "Decide the outcome of a payment by evidence from outside Settle", 200, 400, 404, 409, 422);

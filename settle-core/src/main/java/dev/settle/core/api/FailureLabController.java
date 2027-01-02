@@ -7,6 +7,7 @@ import dev.settle.core.simulation.FailureLab;
 import dev.settle.core.simulation.Scenario;
 import dev.settle.core.simulation.SimulatedBanks;
 import java.util.List;
+import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -76,7 +77,9 @@ class FailureLabController {
         if (request.scenario() == Scenario.NORMAL) {
             simulated.behaveAsUsual(bank);
         } else {
-            simulated.behave(bank, FailureLab.behaviour(request.scenario(), resolution.instructionLifetime()));
+            // A run of the lab has an outage of seconds. Here somebody decides when it is over.
+            simulated.behave(bank, request.scenario() == Scenario.BANK_DOWN ? Map.of("instructionFault", "UNAVAILABLE", "enquiriesUnavailable", true)
+                    : FailureLab.behaviour(request.scenario(), resolution.instructionLifetime()));
         }
         return ResponseEntity.noContent().build();
     }

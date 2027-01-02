@@ -8,7 +8,7 @@ Who may do what where Settle requires a login, and how much one visitor may ask 
 |---|---|---|---|---|
 | Homepage, login, sign-up, health check, description of the API | Yes | Yes | Yes | Yes |
 | Own account, statement, profile and password under `/me` | | | Yes | |
-| See the desk, payments, settlement and incoming payments | | Without names | Without names | Yes |
+| See the overview, the banks, the desk, payments, settlement and incoming payments | | Without names | Without names | Yes |
 | See accounts and their statements | | Own demo accounts | Own demo accounts | Yes |
 | Open accounts and deposit synthetic money | | At most 10 accounts, R10,000 for each deposit, no overdraft | As a guest | Yes |
 | Make a payment | | From and to own demo accounts, or to another bank | Also from their own account | Yes |

@@ -1,4 +1,4 @@
-import { $, api, el, guest, loaded, money, notice } from './common.js';
+import { $, api, el, entryRows, guest, loaded, money, notice } from './common.js';
 
 let bank = 'SIMA';
 const AMOUNT = '250.00';
@@ -13,11 +13,14 @@ const FAULTS = [
     paid: 'Half an answer is no answer. Settle hung up, asked what happened, and got proof.',
     naive: 'It limits only the wait for the first byte. The call never ends, and other work waits behind it.' },
   { scenario: 'LOSE_INSTRUCTION', name: 'Lose the instruction', text: 'SIMA never receives the payment', title: 'The instruction never reaches SIMA', waits: 'Settle waits until the instruction can no longer arrive.',
-    refunded: 'Thandi got the money back, but only after the instruction could no longer arrive.',
+    expected: 'refunded', refunded: 'Thandi got the money back, but only after the instruction could no longer arrive.',
     naive: 'It refunds at once. If the instruction was only slow, SIMA still pays it later.' },
   { scenario: 'DELIVER_LATE', name: 'Deliver it late', text: 'It turns up after it expired', title: 'The instruction arrives after it expired', waits: 'Settle waits until the instruction can no longer arrive.',
-    refunded: 'SIMA refused the late instruction, so refunding Thandi was safe.',
+    expected: 'refunded', refunded: 'SIMA refused the late instruction, so refunding Thandi was safe.',
     naive: 'It refunds early and sets no expiry, so SIMA pays when the instruction turns up.' },
+  { scenario: 'BANK_DOWN', name: 'Put it out of order', text: 'SIMA cannot take payments for a few seconds', title: 'SIMA cannot take payments for a few seconds', waits: 'SIMA has to take payments again first.',
+    paid: 'Settle kept the money in transit, tried again with the same id, and SIMA paid it once.',
+    naive: 'It gives up after the first error and refunds, or sends a new payment and risks paying twice.' },
   { scenario: 'CRASH_BANK', name: 'Crash the bank', text: 'SIMA stops right after paying', title: 'SIMA crashes right after paying', waits: 'SIMA has to start again first.',
     paid: 'SIMA wrote the payment down before it stopped, and could answer once it was back.',
     naive: 'It reads the dropped connection as a failure and refunds money SIMA has paid.' },
@@ -28,6 +31,8 @@ const FAULTS = [
     paid: 'The payment stays cleared. Settle kept both statements and moved no more money.',
     naive: 'It believes the last message and refunds money SIMA may have paid.' },
 ];
+
+const EXPECTED = { paid: 'the payment ends cleared, and the bank has paid it once.', refunded: 'the bank never pays it, and the payer is refunded once.' };
 
 /** What Settle checks about this payment and its customers after a run. */
 const CHECKS = [['L1', 'Every entry adds up to zero'], ['L4', 'Balances add up from entries'], ['L6', 'Nobody is below their limit'],
@@ -94,6 +99,7 @@ function showWaiting(fault) {
   $('result').classList.remove('wrong');
   $('verdict').textContent = 'Running';
   $('why').textContent = `This usually takes ${span(option(fault)?.expectedSeconds ?? 5)}.${fault.waits ? ' ' + named(fault.waits) : ''}`;
+  $('as-expected').textContent = '';
   $('evidence').hidden = true;
   $('naive-box').hidden = true;
 }
@@ -120,6 +126,8 @@ function showResult(fault, books) {
   const broken = violations.length > 0;
   $('result').classList.toggle('wrong', broken || !(once || refunded));
   $('verdict').textContent = broken || !(once || refunded) ? 'Something is wrong' : once ? 'Paid once' : 'Refunded once';
+  const asExpected = (fault.expected ?? 'paid') === 'paid' ? once : refunded;
+  $('as-expected').textContent = broken || !(once || refunded) ? '' : asExpected ? 'As expected.' : 'Not the usual end, and just as safe: the money went one way only.';
   $('why').textContent = broken ? 'An invariant is broken. See below.'
     : once ? named(fault.paid ?? 'The instruction got through in the end, and SIMA paid it once.')
       : refunded ? named(fault.refunded ?? 'SIMA never paid it, so Thandi got the money back.')
@@ -145,11 +153,15 @@ async function follow(run, fault) {
   let state = 'ACCEPTED';
   while (Date.now() < deadline) {
     try {
-      const { payment, events } = await api(`/ops/payments/${run.paymentId}/history`);
+      const { payment, events, entries } = await api(`/ops/payments/${run.paymentId}/history`);
       failures = 0;
       state = payment.state;
       const rows = chartRows(events);
       if (rows.length !== $('chart').childElementCount) $('chart').replaceChildren(...rows);
+      if (entries.length) {
+        $('ledger').hidden = false;
+        $('entries').replaceChildren(...entryRows(entries));
+      }
       const ended = ['CLEARED', 'SETTLED', 'REVERSED', 'REJECTED'].includes(state);
       if (ended && (!fault.conflict || events.some(e => e.outcome === 'CONFLICT'))) return true;
     } catch (e) {
@@ -189,6 +201,8 @@ async function run(fault) {
   notice();
   $('title').textContent = named(fault.title);
   $('subtitle').textContent = `Thandi pays ${money(AMOUNT, 'ZAR')} to account ${plan.account} at ${bank}.`;
+  $('expected').textContent = `Expected: ${EXPECTED[fault.expected ?? 'paid']}`;
+  $('ledger').hidden = true;
   $('chart').replaceChildren();
   showWaiting(fault);
   follower($('title'));

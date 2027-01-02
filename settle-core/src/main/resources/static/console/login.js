@@ -56,8 +56,8 @@ $('login').addEventListener('submit', async event => {
       : response.status === 429 ? `Too many failed attempts. Try again in ${response.headers.get('Retry-After')} s.` : 'That name and password did not match.');
     return;
   }
-  // An operator goes to the desk or the page they asked for, a customer to their own account.
-  location.href = /\/(console|account)\//.test(response.url) ? response.url : '/console/desk.html';
+  // An operator goes to the overview or the page they asked for, a customer to their own account.
+  location.href = /\/(console|account)\//.test(response.url) ? response.url : '/console/overview.html';
 });
 
 /** Guests are only offered where Settle lets them in, and the form only where there is a login. */
@@ -70,7 +70,7 @@ fetch('/login/options', { headers: securityHeaders() }).then(r => r.json()).then
 $('enter').addEventListener('click', async () => {
   try {
     const response = await fetch('/login/guest', { method: 'POST', headers: securityHeaders('POST') });
-    if (response.ok) location.href = '/console/desk.html';
+    if (response.ok) location.href = response.headers.get('Location') ?? '/console/overview.html';
     else show(response.status === 429 ? 'Too many guests are looking around. Try again in a minute.' : EXPIRED);
   } catch {
     show('Settle does not answer. Is it running?');

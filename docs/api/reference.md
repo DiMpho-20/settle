@@ -619,6 +619,51 @@ Statements that a bank sent and Settle could not use, at most 100. Only those wi
 
 What the [console](../design/operator-console.md) reads.
 
+### `GET /ops/overview`
+
+Settle in numbers, without anybody's name.
+
+| Field | Holds |
+|---|---|
+| `now` | Settle's own clock |
+| `payments`, `incoming` | How many were made or received in the last 24 hours, by the state they are in now |
+| `returned` | How many of those payments send an incoming payment back |
+| `inTransit` | Money taken from payers with no outcome yet, per currency |
+| `waiting` | What waits: payments by state (`inFlight`), the outbox, and what needs a person (`deadLetters`, `unreviewedConflicts`, `openExceptions`, `refusedStatements`) |
+| `cycles` | The settlement cycles that take payments now, with `closesAt` and how many `payments` they have |
+| `settled` | The cycle that was settled last, or `null` |
+
+### `GET /ops/banks`
+
+Every bank with its `health` now and its `activity` in the last 24 hours.
+
+```json
+[
+  {
+    "code": "SIMA",
+    "name": "Simulated Bank A",
+    "health": {
+      "reachable": true,
+      "answerMs": 7,
+      "about": { "bankCode": "SIMA", "keepsBooks": true, "booksSince": "2027-01-02T09:00:00Z", "profile": "RELIABLE", "asUsual": true }
+    },
+    "activity": {
+      "outgoing": { "CLEARED": 3, "REVERSED": 1 },
+      "incoming": { "CREDITED": 2 },
+      "owed": [{ "amount": "750.00", "currency": "ZAR" }]
+    }
+  }
+]
+```
+
+`about` is `null` while the bank does not answer, and `asUsual` is `false` while it was told to fail. `owed` is what has cleared and not been settled: positive if Settle pays the bank.
+
+### `GET /ops/banks/{code}/messages`
+
+The latest 20 messages in both directions, newest first, each with `at`, `kind` (`INSTRUCTION`, `ENQUIRY`, `REPORT` or `PAYMENT`), `what` came of it, `durationMs` and `paymentId`.
+
+**Errors:** `404` (unknown bank)
+
 ### `GET /ops/desk`
 
 | Field | Holds |
@@ -824,6 +869,7 @@ Makes a simulated bank fail in a named way for every payment until it is changed
 | `STALL_ANSWER` | Pays, starts to answer, then stops halfway for 30 seconds |
 | `LOSE_INSTRUCTION` | Never receives the instruction |
 | `DELIVER_LATE` | Receives it after it expired |
+| `BANK_DOWN` | Answers payments and enquiries with an error, until it is changed. In a run of the lab only payments, and for a few seconds |
 | `CRASH_BANK` | Stops right after paying |
 | `ANSWER_TWICE` | Sends the same report twice |
 | `CONTRADICT` | Reports one outcome, then the opposite |

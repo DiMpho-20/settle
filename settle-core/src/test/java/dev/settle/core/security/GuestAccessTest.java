@@ -45,7 +45,7 @@ class GuestAccessTest {
             .encodeToString("operator:correct horse battery".getBytes(StandardCharsets.UTF_8));
 
     /** Written out here on purpose: opening something else to guests has to be done in two places. */
-    static final Set<String> READABLE = Set.of("/", "/session", "/ops/desk", "/ops/payments/{id}/history",
+    static final Set<String> READABLE = Set.of("/", "/session", "/ops/overview", "/ops/banks", "/ops/banks/{code}/messages", "/ops/desk", "/ops/payments/{id}/history",
             "/ops/incoming-payments", "/ops/incoming-payments/{id}", "/ops/ledger-entries/{id}", "/ops/settlement-cycles", "/ops/settlement-cycles/{id}",
             "/ops/reconciliation-exceptions", "/ops/refused-statements", "/sim/banks", "/sim/lab", "/sim/lab/runs/{paymentId}/books",
             "/payments", "/accounts", "/accounts/{id}", "/accounts/{id}/statement");
@@ -87,7 +87,7 @@ class GuestAccessTest {
 
         assertThat(get("/session").body()).isEqualTo("{\"loginRequired\":true,\"user\":\"guest\",\"guest\":true,\"customer\":false}");
         assertThat(asOperator("/session").body()).contains("\"user\":\"operator\"", "\"guest\":false");
-        for (String page : List.of("desk", "incoming", "settlement", "lab")) {
+        for (String page : List.of("overview", "desk", "incoming", "settlement", "banks", "lab")) {
             assertThat(get("/console/" + page + ".html").statusCode()).as(page).isEqualTo(200);
         }
     }

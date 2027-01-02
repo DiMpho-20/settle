@@ -4,6 +4,7 @@ import dev.settle.core.paymentswitch.Participant;
 import dev.settle.core.paymentswitch.ParticipantTokens;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.function.Function;
 import org.springframework.http.MediaType;
@@ -20,8 +21,13 @@ import org.springframework.web.client.RestClientException;
 @Component
 public class SimulatedBanks {
 
-    /** @param keepsBooks whether the bank still knows its payments after a restart */
-    record About(String bankCode, boolean keepsBooks) {}
+    /**
+     * @param keepsBooks whether the bank still knows its payments after a restart
+     * @param booksSince since when it knows all of them
+     * @param profile what the bank is usually like, for example RELIABLE or SLOW
+     * @param asUsual false while it has been asked to fail; null from a bank that does not say
+     */
+    public record About(String bankCode, boolean keepsBooks, Instant booksSince, String profile, Boolean asUsual) {}
 
     private record Credits(long credits) {}
 
@@ -51,7 +57,7 @@ public class SimulatedBanks {
                 .contentType(MediaType.APPLICATION_JSON).body(behaviour).retrieve().toBodilessEntity());
     }
 
-    About about(Participant bank) {
+    public About about(Participant bank) {
         return call(bank, client -> client.get().uri("/about").retrieve().body(About.class));
     }
 

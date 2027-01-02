@@ -242,7 +242,7 @@ class CustomerBrowserTest {
         page.locator("#username").fill("operator");
         page.locator("#password").fill("correct horse battery");
         button("Log in").click();
-        assertThat(page).hasURL(url + "/console/desk.html");
+        assertThat(page).hasURL(url + "/console/overview.html");
         assertThat(page.navigate(url + "/console/nowhere.html").status()).isEqualTo(404);
         assertThat(page.locator("h1")).hasText("There is no such page.");
         signUp("Thandi", email);

@@ -86,7 +86,7 @@ class CustomerAccountsTest {
     /** All tests share one address, and wrong passwords of several would add up to a pause. A right one ends the count. */
     @AfterEach
     void forgetFailedLogins() throws Exception {
-        assertThat(new Visitor(port).logIn("operator", "correct horse battery")).isEqualTo("/console/desk.html");
+        assertThat(new Visitor(port).logIn("operator", "correct horse battery")).isEqualTo("/console/overview.html");
     }
 
     @Test
@@ -330,9 +330,9 @@ class CustomerAccountsTest {
         visitor.get("/console/login.html");
         assertThat(visitor.post("/login/guest", "").statusCode()).isEqualTo(204);
         assertThat(visitor.get("/me").statusCode()).as("as a guest").isEqualTo(403);
-        assertThat(visitor.logIn("operator", "correct horse battery")).as("the operator still lands on the desk").isEqualTo("/console/desk.html");
+        assertThat(visitor.logIn("operator", "correct horse battery")).as("the operator still lands on the overview").isEqualTo("/console/overview.html");
         assertThat(visitor.get("/me").statusCode()).as("as the operator").isEqualTo(403);
-        assertThat(visitor.get("/account/index.html").headers().firstValue("Location")).get().asString().endsWith("/console/desk.html");
+        assertThat(visitor.get("/account/index.html").headers().firstValue("Location")).get().asString().endsWith("/console/overview.html");
     }
 
     @Test
