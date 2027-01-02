@@ -5,8 +5,8 @@
 | **Date** | 2 January 2027 |
 | **Audited commit** | [`e3170ab`](https://github.com/DiMpho-20/settle/commit/e3170ab) on `main`, and the fixes below that followed it in [PR 81](https://github.com/DiMpho-20/settle/pull/81) |
 | **Question** | Can somebody who has never seen Settle use all of it, and is the money right whatever they do? |
-| **Answer** | Yes in the repository and on a local copy. The live site works, but on 2 January it still ran an older version without guests ([deployment](#g-deployment)) |
-| **Findings** | 0 critical, 1 high, 2 medium, 6 low. Eight are fixed. The high one needs the owner's Render account |
+| **Answer** | Yes: in the repository, on a local copy and, since the afternoon of 2 January, on the live site ([deployment](#g-deployment)) |
+| **Findings** | 0 critical, 1 high, 2 medium, 6 low. All nine are fixed |
 
 The audit starts again from the code, and does not rely on the [audit of 1 January](AUDIT_REMEDIATION.md). Whatever could not be checked says so.
 
@@ -14,7 +14,7 @@ The audit starts again from the code, and does not rely on the [audit of 1 Janua
 
 | ID | Severity | Finding | Evidence | What was done | Status |
 |---|---|---|---|---|---|
-| F-01 | High | The live site does not run what is on `main`, and visitors cannot look around as a guest | Its pages are those of `a78da68`, two hours after `e3170ab` had passed every check. `/login/options` answers `"guest":false`, while `render.yaml` says `true` | The steps are in [Remaining work](REMAINING_WORK.md#r-01-bring-the-live-site-up-to-date) | Open: needs the owner's Render account |
+| F-01 | High | The live site does not run what is on `main`, and visitors cannot look around as a guest | Its pages are those of `a78da68`, two hours after `e3170ab` had passed every check. `/login/options` answers `"guest":false`, while `render.yaml` says `true` | The owner took over the new settings in Render and deployed `main`. Checked again on the live site at 15:08 the same day | Fixed. Whether later merges arrive by themselves is [R-01](REMAINING_WORK.md#r-01-make-sure-that-render-deploys-by-itself) |
 | F-02 | Medium | With the login on, Prometheus got `401` from Settle and the banks, and two demo scripts got `403` | Both targets down, dashboard empty | Both sign in now. CI runs them against a stack with the login on ([PR 80](https://github.com/DiMpho-20/settle/pull/80)) | Fixed |
 | F-03 | Medium | The nightly check of the safeguards would have failed: one of its entries no longer fitted the code | "a guest sees who the customers are: the code to change was found 0 times" | Entry corrected. CI now checks on every push that all of them fit | Fixed |
 | F-04 | Low | A background job whose every run fails showed only in the log | `BackgroundJobsTest` failed before the change | A metric for the time since the last success, and the health check names the job ([PR 80](https://github.com/DiMpho-20/settle/pull/80)) | Fixed |
@@ -103,14 +103,14 @@ Three places, checked separately:
 
 | | Local copy | CI (the nearest thing to a staging environment) | Live site |
 |---|---|---|---|
-| Version | The audited commit | The audited commit | `a78da68` of 1 January |
+| Version | The audited commit | The audited commit | One with the overview, so PR 79 or later. The site does not say which commit it runs |
 | Starts, database connected | Yes | Yes, in Compose | Yes, `/actuator/health` is `UP` |
 | Sign-up and login | Passed | Passed | Passed |
-| Payment to another bank | Passed | Passed | Passed. The bank was asleep, so R50 waited as `UNKNOWN` for 100 seconds and then cleared, once |
+| Payment to another bank | Passed | Passed | Passed. The bank was asleep, so R50 waited as `UNKNOWN` for 80 seconds and then cleared, once |
 | The same request twice | One payment | One payment | One payment |
 | What a customer must not open | Refused | Refused | Refused |
-| Guest access | Passed | Passed | **Not available** (F-01) |
-| Overview, banks, failure lab | Passed | Passed | Not checked: needs guest access or the new version |
+| Guest access | Passed | Passed | Passed |
+| Overview, banks, failure lab | Passed | Passed | Passed. Stopping the bank in the middle of its answer ended after 3.2 seconds, paid once. All eleven pages opened at 1280 and 390 pixels without an error |
 | Backup and restore | Passed (`BackupAndRestoreTest`) | Passed | Not tried on Neon |
 | Monitoring | Prometheus saw both targets | Same | Health check only. Nobody is told when it fails |
 
@@ -126,4 +126,4 @@ Everything else is in [Remaining work](REMAINING_WORK.md).
 
 ## Assessment
 
-**Ready as a public demonstration** once the live site runs this version. **Not meant for real money:** it has no connection to real banks, one operator and no fraud checks, which is the [scope](../project/overview.md) it was built for.
+**Ready as a public demonstration.** **Not meant for real money:** it has no connection to real banks, one operator and no fraud checks, which is the [scope](../project/overview.md) it was built for.

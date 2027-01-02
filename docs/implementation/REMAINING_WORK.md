@@ -4,23 +4,25 @@ What is not done after the [final audit](FINAL_AUDIT.md) of 2 January 2027. Ever
 
 | Priority | Meaning | Items |
 |---|---|---|
-| P0 | Blocks the release | R-01 |
-| P1 | Important | R-02 |
+| P0 | Blocks the release | None |
+| P1 | Important | R-01, R-02 |
 | P2 | Improvement | R-03 to R-09 |
 | P3 | Optional | R-10 to R-16 |
 
 ## P0
 
-### R-01 Bring the live site up to date
-
-- **What:** [dm20-settle.onrender.com](https://dm20-settle.onrender.com) runs the version of 1 January and does not let guests in.
-- **Why it remains:** Render has neither deployed the later merges nor taken the new variables of the Blueprint. Both are settings in the owner's account.
-- **Impact:** visitors have to sign up before they see anything, and cannot open the console or the failure lab.
-- **Where:** `render.yaml`, the Render dashboard.
-- **Needed:** sync the Blueprint, or set the variables that are missing by hand, with the values in `render.yaml`. Set **Auto-Deploy** to **After CI Checks Pass** on both services, and deploy the latest commit ([steps](../deployment.md#first-deployment)).
-- **Owner must act:** yes.
+Nothing.
 
 ## P1
+
+### R-01 Make sure that Render deploys by itself
+
+- **What:** on 2 January, [dm20-settle.onrender.com](https://dm20-settle.onrender.com) stayed on an older version after four merges, until the owner stepped in. It is up to date now.
+- **Why it remains:** whether the next merge arrives by itself depends on a setting that only the owner can see.
+- **Impact:** the live site can fall behind `main` without anybody noticing.
+- **Where:** the Render dashboard, **Settings** of `dm20-settle` and `dm20-settle-bank`.
+- **Needed:** **Auto-Deploy** set to **After CI Checks Pass** on both. Then compare the newest deployment in Render with the newest commit on `main`.
+- **Owner must act:** yes.
 
 ### R-02 Protect `main`
 
