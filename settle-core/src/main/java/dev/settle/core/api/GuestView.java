@@ -59,8 +59,13 @@ final class GuestView {
     }
 
     static LedgerEntry of(LedgerEntry entry) {
+        return of(entry, null);
+    }
+
+    /** @param own the name of the reader's own account; null if they have none */
+    static LedgerEntry of(LedgerEntry entry, String own) {
         List<LedgerEntry.Line> lines = entry.lines().stream().map(line -> line.customer()
-                ? new LedgerEntry.Line(CUSTOMER, line.debit(), line.credit(), true) : line).toList();
+                ? new LedgerEntry.Line(line.account().equals(own) ? "Your account" : CUSTOMER, line.debit(), line.credit(), true) : line).toList();
         return new LedgerEntry(entry.id(), entry.type(), entry.currency(), entry.createdAt(), lines);
     }
 

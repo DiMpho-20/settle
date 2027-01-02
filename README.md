@@ -12,7 +12,7 @@ Messages between banks are delivered *at least* once. Each side recognises a rep
 | **Try it without an account** | [Log in page](https://dm20-settle.onrender.com/console/login.html), then **Look around as a guest** |
 | **Documentation** | **[settle-docs.netlify.app](https://settle-docs.netlify.app/)** |
 | **API** | Base URL `https://dm20-settle.onrender.com`, [every endpoint with examples](https://settle-docs.netlify.app/api/reference/) |
-| **API in the browser** | [Swagger UI](https://dm20-settle.onrender.com/swagger-ui.html), for the operator only. [Locally](#run-it-on-your-own-computer) it needs no login |
+| **API in the browser** | [Swagger UI](https://dm20-settle.onrender.com/swagger-ui.html), open to everyone to read. Sending a request needs a login, except [locally](#run-it-on-your-own-computer) |
 | **Is it up?** | [Health check](https://dm20-settle.onrender.com/actuator/health) |
 
 The app runs on a free server that sleeps when nobody uses it, so the first page can take two to three minutes.

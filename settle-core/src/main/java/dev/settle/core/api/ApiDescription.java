@@ -14,6 +14,7 @@ import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import io.swagger.v3.oas.models.servers.Server;
 import io.swagger.v3.oas.models.tags.Tag;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -92,10 +93,13 @@ class ApiDescription {
         describe("POST /ops/incoming-payments/{id}/return", "Incoming payments", "Send the whole amount back to where it came from, at most once", 201, 202, 400, 404, 409, 422, 503);
 
         describe("POST /sign-up", "Customer's own account", "Open an account for oneself", 204, 400, 404, 409, 422);
-        describe("GET /me", "Customer's own account", "Read the own name, account and balance", 200);
-        describe("GET /me/payments", "Customer's own account", "List what came in and went out", 200);
+        describe("GET /me", "Customer's own account", "Read the own name, email, account and balance", 200);
+        describe("GET /me/payments", "Customer's own account", "List what came in and went out page by page, or look for an account number or a note", 200, 400);
+        describe("GET /me/payments/{id}", "Customer's own account", "Read one of the own payments, with what happened to it and its ledger entries", 200, 404);
+        describe("GET /me/statement", "Customer's own account", "Read what moved on the own account, with the balance after each movement", 200, 400);
         describe("POST /me/payments", "Customer's own account", "Pay somebody, at most once per Idempotency-Key", 201, 202, 400, 409, 422, 503);
-        describe("POST /me/deletion", "Customer's own account", "Delete the own name, email and password and close the account", 204, 400, 409, 422);
+        describe("POST /me/password", "Customer's own account", "Choose a new password, which signs the customer out everywhere else", 204, 400, 422);
+        describe("POST /me/deletion", "Customer's own account", "Delete the own name, email, notes and password and close the account", 204, 400, 409, 422);
 
         describe("GET /sim/banks", "Simulation", "List the simulated banks", 200);
         describe("PUT /sim/banks/{code}/scenario", "Simulation", "Choose how a simulated bank fails from now on", 204, 400, 404, 409, 503);
@@ -144,6 +148,7 @@ class ApiDescription {
 
                 **Limits.** One address may send a limited number of requests per minute. Above that the answer is 429."""))
                 .tags(GROUPS.entrySet().stream().map(group -> new Tag().name(group.getKey()).description(group.getValue())).toList())
+                .servers(List.of(new Server().url("/").description("This copy of Settle")))
                 .schemaRequirement("login", new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("basic"))
                 .addSecurityItem(new SecurityRequirement().addList("login"));
     }

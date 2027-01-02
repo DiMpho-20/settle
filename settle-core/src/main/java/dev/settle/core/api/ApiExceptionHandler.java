@@ -17,9 +17,12 @@ import java.net.URI;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedExceptionUtils;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -27,6 +30,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import tools.jackson.core.JacksonException;
 
 /** Maps domain and request errors to RFC 9457 problem details with a stable type per error. */
@@ -35,6 +39,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
     private static final String RETRY_AFTER_SECONDS = "2";
+    private static final Resource NO_SUCH_PAGE = new ClassPathResource("static/error/404.html");
 
     static ProblemDetail problem(HttpStatus status, String type, String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
@@ -133,6 +138,17 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         String detail = e.getCause() instanceof JacksonException unreadable ? RequestJson.describe(unreadable)
                 : "a JSON body is required";
         return handleExceptionInternal(e, problem(HttpStatus.BAD_REQUEST, "invalid-request", detail), headers, status, request);
+    }
+
+    /** Somebody who opens an address in a browser gets a page to read. Programs get problem details. */
+    @Override
+    protected ResponseEntity<Object> handleNoResourceFoundException(NoResourceFoundException e, HttpHeaders headers,
+            HttpStatusCode status, WebRequest request) {
+        String accepted = request.getHeader(HttpHeaders.ACCEPT);
+        if (accepted != null && accepted.contains(MediaType.TEXT_HTML_VALUE)) {
+            return ResponseEntity.status(status).contentType(MediaType.TEXT_HTML).body(NO_SUCH_PAGE);
+        }
+        return super.handleNoResourceFoundException(e, headers, status, request);
     }
 
     /** Gives the errors that Spring describes the same types as Settle's own. */

@@ -4,13 +4,13 @@ This page documents every endpoint of Settle, and of the simulated bank it talks
 
 | | Base URL | Swagger UI |
 |---|---|---|
-| **Live** | `https://dm20-settle.onrender.com` | [/swagger-ui.html](https://dm20-settle.onrender.com/swagger-ui.html), for the operator |
-| **Your own copy** | `http://localhost:8080` | <http://localhost:8080/swagger-ui.html>, no login |
+| **Live** | `https://dm20-settle.onrender.com` | [/swagger-ui.html](https://dm20-settle.onrender.com/swagger-ui.html), open to read |
+| **Your own copy** | `http://localhost:8080` | <http://localhost:8080/swagger-ui.html>, and requests need no login |
 
 **Authentication:** off by default, for local use. On the live app, and wherever Settle is [deployed](../deployment.md#what-protects-the-public-deployment) like it:
 
 - every endpoint needs the operator login, except the health check and the reports from other banks. Scripts send it with HTTP Basic;
-- a [customer](#customers) reaches `/me` with their own login, and everything else answers `403`;
+- a [customer](#customers) reaches `/me` with their own login, and the console's requests like a guest where guests are let in;
 - a [guest](../operations/access.md), if guests are let in, may read what the console shows, without names, and pay from demo accounts of their own. Everything else answers `403`;
 - what a bank sends needs the `Settle-Participant-Token` header, with that bank's own secret if it has one.
 
@@ -677,8 +677,10 @@ One ledger entry. Each line has either a `debit` or a `credit`.
 Whether a login is required here, and who is signed in. Locally:
 
 ```json
-{ "loginRequired": false, "user": null, "guest": false }
+{ "loginRequired": false, "user": null, "guest": false, "customer": false }
 ```
+
+`guest` means that the answers leave out who the customers are. It is also true for a `customer`, who has an account of their own under `/me`.
 
 ### `POST /login/guest`
 
@@ -701,9 +703,12 @@ Only where a login is required. What a customer sends is always about their own 
 | Request | Answer |
 |---|---|
 | `POST /sign-up` with `{ "firstName": "Thandi", "email": "thandi@example.com", "password": "…" }` | `204`, also if the email was known. Needs no login, but the CSRF token. Errors: `404` where sign-up is closed, `422`, `429` |
-| `GET /me` | `{ "firstName": "Thandi", "accountNumber": "CUST-12B42C2474", "balance": "1000.00", "currency": "ZAR", "banks": [{ "code": "SIMA", "name": "Simulated Bank A" }] }` |
-| `GET /me/payments` | The latest 50 movements, newest first: `id`, `direction` (`OUT`, `IN` or `OPENING`), `state`, `amount`, `bank`, `account`, `rejectionReason`, `at` |
-| `POST /me/payments` with `{ "bank": "SIMA", "accountNumber": "B-100", "amount": "250.00" }` | `201` if the outcome is final, `202` while it is on its way. Without a `bank` the money goes to another customer. Needs an `Idempotency-Key`, which works as for `POST /payments` |
+| `GET /me` | `{ "firstName": "Thandi", "email": "thandi@example.com", "since": "2027-01-02T09:15:00Z", "accountNumber": "CUST-12B42C2474", "balance": "1000.00", "onItsWay": "0.00", "currency": "ZAR", "banks": [{ "code": "SIMA", "name": "Simulated Bank A" }] }` |
+| `GET /me/payments` | `{ "items": […], "next": … }`, newest first. Each has an `id`, `direction` (`OUT`, `IN` or `OPENING`), `state`, `amount`, `bank`, `account`, `note`, `rejectionReason`, `at` and `sentBack`. Optional: `show` (`ALL`, `IN`, `OUT`, `ON_ITS_WAY`, `FAILED`), `search` for part of an account number, bank code or note, `limit` up to 100, and `cursor` with the `next` of the page before |
+| `GET /me/payments/{id}` | The `payment`, its `events` and its ledger `entries`, without the names of others. `404` for a payment that is not the customer's |
+| `GET /me/statement` | Movements in the ledger, newest first: `id`, `at`, `type`, `direction` (`DEBIT` or `CREDIT`), `amount`, `balanceAfter` and the `payment` they belong to. Optional: `from`, `to`, `limit`, `cursor` |
+| `POST /me/payments` with `{ "bank": "SIMA", "accountNumber": "B-100", "amount": "250.00", "note": "Rent" }` | `201` if the outcome is final, `202` while it is on its way. Without a `bank` the money goes to another customer. The `note` is optional, up to 140 characters, and only the sender sees it. Needs an `Idempotency-Key`, which works as for `POST /payments` |
+| `POST /me/password` with `{ "password": "…", "newPassword": "…" }` | `204`, and every other session of the customer ends. Errors: `422` for a wrong password or one that is too short, `429` |
 | `POST /me/deletion` with `{ "password": "…" }` | `204`, and the customer is forgotten. Errors: `409` while a payment is on its way, `422` for a wrong password, `429` |
 
 ### `GET /ops/invariants`

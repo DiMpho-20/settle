@@ -51,7 +51,8 @@ class GuestAccessTest {
             "/payments", "/accounts", "/accounts/{id}", "/accounts/{id}/statement");
     static final Set<String> MAY_DO = Set.of("/sim/lab/runs", "/sim/accounts", "/sim/accounts/{id}/deposits", "/payments");
     /** These do not ask who is signed in. Banks have a token instead. */
-    static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/sign-up", "/error", "/participants/{code}/status-reports",
+    static final Set<String> OPEN_TO_ALL = Set.of("/login/options", "/login/guest", "/sign-up", "/error", "/swagger-ui.html",
+            "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/swagger-config", "/participants/{code}/status-reports",
             "/participants/{code}/instructions", "/participants/{code}/instructions/{messageId}");
 
     @LocalServerPort
@@ -84,7 +85,7 @@ class GuestAccessTest {
 
         assertThat(enter().statusCode()).isEqualTo(204);
 
-        assertThat(get("/session").body()).isEqualTo("{\"loginRequired\":true,\"user\":\"guest\",\"guest\":true}");
+        assertThat(get("/session").body()).isEqualTo("{\"loginRequired\":true,\"user\":\"guest\",\"guest\":true,\"customer\":false}");
         assertThat(asOperator("/session").body()).contains("\"user\":\"operator\"", "\"guest\":false");
         for (String page : List.of("desk", "incoming", "settlement", "lab")) {
             assertThat(get("/console/" + page + ".html").statusCode()).as(page).isEqualTo(200);
@@ -119,7 +120,7 @@ class GuestAccessTest {
                 "POST /ops/payments/{id}/resolution", "POST /ops/dead-letters/{eventId}/retry").hasSizeGreaterThan(20);
         assertThat(let).containsExactlyInAnyOrderElementsOf(Stream.concat(
                 READABLE.stream().map(path -> "GET " + path), MAY_DO.stream().map(path -> "POST " + path)).toList());
-        for (String other : List.of("/actuator/prometheus", "/actuator/metrics", "/swagger-ui.html", "/swagger-ui/index.html", "/v3/api-docs")) {
+        for (String other : List.of("/actuator/prometheus", "/actuator/metrics")) {
             assertThat(get(other).statusCode()).as(other).isEqualTo(403);
         }
     }

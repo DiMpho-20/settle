@@ -116,20 +116,147 @@ class CustomerBrowserTest {
         String hers = "thandi." + email;
         signUp("Thandi", hers);
         logIn(hers);
-        assertThat(page.locator("h1")).hasText("Hello, Thandi.");
+        assertThat(page.locator("h1:visible")).hasText("Hello, Thandi.");
         assertThat(page.locator("#balance")).hasText("R1,000.00");
         page.locator("#bank").selectOption("SETTLE");
         page.locator("#to").fill(his);
         page.locator("#amount").fill("R 1,000.50");
-        button("Send R1,000.50").click();
+        send("R1,000.50");
         assertThat(page.locator("#notice")).hasText("Not sent: you do not have enough.");
         page.locator("#amount").fill("250,5");
-        button("Send R250.50").click();
+        page.locator("#note").fill("Lunch");
+        send("R250.50");
         assertThat(page.locator("#notice")).hasText("R250.50 has arrived.");
         assertThat(page.locator("#balance")).hasText("R749.50");
         assertThat(page.locator("#payments li")).hasCount(3);
         assertThat(page.locator("#payments li").first()).containsText("To " + his);
         assertThat(page.locator("#payments li").first()).containsText("Arrived");
+        assertThat(page.locator("#payments li").first()).containsText("Lunch");
+    }
+
+    @Test
+    void everythingAboutAPaymentCanBeFoundAgain() {
+        signUp("Thandi", email);
+        page.locator("#go").click();
+        assertThat(page.locator("#balance")).hasText("R1,000.00");
+        assertThat(page.locator("#on-its-way")).hasText("Nothing is on its way.");
+        pay("B-100", "100", "Rent");
+        send("R100.00");
+        assertThat(page.locator("#on-its-way")).hasText("R100.00 more is on its way to somebody.");
+        pay("B-200", "5000", "");
+        send("R5,000.00");
+        assertThat(page.locator("#payments li")).hasCount(3);
+
+        page.locator("#show").selectOption("FAILED");
+        assertThat(page.locator("#payments li")).hasCount(1);
+        assertThat(page.locator("#payments li")).containsText("you do not have enough");
+        page.locator("#show").selectOption("ALL");
+        page.locator("#search").fill("rent");
+        assertThat(page.locator("#payments li")).hasCount(1);
+        page.locator("#search").fill("nothing like this");
+        assertThat(page.locator("#nothing")).hasText("No payment fits. Show everything, or look for something else.");
+        page.locator("#search").fill("rent");
+
+        button("To B-100 at Simulated Bank A").click();
+        assertThat(page.locator("#sum")).hasText("−R100.00");
+        assertThat(page.locator("#facts")).containsText("Rent");
+        assertThat(page.locator("#steps")).containsText("Settle took the money from your account");
+        assertThat(page.locator("#entries")).containsText("Your account");
+        page.keyboard().press("Escape");
+        assertThat(page.locator("#details")).isHidden();
+
+        page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Statement")).click();
+        assertThat(page.locator("#movements tr")).hasCount(2);
+        assertThat(page.locator("#movements tr").first()).containsText("Payment taken: To B-100 at Simulated Bank A");
+        assertThat(page.locator("#movements tr").first()).containsText("R900.00");
+        page.locator("#until").fill("2020-01-01");
+        assertThat(page.locator("#no-movements")).isVisible();
+        page.locator("#from").fill("2021-01-01");
+        assertThat(page.locator("#period-notice")).hasText("The first day must not be after the last.");
+    }
+
+    @Test
+    void aPaymentIsReadBeforeItIsSent() {
+        signUp("Thandi", email);
+        page.locator("#go").click();
+        assertThat(page.locator("#balance")).hasText("R1,000.00");
+        button("Check the payment").click();
+        says("Enter the account number to pay to.", "#to");
+        page.locator("#to").fill("b-100");
+        page.locator("#amount").fill("-5");
+        button("Check the payment").click();
+        says("Enter an amount, such as 50 or 49.90.", "#amount");
+        pay("b-100", "7.5", "");
+        assertThat(page.locator("#check-title")).isFocused();
+        assertThat(page.locator("#check-list")).containsText("B-100");
+        assertThat(page.locator("#check-list")).containsText("Simulated Bank A");
+        assertThat(page.locator("#check-list")).containsText("R7.50");
+        button("Change something").click();
+        assertThat(page.locator("#to")).isFocused();
+        assertThat(page.locator("#payments li")).hasCount(1);
+        pay("CUST-NOBODY", "7.5", "");
+        button("Change something").click();
+        page.locator("#bank").selectOption("SETTLE");
+        button("Check the payment").click();
+        button("Send R7.50").click();
+        says("Nobody at Settle has the account number CUST-NOBODY.", "#to");
+        assertThat(page.locator("#balance")).hasText("R1,000.00");
+    }
+
+    @Test
+    void aNewPasswordWorksFromThenOn() {
+        signUp("Thandi", email);
+        page.locator("#go").click();
+        page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Profile")).click();
+        assertThat(page.locator("#me")).containsText(email);
+        page.locator("#old-password").fill("something else");
+        page.locator("#new-password").fill("a longer sentence than before");
+        button("Change password").click();
+        assertThat(page.locator("#password-notice")).hasText("That is not your password.");
+        page.locator("#old-password").fill(PASSWORD);
+        button("Change password").click();
+        assertThat(page.locator("#password-notice")).hasText("Your password is changed.");
+        button("Log out").click();
+        page.locator("#username").fill(email);
+        page.locator("#password").fill("a longer sentence than before");
+        button("Log in").click();
+        assertThat(page).hasURL(url + "/account/index.html");
+    }
+
+    /** The email is known, with another password. The page does not say so, and does not claim a login either. */
+    @Test
+    void whoSignedUpBeforeIsAskedToLogIn() {
+        signUp("Thandi", email);
+        context.clearCookies();
+        page.navigate(url + "/home/sign-up.html");
+        fill("Thandi", email, "another long password");
+        button("Create account").click();
+        assertThat(page.locator("#go")).hasText("Log in");
+        assertThat(page.locator("#go")).hasAttribute("href", "/console/login.html");
+        assertThat(page.locator("#before")).isVisible();
+    }
+
+    @Test
+    void wrongAddressesGetAPage() {
+        page.navigate(url + "/console/login.html");
+        page.locator("#username").fill("operator");
+        page.locator("#password").fill("correct horse battery");
+        button("Log in").click();
+        assertThat(page).hasURL(url + "/console/desk.html");
+        assertThat(page.navigate(url + "/console/nowhere.html").status()).isEqualTo(404);
+        assertThat(page.locator("h1")).hasText("There is no such page.");
+        signUp("Thandi", email);
+        assertThat(page.navigate(url + "/actuator/metrics").status()).isEqualTo(403);
+        assertThat(page.locator("h1")).hasText("This page is not for you.");
+    }
+
+    @Test
+    void everybodyCanReadWhatTheApiDoes() {
+        page.navigate(url + "/swagger-ui.html");
+        assertThat(page).hasTitle("API · Settle");
+        assertThat(page.locator(".settle-header .brand")).hasText("Settle");
+        assertThat(page.locator(".opblock-tag").first()).containsText("Payments");
+        assertThat(page.locator(".swagger-ui .topbar")).isHidden();
     }
 
     @Test
@@ -154,7 +281,9 @@ class CustomerBrowserTest {
         assertThat(page.locator("h1:visible")).isFocused();
         assertThat(page.locator("#pill")).hasText("Open");
         assertThat(flower()).isNotEqualTo(grown);
-        assertThat(page.locator("main a:visible", new Page.LocatorOptions().setHasText("Log in"))).hasAttribute("href", "/console/login.html");
+        assertThat(page.locator("#go")).hasText("Go to my account");
+        page.locator("#go").click();
+        assertThat(page.locator("h1:visible")).hasText("Hello, Thandi.");
     }
 
     @Test
@@ -194,8 +323,9 @@ class CustomerBrowserTest {
         });
         page.locator("#to").fill("B-100");
         page.locator("#amount").fill("100");
-        button("Send R100.00").click();
-        assertThat(page.locator("#notice")).containsText("it will be paid once, never twice");
+        send("R100.00");
+        assertThat(page.locator("#check-notice")).containsText("it will be paid once, never twice");
+        assertThat(button("Change something")).isHidden();
         button("Send R100.00").click();
         assertThat(page.locator("#notice")).hasText("R100.00 has left your account. Follow it below.");
         assertThat(sent).hasValue(2);
@@ -222,9 +352,8 @@ class CustomerBrowserTest {
         assertThat(page.locator("h1:visible")).hasText("It’s blooming, Thandi.");
         page.keyboard().press("Tab");
         page.keyboard().press("Enter");
-        assertThat(page).hasURL(url + "/console/login.html");
-        fitsThePhone();
-        logIn(email);
+        assertThat(page).hasURL(url + "/account/index.html");
+        assertThat(page.locator("#balance")).hasText("R1,000.00");
         fitsThePhone();
 
         page.locator("#to").focus();
@@ -233,14 +362,27 @@ class CustomerBrowserTest {
         assertThat(outline()).isEqualTo("solid");
         page.keyboard().type("5");
         page.keyboard().press("Enter");
-        assertThat(page.locator("#notice")).containsText("R5.00 has left your account.");
+        assertThat(page.locator("#check-title")).isFocused();
         fitsThePhone();
+        page.keyboard().press("Tab");
+        page.keyboard().press("Enter");
+        assertThat(page.locator("#notice")).containsText("R5.00 has left your account.");
+        button("To B-200 at Simulated Bank A").click();
+        assertThat(page.locator("#sum")).hasText("−R5.00");
+        fitsThePhone();
+        button("Close").click();
+        for (String part : List.of("Statement", "Profile")) {
+            page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName(part)).click();
+            assertThat(page.locator("h1:visible")).hasText(part);
+            fitsThePhone();
+        }
     }
 
     @Test
     void whoDeletesTheirAccountIsToldAndCannotLogInAgain() {
         signUp("Thandi", email);
         logIn(email);
+        page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Profile")).click();
         page.getByText("Delete my account").first().click();
         page.locator("#password").fill("something else");
         page.locator("#remove").click();
@@ -283,6 +425,21 @@ class CustomerBrowserTest {
         button("Log in").click();
         assertThat(page).hasURL(url + "/account/index.html");
         assertThat(page.locator("#balance")).containsText("R");
+    }
+
+    private void pay(String number, String amount, String note) {
+        page.locator("#to").fill(number);
+        page.locator("#amount").fill(amount);
+        page.locator("#note").fill(note);
+        button("Check the payment").click();
+    }
+
+    /** Checks what is in the form, if that has not happened yet, and sends it. */
+    private void send(String amount) {
+        if (page.locator("#check").isHidden()) {
+            button("Check the payment").click();
+        }
+        button("Send " + amount).click();
     }
 
     private void fill(String name, String address, String password) {

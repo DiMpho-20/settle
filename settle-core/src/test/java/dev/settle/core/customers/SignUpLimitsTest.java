@@ -42,6 +42,20 @@ class SignUpLimitsTest {
         assertThat(Integer.parseInt(sixth.headers().firstValue("Retry-After").orElseThrow())).isBetween(3000, 3600);
     }
 
+    /** Here nobody is let in to look around, so a customer has their own account and nothing else. */
+    @Test
+    void withoutGuestsACustomerDoesNotSeeTheConsole() throws Exception {
+        String mine = UUID.randomUUID() + "@example.com";
+        Visitor visitor = new Visitor(port);
+        visitor.signUp("Thandi", mine, PASSWORD);
+        assertThat(visitor.logIn(mine, PASSWORD)).isEqualTo("/account/index.html");
+        assertThat(visitor.get("/me").statusCode()).isEqualTo(200);
+        for (String closed : new String[] {"/session", "/payments", "/accounts", "/ops/desk", "/sim/banks", "/console/console.css"}) {
+            assertThat(visitor.get(closed).statusCode()).as(closed).isEqualTo(403);
+        }
+        assertThat(visitor.get("/console/desk.html").headers().firstValue("Location")).as("back to their own page").get().asString().endsWith("/account/index.html");
+    }
+
     /** Otherwise four guesses, a login of one's own, and four more guesses would go on for ever. */
     @Test
     void aLoginOfOnesOwnDoesNotBuyMoreGuesses() throws Exception {

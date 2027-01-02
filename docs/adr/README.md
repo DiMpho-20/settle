@@ -29,6 +29,7 @@ Each ADR records one significant decision: its context, the decision, the altern
 | [0023](0023-settled-when-the-central-bank-says-so.md) | A cycle is settled when the central bank says so | Accepted |
 | [0024](0024-the-database-tells-the-time.md) | The database tells the time | Accepted |
 | [0025](0025-guests-may-use-money-of-their-own.md) | Guests may use money of their own | Accepted |
-| [0031](0031-customer-accounts.md) | Customers have accounts of their own, and their personal data stays out of the ledger | Proposed |
+| [0031](0031-customer-accounts.md) | Customers have accounts of their own, and their personal data stays out of the ledger | Accepted, extended by [0032](0032-customers-look-around.md) |
+| [0032](0032-customers-look-around.md) | Customers look around like guests, and keep notes that can be forgotten | Accepted |
 
 "Proposed" ADRs become "Accepted" once reviewed. The status is about the decision. A line "Implementation" says how far the code is. Template: Status, Date, Context, Decision, Alternatives considered, Consequences.

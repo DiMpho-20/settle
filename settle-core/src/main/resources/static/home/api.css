@@ -1,0 +1,22 @@
+/* Around and over Swagger UI, which shows the description of the API. */
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/console/schibsted-grotesk.woff2") format("woff2");
+}
+
+body { margin: 0; background: #fff; }
+.settle-header {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 28px;
+  padding: 18px clamp(20px, 4vw, 40px); background: #031f1d; font: 17px/1.45 "Schibsted Grotesk", system-ui, sans-serif;
+}
+.settle-header a { color: #fff; }
+.settle-header .brand { font-size: 26px; font-weight: 800; text-decoration: none; }
+.settle-header nav { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+.settle-header nav a { padding: 8px 0; }
+:focus-visible { outline: 3px solid #0a736c; outline-offset: 2px; }
+.settle-header :focus-visible { outline-color: #ffd84d; }
+.swagger-ui .topbar { display: none; }
+.swagger-ui, .swagger-ui .info .title, .swagger-ui .opblock-tag, .swagger-ui .opblock .opblock-summary-description { font-family: "Schibsted Grotesk", system-ui, sans-serif; }
+.swagger-ui .info { margin: 32px 0; }

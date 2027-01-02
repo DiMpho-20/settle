@@ -1,5 +1,5 @@
 // The sign-up page. The plant grows with the form and blooms only when Settle has opened the account.
-import { call } from '/home/call.js';
+import { call, logIn } from '/home/call.js';
 import { Flower } from '/home/flower.js';
 
 const $ = id => document.getElementById(id);
@@ -70,9 +70,10 @@ $('form').addEventListener('submit', async event => {
   $('create').disabled = true;
   $('create').textContent = 'Opening your account';
   const answer = await call('/sign-up', 'POST', Object.fromEntries(FIELDS.map(id => [id, $(id).value])));
+  const inside = answer.ok && await logIn($('email').value.trim(), $('password').value);
   $('create').disabled = false;
   $('create').textContent = 'Create account';
-  if (answer.ok) return bloom();
+  if (answer.ok) return bloom(inside);
   if (answer.status === 0) return complain('No answer from Settle. Check your connection and press the button again. You will not get two accounts.');
   if (answer.status === 422) return complain(answer.body.detail, answer.body.field);
   if (answer.status === 429) return complain(`Too many sign-ups for now. Try again in ${wait(answer.retryAfter)}.`);
@@ -83,8 +84,15 @@ $('form').addEventListener('submit', async event => {
 
 const wait = seconds => seconds > 90 ? `${Math.ceil(seconds / 60)} minutes` : `${seconds || 60} seconds`;
 
-function bloom() {
+function bloom(inside) {
   done = true;
+  if (!inside) {
+    // No answer, or the address was known with another password. Settle does not say which.
+    $('next').textContent = 'Your account is ready. Log in to make your first payment.';
+    $('go').textContent = 'Log in';
+    $('go').href = '/console/login.html';
+    $('before').hidden = false;
+  }
   $('password').value = '';
   $('blooming').textContent = `It’s blooming, ${$('firstName').value.trim()}.`;
   $('pill').textContent = 'Open';

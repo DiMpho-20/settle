@@ -695,7 +695,7 @@ class ConsoleBrowserTest {
         button("Lose the answer").click();
         assertThat(page.locator("#verdict")).hasText("Paid once");
         assertThat(page.locator("#chart")).containsText("Unknown. No refund yet.");
-        assertThat(page.locator("a[href='/swagger-ui.html']")).hasCount(0);
+        assertThat(page.locator("a[href='/swagger-ui.html']")).hasCount(1);
 
         button("Sign in").click();
         signIn("correct horse battery");
