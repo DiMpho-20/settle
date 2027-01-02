@@ -23,6 +23,17 @@ public class OverviewConsole {
     /** Messages have no index by bank. A bank that has been quiet for this many shows none, instead of a search through all. */
     private static final int LATEST_MESSAGES = 5_000;
 
+    /** What is not settled belongs to a cycle that is not settled, and those are few, however many payments there were. */
+    static final String OWED = """
+            SELECT bank, currency, sum(amount)::bigint AS total FROM (
+                SELECT p.creditor_agent AS bank, p.currency, p.amount
+                  FROM settlement_cycle c JOIN payment p ON p.settlement_cycle_id = c.id WHERE c.status = 'OPEN' AND p.state = 'CLEARED'
+                UNION ALL
+                SELECT i.participant_code, i.currency, -i.amount
+                  FROM settlement_cycle c JOIN incoming_payment i ON i.settlement_cycle_id = c.id WHERE c.status = 'OPEN' AND i.state = 'CREDITED') unsettled
+             GROUP BY bank, currency ORDER BY currency
+            """;
+
     private final JdbcClient jdbc;
     private final Backlogs backlogs;
     private final Clock clock;
@@ -68,13 +79,7 @@ public class OverviewConsole {
                 SELECT participant_code AS bank, state, count(*) AS n FROM incoming_payment WHERE received_at > ? GROUP BY 1, 2
                 """, since);
         Map<String, List<Desk.Amount>> owed = new HashMap<>();
-        jdbc.sql("""
-                        SELECT bank, currency, sum(amount)::bigint AS total FROM (
-                            SELECT creditor_agent AS bank, currency, amount FROM payment WHERE state = 'CLEARED'
-                            UNION ALL
-                            SELECT participant_code, currency, -amount FROM incoming_payment WHERE state = 'CREDITED') unsettled
-                         GROUP BY bank, currency ORDER BY currency
-                        """)
+        jdbc.sql(OWED)
                 .query((rs, row) -> Map.entry(rs.getString("bank"), amount(rs.getLong("total"), rs.getString("currency")))).list()
                 .forEach(each -> owed.merge(each.getKey(), List.of(each.getValue()),
                         (one, more) -> Stream.concat(one.stream(), more.stream()).toList()));
